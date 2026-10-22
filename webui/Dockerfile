@@ -7,19 +7,19 @@
 # socket — an enormous amount of privilege for two features that are now a file
 # write and a file read.
 
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 LABEL org.opencontainers.image.title="gamdl-webui" \
       org.opencontainers.image.description="Web interface for the gamdl playlist downloader" \
@@ -42,9 +42,14 @@ RUN apk add --no-cache tini wget su-exec
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
+# The review-only watcher uses Node 22's native TypeScript support and shares
+# the same provider and file-storage code as the web API.
+COPY --from=builder /app/lib ./lib
 
 COPY docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
+# Build contexts may have private checkout permissions. The runtime user needs
+# to read the standalone server, public assets and the watcher's TypeScript.
+RUN chmod -R a+rX /app && chmod 0755 /docker-entrypoint.sh
 
 # Deliberately root by default. Both containers read and write the same files in
 # /config, so they must agree on a user, and root is what v1 used — changing it

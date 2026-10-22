@@ -47,7 +47,11 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         (playlists / f"{name}.m3u8").write_text(f"#EXTM3U\n#PLAYLIST:{name}\n", encoding="utf-8")
 
     daemon = Daemon(Paths(config_dir=config))
-    settings = Settings(output_location=str(music), playlist_m3u_dir=str(playlists))
+    settings = Settings(
+        output_location=str(music),
+        playlist_m3u_dir=str(playlists),
+        temp_path=str(tmp_path / "temp"),
+    )
 
     synced: list[str] = []
 

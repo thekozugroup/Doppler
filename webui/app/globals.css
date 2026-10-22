@@ -248,3 +248,48 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Playlist sync extends the existing teal system. Panels hold distinct tasks;
+   rows carry playlists, so content does not compete with repeated card chrome. */
+@layer components {
+  .sync-workspace { @apply mx-auto max-w-[1000px]; }
+  .sync-heading { @apply mb-9 mt-1 flex flex-wrap items-center justify-between gap-5; }
+  .sync-title { @apply text-large-title; font-size: clamp(1.8rem, 3vw, 2.5rem); line-height: 1.15; letter-spacing: -0.03em; text-wrap: balance; }
+  .sync-intro { @apply mt-3 text-subhead leading-relaxed text-muted-foreground; }
+  .service-strip { @apply mb-10 grid gap-0 overflow-hidden rounded-xl border bg-card md:grid-cols-2; }
+  .service-connection { @apply flex min-w-0 items-center gap-4 p-5; }
+  .service-connection + .service-connection { @apply border-t md:border-l md:border-t-0; }
+  .service-icon { @apply flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground; }
+  .section-heading { @apply mb-5 flex flex-wrap items-center justify-between gap-3; }
+  .count-label { @apply flex size-6 items-center justify-center rounded-md bg-muted text-caption text-muted-foreground; }
+  .review-count { @apply rounded-md bg-primary/10 px-2 py-1 text-caption font-medium text-primary; }
+  .sync-empty { @apply rounded-xl border bg-card px-5 py-14 text-center sm:py-16; }
+  .empty-route { @apply mx-auto flex max-w-[260px] items-center justify-center gap-4; }
+  .empty-route .service-icon { @apply size-14 rounded-xl; }
+  .route-line { @apply h-px min-w-3 flex-1 bg-border; }
+  .pair-list { @apply overflow-hidden rounded-xl border bg-card; }
+  .pair-row { @apply flex items-start gap-4 p-5 sm:items-center sm:p-6; }
+  .pair-row + .pair-row { @apply border-t; }
+  .pair-art { @apply flex size-14 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary; }
+  .pair-route { @apply mt-2 flex flex-wrap items-center gap-2 text-footnote text-muted-foreground; }
+  .pair-actions { @apply flex shrink-0 flex-col items-end gap-2; }
+  .sync-footnote { @apply mt-5 flex items-start gap-2 text-footnote leading-relaxed text-muted-foreground; }
+  .sync-message { @apply mb-5 flex items-start gap-3 rounded-lg bg-primary/10 p-4 text-subhead leading-relaxed; }
+  .sync-error { @apply bg-destructive/10 text-destructive; }
+  .source-choice { @apply flex min-h-16 items-center gap-3 rounded-lg border p-3 text-left text-footnote transition-colors hover:bg-muted; }
+  .source-choice .service-icon { @apply size-8 bg-transparent; }
+  .source-selected { @apply border-primary bg-primary/5; }
+  .review-dialog { max-height: 90dvh; display: flex; flex-direction: column; }
+  .review-totals { @apply flex flex-wrap items-center gap-x-6 gap-y-2 border-y py-4 text-subhead; font-variant-numeric: tabular-nums; }
+  .review-tracks { @apply min-h-0 overflow-y-auto overscroll-contain; }
+  .review-section-title { @apply flex items-center gap-2 py-3 text-footnote font-semibold text-muted-foreground; }
+  .review-track { @apply flex items-start gap-3 border-t py-4; }
+  .track-glyph { @apply flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground; }
+}
+@media (max-width: 639px) {
+  .pair-row { flex-wrap: wrap; }
+  .pair-actions { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 3.75rem; }
+  .pair-art { width: 2.75rem; height: 2.75rem; }
+  .source-choice { gap: 0.375rem; padding: 0.625rem; }
+  .source-choice .service-icon { width: 1.5rem; }
+}

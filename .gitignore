@@ -64,6 +64,7 @@ htmlcov/
 # meant to be committed (see downloader/gamdl_sync/daemon.py:Paths)
 config/logs/
 config/control/
+config/bridge/
 config/.downloader-heartbeat
 config/.update-state.json
 config/.migrations.json

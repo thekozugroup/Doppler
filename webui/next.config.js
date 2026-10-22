@@ -26,12 +26,13 @@ const nextConfig = {
             key: 'Content-Security-Policy',
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-inline'" +
+              "script-src 'self' https://js-cdn.music.apple.com 'unsafe-inline'" +
                 (process.env.NODE_ENV === 'production' ? '' : " 'unsafe-eval'"),
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",
-              "connect-src 'self'",
+              "connect-src 'self' https://*.music.apple.com https://*.itunes.apple.com",
+              "frame-src https://*.music.apple.com https://*.apple.com",
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",

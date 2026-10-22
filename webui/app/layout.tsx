@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     default: 'Gamdl',
     template: '%s · Gamdl',
   },
-  description: 'Keep your Apple Music playlists mirrored to a local library.',
+  description: 'Keep your playlists in step across Apple Music, YouTube Music and your local library.',
   applicationName: 'Gamdl',
   // The UI is entirely private state behind an optional token; nothing here
   // belongs in a search index.

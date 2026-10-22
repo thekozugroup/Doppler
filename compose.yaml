@@ -54,6 +54,28 @@ services:
       start_period: 20s
     logging: *logging
 
+  playlist-sync:
+    image: gamdl-webui:latest
+    container_name: gamdl-playlist-sync
+    restart: unless-stopped
+    depends_on:
+      webui:
+        condition: service_healthy
+    command: ["node", "--experimental-strip-types", "lib/bridge/worker.ts"]
+    volumes:
+      - ./config:/config
+    environment:
+      - CONFIG_DIR=/config
+      - PUID=${PUID:-}
+      - PGID=${PGID:-}
+    env_file:
+      - path: .env
+        required: false
+    # The web image's HTTP healthcheck is inappropriate for a background worker.
+    healthcheck:
+      disable: true
+    logging: *logging
+
   gamdl-downloader:
     build:
       context: .

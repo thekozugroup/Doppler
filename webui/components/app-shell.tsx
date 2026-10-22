@@ -3,7 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Activity, ListMusic, Music2, ShieldCheck, SlidersHorizontal } from 'lucide-react'
+import { Activity, ArrowRightLeft, ListMusic, Music2, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 
 import {
   Sidebar,
@@ -33,6 +33,7 @@ import { cn } from '@/lib/utils'
  * The rail is now the only primary navigation.
  */
 const NAV = [
+  { href: '/sync', label: 'Playlist sync', icon: ArrowRightLeft, hint: 'Apple Music & YouTube Music' },
   { href: '/', label: 'Library', icon: ListMusic, hint: 'Your playlists' },
   { href: '/settings', label: 'Settings', icon: SlidersHorizontal, hint: 'How and where things download' },
   { href: '/account', label: 'Account', icon: ShieldCheck, hint: 'Apple Music sign-in' },
@@ -75,9 +76,7 @@ export function AppShell({
             >
               <Music2 className="size-4" />
             </span>
-            <span className="truncate text-headline group-data-[collapsible=icon]:hidden">
-              Gamdl
-            </span>
+            <div className="min-w-0 group-data-[collapsible=icon]:hidden"><span className="block truncate text-headline">Gamdl</span><span className="block text-caption text-muted-foreground">A library without borders</span></div>
           </div>
         </SidebarHeader>
 

@@ -7,9 +7,13 @@ that your music server can read, and re-checks on a schedule so the playlist on
 disk keeps matching the playlist in Apple Music. Built on
 [gamdl](https://github.com/glomatico/gamdl).
 
-- **Two containers.** A downloader daemon and a web UI, sharing one config folder.
+- **Shared configuration.** A downloader daemon, web UI and playlist-sync watcher
+  share one config folder.
 - **Playlists stay current.** Files are regenerated each cycle, so a track removed
   upstream disappears locally instead of lingering forever.
+- **Playlists travel.** Pair Apple Music and YouTube Music playlists, choose a
+  source per pair, and review additions and removals before applying. See
+  [cross-platform sync setup and API limits](docs/CROSS_PLATFORM_SYNC.md).
 - **Names survive.** Emoji, CJK, accents, `+`, `/`, `:` — the filename looks like
   the playlist, on every filesystem.
 - **Stays working.** gamdl and N_m3u8DL-RE update themselves inside the container,
@@ -221,6 +225,7 @@ npm ci
 npm run typecheck
 npm test
 npm run dev                   # http://localhost:3000
+npm run sync:watch            # separate terminal: scheduled cross-service previews
 ```
 
 The downloader's tests do not need gamdl installed, and none of them touch the
