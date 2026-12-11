@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
-import { cookies } from 'next/headers'
+import { GeistSans } from 'geist/font/sans'
+import { GeistMono } from 'geist/font/mono'
 import { AppShell } from '@/components/app-shell'
 import { ThemeScript } from '@/components/theme-script'
 import { Toaster } from '@/components/ui/sonner'
@@ -19,8 +20,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#fcfcfc' },
-    { media: '(prefers-color-scheme: dark)', color: '#141416' },
+    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+    { media: '(prefers-color-scheme: dark)', color: '#000000' },
   ],
   width: 'device-width',
   initialScale: 1,
@@ -28,28 +29,23 @@ export const viewport: Viewport = {
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  // Read on the server so the rail renders in its remembered state on the very
-  // first paint. v1 wrote this cookie and never read it, so the sidebar sprang
-  // open on every navigation.
-  const sidebarOpen = cookies().get('sidebar_state')?.value !== 'false'
-
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
       <head>
         <ThemeScript />
       </head>
-      <body className="font-sans">
+      <body>
         {/*
-          The first tab stop on every route was the Library nav link, six or
-          seven presses from the content.
+          First tab stop on every route, so keyboard users can pass the
+          navigation in one press.
         */}
         <a
           href="#content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
         >
           Skip to content
         </a>
-        <AppShell defaultSidebarOpen={sidebarOpen}>{children}</AppShell>
+        <AppShell>{children}</AppShell>
         <Toaster />
       </body>
     </html>

@@ -9,7 +9,7 @@ import { pathToFileURL } from 'url'
 // real middleware.ts is loaded with that single import replaced by a stub. The
 // code under test is the shipped file itself, not a copy of it — a copy would
 // keep passing after someone changed the original.
-const SOURCE = new URL('../middleware.ts', import.meta.url)
+const SOURCE = new URL('../proxy.ts', import.meta.url)
 const RUNTIME_IMPORT = "import { NextResponse } from 'next/server'"
 const TYPE_IMPORT = "import type { NextRequest } from 'next/server'"
 
@@ -26,15 +26,15 @@ type NextRequest = {
 }`
 
 const source = await fsp.readFile(SOURCE, 'utf-8')
-assert.ok(source.includes(RUNTIME_IMPORT), 'middleware.ts no longer imports NextResponse as expected')
-assert.ok(source.includes(TYPE_IMPORT), 'middleware.ts no longer imports the NextRequest type as expected')
+assert.ok(source.includes(RUNTIME_IMPORT), 'proxy.ts no longer imports NextResponse as expected')
+assert.ok(source.includes(TYPE_IMPORT), 'proxy.ts no longer imports the NextRequest type as expected')
 
 const sandbox = await fsp.mkdtemp(path.join(os.tmpdir(), 'gamdl-middleware-'))
 await fsp.writeFile(path.join(sandbox, 'package.json'), '{"type":"module"}', 'utf-8')
-const patched = path.join(sandbox, 'middleware.ts')
+const patched = path.join(sandbox, 'proxy.ts')
 await fsp.writeFile(patched, source.replace(RUNTIME_IMPORT, STUB).replace(TYPE_IMPORT, ''), 'utf-8')
 
-const { middleware, config } = await import(pathToFileURL(patched).href)
+const { proxy: middleware, config } = await import(pathToFileURL(patched).href)
 
 function requestFor(
   url: string,

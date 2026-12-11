@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowUpRight, Loader2, Unplug } from 'lucide-react'
+import { ArrowUpRight, LinkXmark, Spinner } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -146,7 +146,7 @@ export function ConnectionPanel({
                 className="text-link"
               >
                 How to generate one
-                <ArrowUpRight className="ml-0.5 inline size-3" aria-hidden="true" />
+                <ArrowUpRight className="ml-0.5 inline size-3" />
               </a>
             </p>
           </div>
@@ -168,7 +168,7 @@ export function ConnectionPanel({
           </p>
         )}
         <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={onClose}>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
             {connected ? 'Close' : 'Cancel'}
           </Button>
           {connected ? (
@@ -182,7 +182,7 @@ export function ConnectionPanel({
                 }, 'Could not disconnect. Try again.')
               }
             >
-              {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Unplug aria-hidden="true" />}
+              {busy ? <Spinner /> : <LinkXmark />}
               Disconnect
             </Button>
           ) : (
@@ -190,7 +190,7 @@ export function ConnectionPanel({
               disabled={busy || needsSetup || (provider === 'apple' && !developerToken.trim())}
               onClick={() => void connect()}
             >
-              {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {busy && <Spinner />}
               {busy ? 'Connecting…' : provider === 'apple' ? 'Authorize with Apple' : 'Sign in with Google'}
             </Button>
           )}

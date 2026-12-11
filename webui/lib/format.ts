@@ -39,7 +39,15 @@ export function formatInterval(seconds: number): string {
     return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} hr`
   }
   const days = seconds / 86400
-  return `${Number.isInteger(days) ? days : days.toFixed(1)} days`
+  return days === 1 ? '1 day' : `${Number.isInteger(days) ? days : days.toFixed(1)} days`
+}
+
+/** "every hour", "every 30 min": the interval as it reads in a sentence. */
+export function formatEvery(seconds: number): string {
+  if (seconds === 3600) return 'every hour'
+  if (seconds === 86400) return 'every day'
+  if (seconds === 604800) return 'every week'
+  return `every ${formatInterval(seconds)}`
 }
 
 export function formatDuration(seconds: number | null | undefined): string {

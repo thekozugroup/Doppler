@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowRight, Loader2 } from 'lucide-react'
+import { ArrowRight, Spinner } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -187,7 +187,7 @@ export function PairForm({
                   ).map(([role, service, value, setValue, options], index) => (
                     <React.Fragment key={role}>
                       {index === 1 && (
-                        <ArrowRight className="mb-2.5 hidden size-4 text-muted-foreground sm:block" aria-hidden="true" />
+                        <ArrowRight className="mb-2.5 hidden size-4 text-muted-foreground sm:block" />
                       )}
                       <div className="min-w-0 space-y-2">
                         <Label htmlFor={`${role}-playlist`}>
@@ -307,11 +307,11 @@ export function PairForm({
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy || (!pair && (loading || !sourceId || !destinationId))}>
-              {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {busy && <Spinner />}
               {pair ? 'Save options' : 'Create pair'}
             </Button>
           </DialogFooter>

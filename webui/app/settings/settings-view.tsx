@@ -1,9 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import { Check, Loader2, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { Spinner } from '@/components/icons'
+import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -24,7 +25,14 @@ const CODECS = [
   { value: 'atmos', label: 'Atmos', hint: 'Spatial audio. Requires a .wvd device file.' },
 ] as const
 
-const INTERVALS = [1800, 3600, 7200, 21600, 86400]
+const INTERVALS = [900, 1800, 3600, 7200, 21600, 86400]
+const UPDATE_INTERVALS = [21600, 43200, 86400, 604800]
+
+/** Preset choices, plus the stored value when it is not one of them, so it is never hidden. */
+function intervalOptions(presets: number[], current: number) {
+  const values = presets.includes(current) ? presets : [...presets, current].sort((a, b) => a - b)
+  return values.map((seconds) => ({ value: String(seconds), label: formatInterval(seconds) }))
+}
 
 export function SettingsPage() {
   const [settings, setSettings] = React.useState<Settings | null>(null)
@@ -91,69 +99,54 @@ export function SettingsPage() {
 
   if (loadFailed) {
     return (
-      <div className="frost frost-elevated flex flex-col items-center gap-3 rounded-lg border p-10 text-center">
-        <p className="text-callout">Settings could not be loaded.</p>
-        <p className="max-w-md text-footnote text-muted-foreground">
-          Nothing has been changed. Saving is disabled until the current configuration can be read,
-          so an outage cannot overwrite your setup.
-        </p>
-        <Button variant="outline" size="sm" onClick={() => void load()}>
-          Try again
-        </Button>
+      <div className="page">
+        <PageHeader title="Settings" />
+        <div className="empty-state" role="alert">
+          <p className="empty-title">Settings could not be loaded</p>
+          <p>
+            Nothing has been changed. Saving is turned off until the current settings can be read,
+            so an outage cannot overwrite your setup.
+          </p>
+          <Button variant="secondary" onClick={() => void load()}>
+            Try again
+          </Button>
+        </div>
       </div>
     )
   }
 
   if (!settings) {
     return (
-      <div className="space-y-6">
+      <div className="page">
+        <PageHeader title="Settings" />
+        <p className="sr-only" role="status">
+          Loading settings
+        </p>
         {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-56 rounded-lg" />
+          <Skeleton key={i} className="h-56 rounded-xl" />
         ))}
       </div>
     )
   }
 
   return (
-    <div className="space-y-8 pb-24">
+    <div className="page">
+      <PageHeader title="Settings" />
+
       <SettingGroup
         title="Schedule"
         description="How often the downloader checks your playlists for changes."
       >
         <SettingRow
-          htmlFor="frequency-field"
-          label="Sync interval"
-          description={`Currently every ${formatInterval(settings.frequency)}. Shorter intervals do not download more; they just notice changes sooner.`}
+          label="Check for changes every"
+          description="Shorter intervals notice changes sooner. They do not download more."
         >
-          <div className="flex flex-wrap items-center gap-2">
-            <SegmentedControl
-              label="Sync interval preset"
-              value={
-                (INTERVALS.includes(settings.frequency)
-                  ? String(settings.frequency)
-                  : 'custom') as string
-              }
-              options={[
-                ...INTERVALS.map((seconds) => ({
-                  value: String(seconds),
-                  label: formatInterval(seconds),
-                })),
-                ...(INTERVALS.includes(settings.frequency)
-                  ? []
-                  : [{ value: 'custom', label: 'Custom' }]),
-              ]}
-              onChange={(value) => {
-                if (value !== 'custom') update('frequency', Number(value))
-              }}
-            />
-            <NumberField
-              id={`${'frequency'}-field`}
-              value={settings.frequency}
-              min={60}
-              onCommit={(value) => update('frequency', value)}
-              suffix="sec"
-            />
-          </div>
+          <SegmentedControl
+            label="Check for changes every"
+            value={String(settings.frequency)}
+            options={intervalOptions(INTERVALS, settings.frequency)}
+            onChange={(value) => update('frequency', Number(value))}
+          />
         </SettingRow>
 
         <SettingRow
@@ -259,7 +252,7 @@ export function SettingsPage() {
               })
               setDirty(true)
             }}
-            className="font-mono text-footnote"
+            className="font-mono"
             spellCheck={false}
           />
         </SettingRow>
@@ -274,7 +267,7 @@ export function SettingsPage() {
             id="playlist-dir"
             value={settings.playlistM3uDir}
             onChange={(event) => update('playlistM3uDir', event.target.value)}
-            className="font-mono text-footnote"
+            className="font-mono"
             spellCheck={false}
           />
         </SettingRow>
@@ -289,7 +282,7 @@ export function SettingsPage() {
             id="album-folder"
             value={settings.albumFolderTemplate}
             onChange={(event) => update('albumFolderTemplate', event.target.value)}
-            className="font-mono text-footnote"
+            className="font-mono"
             spellCheck={false}
           />
         </SettingRow>
@@ -304,7 +297,7 @@ export function SettingsPage() {
             id="track-file"
             value={settings.singleDiscFileTemplate}
             onChange={(event) => update('singleDiscFileTemplate', event.target.value)}
-            className="font-mono text-footnote"
+            className="font-mono"
             spellCheck={false}
           />
         </SettingRow>
@@ -343,17 +336,12 @@ export function SettingsPage() {
               checked={settings.autoUpdateGamdl}
               onChange={(value) => update('autoUpdateGamdl', value)}
             />
-            <SettingRow
-              htmlFor="update-interval-field"
-              label="Check for updates every"
-              description={formatInterval(settings.autoUpdateInterval)}
-            >
-              <NumberField
-                id="update-interval-field"
-                value={settings.autoUpdateInterval}
-                min={300}
-                onCommit={(value) => update('autoUpdateInterval', value)}
-                suffix="sec"
+            <SettingRow label="Check for updates every">
+              <SegmentedControl
+                label="Check for updates every"
+                value={String(settings.autoUpdateInterval)}
+                options={intervalOptions(UPDATE_INTERVALS, settings.autoUpdateInterval)}
+                onChange={(value) => update('autoUpdateInterval', Number(value))}
               />
             </SettingRow>
           </>
@@ -361,40 +349,20 @@ export function SettingsPage() {
       </SettingGroup>
 
       {/*
-        A save bar that follows you down the page. On a form this long, a button
-        that only exists at the bottom means scrolling to find out whether your
-        change took.
+        The save bar follows you down the page, so a change made near the top
+        never needs a scroll to save. On a phone it sits above the tab bar.
       */}
-      {/*
-        sticky inside the scroll container rather than fixed to the viewport:
-        a fixed bar spans the whole width and sits on top of the sidebar rail,
-        covering its bottom controls at any window height.
-      */}
-      <div
-        className="frost frost-elevated frost-edge sticky bottom-0 z-20 -mx-4 border-t lg:-mx-8"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-      >
-        <div className="flex w-full items-center justify-between gap-3 px-4 py-3 lg:px-8">
+      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t bg-background px-4 py-3 md:bottom-0 lg:-mx-8 lg:px-8">
+        <div className="flex items-center justify-between gap-3">
           <p aria-live="polite" className="text-footnote text-muted-foreground">
-            {dirty ? 'Unsaved changes' : 'All changes saved'}
+            {dirty ? 'You have unsaved changes' : 'No unsaved changes'}
           </p>
           <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void load()}
-              disabled={!dirty || saving}
-              className="gap-1.5"
-            >
-              <RotateCcw className="size-3.5" />
-              Discard
+            <Button variant="ghost" onClick={() => void load()} disabled={!dirty || saving}>
+              Discard changes
             </Button>
-            <Button size="sm" onClick={save} disabled={!dirty || saving} className="gap-1.5">
-              {saving ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Check className="size-3.5" />
-              )}
+            <Button onClick={save} disabled={!dirty || saving}>
+              {saving ? <Spinner /> : null}
               Save changes
             </Button>
           </div>

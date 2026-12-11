@@ -1,16 +1,17 @@
 'use client'
 
 import * as React from 'react'
-import { Monitor, Moon, Sun } from 'lucide-react'
 
-import { SidebarMenuButton } from '@/components/ui/sidebar'
+import { Computer, HalfMoon, SunLight } from '@/components/icons'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 type ThemeMode = 'light' | 'dark' | 'system'
 
-const MODES: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'dark', label: 'Dark', icon: Moon },
-  { value: 'system', label: 'System', icon: Monitor },
+const MODES: { value: ThemeMode; label: string; icon: typeof SunLight }[] = [
+  { value: 'system', label: 'Match device', icon: Computer },
+  { value: 'light', label: 'Light', icon: SunLight },
+  { value: 'dark', label: 'Dark', icon: HalfMoon },
 ]
 
 function resolve(mode: ThemeMode): 'light' | 'dark' {
@@ -54,14 +55,18 @@ export function ThemeToggle() {
   const Icon = active.icon
 
   return (
-    <SidebarMenuButton
-      onClick={() => setMode(next.value)}
-      tooltip={{ children: `Appearance: ${active.label}`, side: 'right' }}
-      aria-label={`Appearance: ${active.label}. Switch to ${next.label}.`}
-      className="text-muted-foreground"
-    >
-      <Icon />
-      <span>{active.label}</span>
-    </SidebarMenuButton>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setMode(next.value)}
+          aria-label={`Appearance: ${active.label}. Switch to ${next.label}.`}
+        >
+          <Icon />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">Appearance: {active.label}</TooltipContent>
+    </Tooltip>
   )
 }

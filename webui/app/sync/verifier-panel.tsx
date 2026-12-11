@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Check, Loader2 } from 'lucide-react'
+import { Check, Spinner } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -167,7 +167,7 @@ export function VerifierPanel({
               </datalist>
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 disabled={Boolean(busy) || !baseUrl.trim()}
                 onClick={() =>
                   void run('models', async () => {
@@ -181,7 +181,7 @@ export function VerifierPanel({
                   })
                 }
               >
-                {busy === 'models' && <Loader2 className="animate-spin" aria-hidden="true" />}
+                {busy === 'models' && <Spinner />}
                 List models
               </Button>
             </div>
@@ -204,7 +204,7 @@ export function VerifierPanel({
             )}
             {result && (
               <p className="form-result">
-                <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <Check className="mt-0.5 size-4 shrink-0" />
                 {result}
               </p>
             )}
@@ -212,7 +212,7 @@ export function VerifierPanel({
           <DialogFooter className="gap-2 sm:justify-between">
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               disabled={Boolean(busy) || !baseUrl.trim() || !model.trim()}
               onClick={() =>
                 void run('test', async () => {
@@ -221,15 +221,15 @@ export function VerifierPanel({
                 })
               }
             >
-              {busy === 'test' && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {busy === 'test' && <Spinner />}
               {busy === 'test' ? 'Testing…' : 'Test connection'}
             </Button>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={onClose}>
+              <Button type="button" variant="secondary" disabled={Boolean(busy)} onClick={onClose}>
                 Cancel
               </Button>
               <Button type="submit" disabled={Boolean(busy)}>
-                {busy === 'save' && <Loader2 className="animate-spin" aria-hidden="true" />}
+                {busy === 'save' && <Spinner />}
                 Save verifier
               </Button>
             </div>

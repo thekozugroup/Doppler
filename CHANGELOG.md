@@ -39,9 +39,24 @@
 - Search results and matches are remembered per pair, so repeat checks use far
   less YouTube API quota.
 - Unavailable videos no longer abort a check.
-- The sync screens were rebuilt: plain labels, one list per section, status as
-  icon plus text, press feedback on buttons, no `transition: all`, native
-  controls that follow the theme, and layouts checked at phone width.
+- **The interface was redesigned.** Monochrome, flat, one orange accent, one
+  typeface (Geist, bundled), pill buttons, Iconoir icons stored in the repo.
+  The collapsible sidebar is gone: the five destinations sit in the top bar on
+  a wide screen and in a tab bar on a phone, and the downloader's state is
+  shown in the top bar on every screen.
+- Library: the summary tiles were removed in favour of one line above the
+  list; each playlist shows its state in words; a failed add is explained
+  under the link field and the link stays typed.
+- Playlist sync: pairs come first once both services are connected;
+  connections come first until then.
+- Settings: intervals are chosen from presets instead of typed in seconds.
+- Account: the status, the upload action and the export steps are one column
+  with no nested boxes.
+- Controls are at least 44 px tall on touch screens.
+- Next.js 16, React 19, Tailwind CSS 4, TypeScript 7 and current Radix
+  packages. `middleware.ts` became `proxy.ts`. `lucide-react`,
+  `tailwindcss-animate`, `autoprefixer` and the unused ESLint packages were
+  removed. GitHub Actions were moved to their current major versions.
 
 ## 2.0.0
 

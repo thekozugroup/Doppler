@@ -22,18 +22,12 @@ export function SettingGroup({
 }) {
   const headingId = React.useId()
   return (
-    <section aria-labelledby={headingId} className="space-y-3">
-      <div className="space-y-1">
-        <h2 id={headingId} className="text-title3">
-          {title}
-        </h2>
-        {description ? (
-          <p className="max-w-2xl text-footnote text-muted-foreground">{description}</p>
-        ) : null}
-      </div>
-      <div className="frost frost-elevated divide-y overflow-hidden rounded-lg border">
-        {children}
-      </div>
+    <section aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-title mb-1">
+        {title}
+      </h2>
+      {description ? <p className="form-help mb-3 max-w-[60ch]">{description}</p> : null}
+      <div className="group-list mt-3">{children}</div>
     </section>
   )
 }
@@ -64,16 +58,16 @@ export function SettingRow({
   return (
     <div
       className={cn(
-        'gap-3 p-4',
+        'gap-3 px-4 py-3.5',
         stacked ? 'flex flex-col' : 'flex flex-col sm:flex-row sm:items-center sm:justify-between',
       )}
     >
       <div className="min-w-0 space-y-0.5">
-        <label htmlFor={id} className="block text-callout font-medium">
+        <label htmlFor={id} className="block text-subhead font-medium">
           {label}
         </label>
         {description ? (
-          <p id={descriptionId} className="max-w-xl text-footnote text-muted-foreground">
+          <p id={descriptionId} className="form-help max-w-[56ch]">
             {description}
           </p>
         ) : null}
@@ -160,7 +154,7 @@ export function SegmentedControl<T extends string>({
       aria-label={label}
       aria-describedby={describedBy}
       className={cn(
-        'inline-flex gap-1 rounded-md bg-muted p-1',
+        'inline-flex gap-1 rounded-3xl bg-muted p-1',
         columns ? 'flex w-full flex-col' : 'flex-wrap',
       )}
     >
@@ -182,10 +176,9 @@ export function SegmentedControl<T extends string>({
               onKeyDown={(event) => onKeyDown(event, index)}
               onClick={() => onChange(option.value)}
               className={cn(
-                'min-h-9 rounded px-3 py-1.5 text-footnote font-medium transition-colors ease-hig',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'min-h-8 rounded-full px-3 text-footnote transition-colors duration-150 pointer-coarse:min-h-10',
                 selected
-                  ? 'bg-background text-foreground shadow-sm'
+                  ? 'bg-foreground text-background'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -265,8 +258,8 @@ export function NumberField({
           if (event.key === 'Enter') event.currentTarget.blur()
         }}
         className={cn(
-          'tnum h-9 w-28 rounded-md border border-input bg-background px-3 text-right text-footnote',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'tnum h-10 w-20 rounded-lg border border-input bg-transparent px-3 text-base md:text-subhead',
+          'hover:border-foreground focus-visible:border-foreground',
           className,
         )}
       />

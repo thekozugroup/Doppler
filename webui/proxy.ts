@@ -103,7 +103,7 @@ async function basicAllows(request: NextRequest, username: string, password: str
   return userOk && passOk
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   if (isCrossSiteWrite(request)) {
     return NextResponse.json(
       {

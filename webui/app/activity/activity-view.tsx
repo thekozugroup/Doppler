@@ -1,12 +1,11 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowDownToLine, Loader2, Pause, Play, Search } from 'lucide-react'
 
+import { Download, Pause, Play } from '@/components/icons'
+import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -130,130 +129,82 @@ export function ActivityPage() {
     URL.revokeObjectURL(href)
   }
 
+  const state = paused ? 'Paused' : connected ? 'Live' : 'Updating every 10 seconds'
+
   return (
-    <Card className="frost frost-elevated flex h-[calc(100vh-9rem)] flex-col overflow-hidden">
-      <CardHeader className="flex flex-row flex-wrap items-center gap-3 space-y-0 border-b py-3">
-        {/*
-          The badge sits beside the heading rather than inside it — nested, its
-          text became part of the heading's accessible name ("ActivityLive").
-        */}
-        <div className="flex items-center gap-2">
-          <CardTitle className="text-headline">Activity</CardTitle>
-          <span
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-caption font-normal',
-              connected ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground',
-            )}
-          >
-            <span
-              className={cn(
-                'size-1.5 rounded-full',
-                connected ? 'bg-success' : 'bg-muted-foreground',
-              )}
-              aria-hidden="true"
-            />
-            {connected ? 'Live' : 'Polling'}
-          </span>
+    <div className="mx-auto flex h-[calc(100dvh-12.5rem)] min-h-96 w-full max-w-[64rem] flex-col gap-4 md:h-[calc(100dvh-10.5rem)]">
+      <PageHeader title="Activity">
+        <p role="status" className={cn('status', !paused && connected && 'status-ok')}>
+          <span className="text-foreground">{state}</span>
+        </p>
+      </PageHeader>
+
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-0 flex-1 sm:max-w-xs">
+          <label htmlFor="log-filter" className="mb-1.5 block text-footnote text-muted-foreground">
+            Show lines containing
+          </label>
+          <Input
+            id="log-filter"
+            type="search"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
         </div>
-
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <label htmlFor="log-filter" className="sr-only">
-              Filter log lines
-            </label>
-            <Input
-              id="log-filter"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              placeholder="Filter…"
-              className="h-8 w-40 pl-8 text-footnote"
-            />
-          </div>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-8"
-                onClick={() => setPaused((value) => !value)}
-                aria-label={paused ? 'Resume live updates' : 'Pause live updates'}
-                aria-pressed={paused}
-              >
-                {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{paused ? 'Resume' : 'Pause'}</TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-8"
-                onClick={download}
-                aria-label="Download the log as a file"
-              >
-                <ArrowDownToLine className="size-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Download log</TooltipContent>
-          </Tooltip>
-        </div>
-      </CardHeader>
-
-      <CardContent className="min-h-0 flex-1 p-0">
-        <pre
-          ref={viewport}
-          tabIndex={0}
-          // Without a role the aria-label is ignored on a <pre>, leaving the
-          // scroll region unnamed. `inset` keeps the focus ring inside the
-          // card, whose overflow-hidden was clipping the offset ring entirely.
-          role="log"
-          aria-label="Downloader log output"
-          onScroll={(event) => {
-            const element = event.currentTarget
-            // Scrolling up means "let me read"; scrolling back to the bottom
-            // means "keep following". Never yank the view away mid-read.
-            const atBottom =
-              element.scrollHeight - element.scrollTop - element.clientHeight < 40
-            setFollow(atBottom)
-          }}
-          className="h-full overflow-auto whitespace-pre-wrap break-words bg-muted/30 p-4 font-mono text-caption leading-relaxed text-muted-foreground focus-visible:ring-inset"
+        <Button
+          variant="secondary"
+          className="h-10"
+          onClick={() => setPaused((value) => !value)}
+          aria-pressed={paused}
         >
-          {visible.length === 0 ? (
-            filter ? (
+          {paused ? <Play /> : <Pause />}
+          {paused ? 'Resume updates' : 'Pause updates'}
+        </Button>
+        <Button variant="secondary" className="h-10" onClick={download} disabled={lines.length === 0}>
+          <Download />
+          Download log
+        </Button>
+      </div>
+
+      <pre
+        ref={viewport}
+        tabIndex={0}
+        // A <pre> needs a role for its label to be announced.
+        role="log"
+        aria-label="Downloader log output"
+        onScroll={(event) => {
+          const element = event.currentTarget
+          // Scrolling up means "let me read"; scrolling back to the bottom
+          // means "keep following". Never move the view mid-read.
+          const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 40
+          setFollow(atBottom)
+        }}
+        className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-xl border bg-muted p-4 font-mono text-caption leading-relaxed break-words whitespace-pre-wrap -outline-offset-2"
+      >
+        {visible.length === 0 ? (
+          <span className="font-sans text-subhead text-muted-foreground">
+            {filter ? (
               // A filter matching nothing is a settled state, not a loading one.
-              <span className="flex flex-wrap items-center gap-2">
-                No lines match “{filter}”.
-                <button
-                  type="button"
-                  onClick={() => setFilter('')}
-                  className="underline underline-offset-2 hover:text-foreground"
-                >
-                  Clear filter
+              <>
+                No lines contain “{filter}”.{' '}
+                <button type="button" onClick={() => setFilter('')} className="text-link text-foreground">
+                  Show all lines
                 </button>
-              </span>
+              </>
             ) : emptyReason ? (
-              <span>{emptyReason}</span>
+              emptyReason
             ) : seeded ? (
-              <span>Nothing logged yet. Output appears here as the downloader works.</span>
+              'Nothing logged yet. Lines appear here as the downloader works.'
             ) : (
-              <span className="flex items-center gap-2">
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                Loading…
-              </span>
-            )
-          ) : (
-            visible.join('\n')
-          )}
-        </pre>
-      </CardContent>
-    </Card>
+              'Loading the log…'
+            )}
+          </span>
+        ) : (
+          visible.join('\n')
+        )}
+      </pre>
+    </div>
   )
 }

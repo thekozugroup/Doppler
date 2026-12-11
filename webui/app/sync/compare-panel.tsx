@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowDownUp, Check, Minus, Plus } from 'lucide-react'
+import { Check, Minus, Plus, Sort } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -23,7 +23,7 @@ import { TrackText } from './track'
 
 const STATE: Record<CompareRow['state'], { label: string; icon: typeof Check }> = {
   same: { label: 'In order', icon: Check },
-  moved: { label: 'Out of order', icon: ArrowDownUp },
+  moved: { label: 'Out of order', icon: Sort },
   missing: { label: 'Not on following', icon: Plus },
   extra: { label: 'Only on following', icon: Minus },
 }
@@ -100,7 +100,7 @@ export function ComparePanel({ pair, onClose }: { pair: Pair; onClose(): void })
                   <dd>{data.extra}</dd>
                 </div>
               </dl>
-              <Button variant="outline" size="sm" aria-pressed={all} onClick={() => setAll(!all)}>
+              <Button variant="secondary" size="sm" aria-pressed={all} onClick={() => setAll(!all)}>
                 {all ? 'Show differences only' : 'Show all tracks'}
               </Button>
             </div>
@@ -137,7 +137,7 @@ export function ComparePanel({ pair, onClose }: { pair: Pair; onClose(): void })
                           <td>{row.destination ? <TrackText track={row.destination} /> : <span className="track-meta">—</span>}</td>
                           <td>
                             <span className="compare-state">
-                              <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                              <Icon className="size-3.5 shrink-0" />
                               {STATE[row.state].label}
                             </span>
                           </td>

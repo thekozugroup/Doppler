@@ -2,15 +2,16 @@
 
 import * as React from 'react'
 import {
-  AlertCircle,
   ArrowRight,
   Check,
-  Loader2,
-  MoreHorizontal,
+  MoreHoriz,
   Plus,
-  RefreshCw,
-  X,
-} from 'lucide-react'
+  Refresh,
+  Spinner,
+  WarningCircle,
+  Xmark,
+} from '@/components/icons'
+import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -59,10 +60,10 @@ type Panel =
 
 const autoLabel = (pair: Pair) =>
   pair.auto === 'all'
-    ? 'Adds and removes automatically'
+    ? 'applied automatically'
     : pair.auto === 'additions'
-      ? 'Adds verified tracks automatically'
-      : 'Changes wait for review'
+      ? 'verified additions applied automatically'
+      : 'applied after your review'
 
 function PairRow({
   pair,
@@ -84,30 +85,30 @@ function PairRow({
   const changes = changeCount(plan)
   const problems = problemCount(plan)
   const checking = busy === pair.id
-  const facts = [
-    pair.mode === 'mirror' ? 'Additions and removals' : 'Additions only',
-    autoLabel(pair),
-    pair.eraCheck === false ? 'Original-release check off' : null,
-    pair.downloadUrl ? 'Downloaded to Library' : null,
+  // One line for how the pair behaves. Anything unusual gets its own line below.
+  const behaviour = `${pair.mode === 'mirror' ? 'Additions and removals' : 'Additions only'}, ${autoLabel(pair)}`
+  const exceptions = [
+    pair.enabled ? null : 'Hourly checks are paused',
+    pair.eraCheck === false ? 'Original-release check is off' : null,
+    plan?.state === 'pending' && plan.outOfOrder ? `${count(plan.outOfOrder, 'track')} out of order` : null,
   ].filter(Boolean)
   return (
     <li className="pair-row">
       <div className="min-w-0 flex-1">
-        <h3 className="truncate text-headline">{pair.name}</h3>
+        <h3 className="truncate text-callout font-medium">{pair.name}</h3>
         <p className="pair-route">
           <span translate="no">{providerName(pair.source)}</span>
-          <ArrowRight className="size-3.5 shrink-0" aria-label="leads" />
+          <ArrowRight className="size-3.5" aria-label="to" />
           <span translate="no">{providerName(otherProvider(pair.source))}</span>
           {pair.sourceName !== pair.destinationName && (
-            <span className="truncate">· {pair.destinationName}</span>
+            <span className="truncate">({pair.destinationName})</span>
           )}
         </p>
-        <p className="pair-facts">{facts.join(' · ')}</p>
         <p className="pair-facts tnum">
-          {pair.enabled ? `Checked ${relative(pair.checkedAt)}` : 'Hourly checks paused'}
-          {pair.syncedAt && ` · Last applied ${relative(pair.syncedAt)}`}
-          {plan?.state === 'pending' && plan.outOfOrder ? ` · ${count(plan.outOfOrder, 'track')} out of order` : ''}
+          {behaviour}
+          {pair.enabled && pair.checkedAt ? ` · Checked ${relative(pair.checkedAt).toLowerCase()}` : ''}
         </p>
+        {exceptions.length > 0 && <p className="status status-warn mt-1.5">{exceptions.join(' · ')}</p>}
         {pair.error && (
           <p className="form-error mt-2" role="status">
             {pair.error}
@@ -116,30 +117,25 @@ function PairRow({
       </div>
       <div className="pair-actions">
         {changes || problems ? (
-          <Button
-            size="sm"
-            variant={changes ? 'default' : 'outline'}
-            disabled={Boolean(busy)}
-            onClick={() => onOpen('review')}
-          >
+          <Button variant="secondary" disabled={Boolean(busy)} onClick={() => onOpen('review')}>
             {changes ? `Review ${count(changes, 'change')}` : `Review ${count(problems, 'problem')}`}
           </Button>
         ) : (
-          <Button size="sm" variant="outline" disabled={Boolean(busy) || !ready} onClick={onCheck}>
-            <RefreshCw className={checking ? 'animate-spin' : ''} aria-hidden="true" />
+          <Button variant="secondary" disabled={Boolean(busy) || !ready} onClick={onCheck}>
+            {checking ? <Spinner /> : <Refresh />}
             {checking ? 'Checking…' : 'Check now'}
           </Button>
         )}
         {changes > 0 && problems > 0 && (
           <span className="pair-problems">
-            <AlertCircle className="size-3.5" aria-hidden="true" />
+            <WarningCircle className="size-3.5" />
             {count(problems, 'problem')}
           </span>
         )}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" aria-label={`More actions for ${pair.name}`}>
-              <MoreHorizontal aria-hidden="true" />
+              <MoreHoriz />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -148,14 +144,14 @@ function PairRow({
                 Check now
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem onSelect={() => onOpen('compare')}>Compare playlists</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onOpen('options')}>Options</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onOpen('compare')}>Compare track order</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onOpen('options')}>Change options</DropdownMenuItem>
             <DropdownMenuItem disabled={Boolean(busy)} onSelect={onToggle}>
               {pair.enabled ? 'Pause hourly checks' : 'Resume hourly checks'}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => onOpen('remove')}>
-              Remove pair
+            <DropdownMenuItem className="text-destructive" onSelect={() => onOpen('remove')}>
+              Remove pair…
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -223,134 +219,125 @@ export function SyncPage() {
     })
   const waiting = pairs.filter((pair) => changeCount(planFor(pair.id)) > 0).length
 
+  const connections = (
+    <section aria-labelledby="connections-title">
+      <h2 id="connections-title" className="section-title">
+        Connections
+      </h2>
+      {!snapshot ? (
+        <Skeleton className="h-[4.5rem] rounded-xl" />
+      ) : (
+        <ul className="connection-list">
+          {(['apple', 'youtube'] as const).map((provider) => {
+            const connected = snapshot.connections[provider]
+            return (
+              <li key={provider} className="connection">
+                <div className="min-w-0 flex-1">
+                  <p className="text-subhead font-medium" translate="no">
+                    {providerName(provider)}
+                  </p>
+                  <p className={`status mt-0.5 ${connected ? 'status-ok' : ''}`}>
+                    {connected ? 'Connected' : 'Not connected'}
+                  </p>
+                </div>
+                <Button
+                  variant={connected ? 'ghost' : 'secondary'}
+                  size="sm"
+                  disabled={Boolean(busy)}
+                  aria-label={`${connected ? 'Manage' : 'Connect'} ${providerName(provider)}`}
+                  onClick={() => setPanel({ kind: 'connect', provider })}
+                >
+                  {connected ? 'Manage' : 'Connect'}
+                </Button>
+              </li>
+            )
+          })}
+          <li className="connection">
+            <div className="min-w-0 flex-1">
+              <p className="text-subhead font-medium">Verifier model</p>
+              <p className={`status mt-0.5 min-w-0 ${snapshot.ai.enabled ? 'status-ok' : ''}`}>
+                <span className="truncate" translate="no">
+                  {snapshot.ai.enabled ? snapshot.ai.model : 'Off. Built-in rules only'}
+                </span>
+              </p>
+            </div>
+            <Button
+              variant={snapshot.ai.baseUrl ? 'ghost' : 'secondary'}
+              size="sm"
+              aria-label={`${snapshot.ai.baseUrl ? 'Manage' : 'Set up'} verifier model`}
+              onClick={() => setPanel({ kind: 'verifier' })}
+            >
+              {snapshot.ai.baseUrl ? 'Manage' : 'Set up'}
+            </Button>
+          </li>
+        </ul>
+      )}
+    </section>
+  )
+
   return (
-    <div className="sync-page">
-      <div aria-live="polite" className="empty:hidden">
+    <div className="page page-wide">
+      <PageHeader
+        title="Playlist sync"
+        lede="Keeps a playlist on Apple Music and a playlist on YouTube Music the same, using original releases only."
+      >
+        {pairs.length > 0 && (
+          <Button disabled={!ready || Boolean(busy)} onClick={() => setPanel({ kind: 'create' })}>
+            <Plus />
+            New pair
+          </Button>
+        )}
+      </PageHeader>
+
+      <div aria-live="polite" className="-my-5 empty:hidden">
         {error && (
           <div role="alert" className="banner banner-error">
-            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <WarningCircle />
             <p className="flex-1">{error}</p>
             <button type="button" aria-label="Dismiss message" onClick={() => setError('')} className="banner-close">
-              <X className="size-4" aria-hidden="true" />
+              <Xmark className="size-4" />
             </button>
           </div>
         )}
         {notice && (
           <div role="status" className="banner">
-            <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <Check className="text-success" />
             <p className="flex-1">{notice}</p>
             <button type="button" aria-label="Dismiss message" onClick={() => setNotice('')} className="banner-close">
-              <X className="size-4" aria-hidden="true" />
+              <Xmark className="size-4" />
             </button>
           </div>
         )}
       </div>
 
-      <section aria-labelledby="connections-title">
-        <h2 id="connections-title" className="section-title">
-          Connections
-        </h2>
-        {!snapshot ? (
-          <Skeleton className="h-[4.5rem] rounded-lg" />
-        ) : (
-          <ul className="connection-list">
-            {(['apple', 'youtube'] as const).map((provider) => {
-              const connected = snapshot.connections[provider]
-              return (
-                <li key={provider} className="connection">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium" translate="no">
-                      {providerName(provider)}
-                    </p>
-                    <p className={`connection-state ${connected ? 'connection-on' : ''}`}>
-                      {connected && <Check className="size-3.5" aria-hidden="true" />}
-                      {connected ? 'Connected' : 'Not connected'}
-                    </p>
-                  </div>
-                  <Button
-                    variant={connected ? 'ghost' : 'outline'}
-                    size="sm"
-                    disabled={Boolean(busy)}
-                    onClick={() => setPanel({ kind: 'connect', provider })}
-                  >
-                    {connected ? 'Manage' : 'Connect'}
-                  </Button>
-                </li>
-              )
-            })}
-            <li className="connection">
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">Verifier model</p>
-                <p className={`connection-state ${snapshot.ai.enabled ? 'connection-on' : ''}`}>
-                  {snapshot.ai.enabled && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
-                  <span className="truncate" translate="no">
-                    {snapshot.ai.enabled
-                      ? snapshot.ai.model
-                      : snapshot.ai.baseUrl
-                        ? 'Off. Rules only'
-                        : 'Not set up. Rules only'}
-                  </span>
-                </p>
-              </div>
-              <Button
-                variant={snapshot.ai.baseUrl ? 'ghost' : 'outline'}
-                size="sm"
-                onClick={() => setPanel({ kind: 'verifier' })}
-              >
-                {snapshot.ai.baseUrl ? 'Manage' : 'Set up'}
-              </Button>
-            </li>
-          </ul>
-        )}
-      </section>
+      {/* Until both services are connected, connecting them is the work. */}
+      {snapshot && !ready && connections}
 
       <section aria-labelledby="pairs-title">
         <div className="section-bar">
-          <h2 id="pairs-title" className="section-title mb-0">
+          <h2 id="pairs-title" className="section-title">
             Playlist pairs
-            {snapshot && pairs.length > 0 && <span className="tab-count">{pairs.length}</span>}
           </h2>
-          {waiting > 0 && <p className="track-meta">{count(waiting, 'pair')} waiting for review</p>}
-          {pairs.length > 0 && (
-            <Button className="ml-auto" size="sm" disabled={!ready || Boolean(busy)} onClick={() => setPanel({ kind: 'create' })}>
-              <Plus aria-hidden="true" />
-              New pair
-            </Button>
-          )}
+          {waiting > 0 && <p className="status status-warn">{count(waiting, 'pair')} waiting for your review</p>}
         </div>
         {!snapshot ? (
-          <div className="space-y-px" aria-busy="true" aria-label="Loading pairs">
-            <Skeleton className="h-28 rounded-lg" />
+          <div aria-busy="true" aria-label="Loading pairs">
+            <Skeleton className="h-28 rounded-xl" />
           </div>
         ) : !pairs.length ? (
           <div className="empty-state">
-            <h3 className="text-title3">No pairs yet</h3>
+            <p className="empty-title">No pairs yet</p>
             <p>
               {ready
-                ? 'Link a playlist on one service to a playlist on the other. Each hour Gamdl compares them, checks that every track is the original release, and shows you what would change.'
-                : 'Connect Apple Music and YouTube Music first. Then link a playlist on one service to a playlist on the other.'}
+                ? 'A pair links a playlist on one service to a playlist on the other. Every hour the two are compared, each track is checked against its original release, and you are shown what would change.'
+                : 'Connect Apple Music and YouTube Music above. Then link a playlist on one service to a playlist on the other.'}
             </p>
-            <Button
-              onClick={() =>
-                setPanel(
-                  ready
-                    ? { kind: 'create' }
-                    : { kind: 'connect', provider: snapshot.connections.apple ? 'youtube' : 'apple' },
-                )
-              }
-            >
-              {ready ? (
-                <>
-                  <Plus aria-hidden="true" />
-                  New pair
-                </>
-              ) : (
-                <span>
-                  Connect{' '}
-                  <span translate="no">{snapshot.connections.apple ? 'YouTube Music' : 'Apple Music'}</span>
-                </span>
-              )}
-            </Button>
+            {ready && (
+              <Button onClick={() => setPanel({ kind: 'create' })}>
+                <Plus />
+                New pair
+              </Button>
+            )}
           </div>
         ) : (
           <ul className="pair-list">
@@ -373,15 +360,15 @@ export function SyncPage() {
       {snapshot && snapshot.events.length > 0 && (
         <section aria-labelledby="recent-title">
           <h2 id="recent-title" className="section-title">
-            Recent activity
+            Recent sync activity
           </h2>
           <ul className="event-list">
             {snapshot.events.slice(0, 8).map((event) => (
               <li key={event.id}>
                 {event.status === 'success' ? (
-                  <Check className="mt-0.5 size-4 shrink-0 text-success" aria-label="Succeeded" />
+                  <Check className="mt-0.5 size-4 text-success" aria-label="Succeeded" />
                 ) : (
-                  <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-label="Failed" />
+                  <WarningCircle className="mt-0.5 size-4 text-destructive" aria-label="Failed" />
                 )}
                 <p className="min-w-0 flex-1">
                   <span className="font-medium">{event.name}</span>
@@ -395,6 +382,9 @@ export function SyncPage() {
           </ul>
         </section>
       )}
+
+      {/* Once set up, connections are rarely touched, so they sit below the work. */}
+      {(!snapshot || ready) && connections}
 
       {panel?.kind === 'create' && (
         <PairForm verifierOn={Boolean(snapshot?.ai.enabled)} onClose={close} onSaved={saved} />
@@ -435,7 +425,7 @@ export function SyncPage() {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="outline" disabled={Boolean(busy)} onClick={close}>
+              <Button variant="secondary" disabled={Boolean(busy)} onClick={close}>
                 Keep pair
               </Button>
               <Button
@@ -449,7 +439,7 @@ export function SyncPage() {
                   })
                 }
               >
-                {busy === 'remove' && <Loader2 className="animate-spin" aria-hidden="true" />}
+                {busy === 'remove' && <Spinner />}
                 Remove pair
               </Button>
             </DialogFooter>

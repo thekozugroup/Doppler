@@ -3,163 +3,164 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Activity, ArrowRightLeft, ListMusic, Music2, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarRail,
-  SidebarTrigger,
-} from '@/components/ui/sidebar'
-import { Separator } from '@/components/ui/separator'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Activity, DataTransferBoth, Playlist, Settings, User } from '@/components/icons'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { DownloaderPill } from '@/components/downloader-pill'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { useStatus } from '@/hooks/use-status'
+import { formatCount, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /*
- * The four destinations are the whole app. v1 rendered them twice — once in the
- * sidebar and again in a full-width tab bar — which meant two competing sources
- * of truth for "where am I" and a wasted row of vertical space on every page.
- * The rail is now the only primary navigation.
+ * Five destinations are the whole app, so they are always on screen: a row in
+ * the top bar on a wide screen, a tab bar within thumb reach on a phone. There
+ * is nothing to open or collapse.
  */
 const NAV = [
-  { href: '/sync', label: 'Playlist sync', icon: ArrowRightLeft, hint: 'Keep Apple Music and YouTube Music playlists the same' },
-  { href: '/', label: 'Library', icon: ListMusic, hint: 'Your playlists' },
-  { href: '/settings', label: 'Settings', icon: SlidersHorizontal, hint: 'How and where things download' },
-  { href: '/account', label: 'Account', icon: ShieldCheck, hint: 'Apple Music sign-in' },
-  { href: '/activity', label: 'Activity', icon: Activity, hint: 'Live log output' },
+  { href: '/', label: 'Library', icon: Playlist },
+  { href: '/sync', label: 'Playlist sync', short: 'Sync', icon: DataTransferBoth },
+  { href: '/activity', label: 'Activity', icon: Activity },
+  { href: '/settings', label: 'Settings', icon: Settings },
+  { href: '/account', label: 'Account', icon: User },
 ] as const
 
-export function AppShell({
-  children,
-  defaultSidebarOpen = true,
-}: {
-  children: React.ReactNode
-  defaultSidebarOpen?: boolean
-}) {
+export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const current = NAV.find((item) =>
-    item.href === '/' ? pathname === '/' : pathname.startsWith(item.href),
-  )
 
-  // The handler accepts metaKey OR ctrlKey, so ⌘B was wrong on the two
-  // platforms where Ctrl is the only one that works. Resolved after mount to
-  // keep the server and client markup identical.
-  const [shortcut, setShortcut] = React.useState('Ctrl+B')
-  React.useEffect(() => {
-    const apple = /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent)
-    setShortcut(apple ? '⌘B' : 'Ctrl+B')
-  }, [])
+  // Not signed in yet: no navigation to places that would only bounce back.
+  if (pathname === '/sign-in') {
+    return (
+      <main id="content" className="flex min-h-dvh items-center justify-center px-4 py-10">
+        {children}
+      </main>
+    )
+  }
+
+  const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href))
 
   return (
-    <SidebarProvider defaultOpen={defaultSidebarOpen}>
-      {/*
-        collapsible="icon" is the point of the whole layout: collapsing leaves a
-        labelled icon rail rather than removing navigation from the screen.
-      */}
-      <Sidebar collapsible="icon" className="frost border-r">
-        <SidebarHeader className="h-14 justify-center px-2">
-          <div className="flex items-center gap-2 px-1">
-            <span
-              className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground"
-              aria-hidden="true"
-            >
-              <Music2 className="size-4" />
-            </span>
-            <span className="truncate text-headline group-data-[collapsible=icon]:hidden" translate="no">Gamdl</span>
-          </div>
-        </SidebarHeader>
-
-        <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupContent>
-              {/*
-                A real <nav> landmark with an accessible name, so screen-reader
-                users can jump straight here.
-              */}
-              <nav aria-label="Main">
-                <SidebarMenu>
-                  {NAV.map((item) => {
-                    const Icon = item.icon
-                    const active = current?.href === item.href
-                    return (
-                      <SidebarMenuItem key={item.href}>
-                        <SidebarMenuButton
-                          asChild
-                          isActive={active}
-                          // Shows the label when the rail is collapsed; without
-                          // it a collapsed rail is four unlabelled glyphs.
-                          tooltip={{ children: item.label, side: 'right' }}
-                        >
-                          <Link href={item.href} aria-current={active ? 'page' : undefined}>
-                            <Icon />
-                            <span>{item.label}</span>
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    )
-                  })}
-                </SidebarMenu>
-              </nav>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        </SidebarContent>
-
-        <SidebarFooter className="gap-2 pb-3">
-          <DownloaderPill />
-          <ThemeToggle />
-        </SidebarFooter>
-
-        {/* Drag handle on the sidebar edge — the affordance people reach for. */}
-        <SidebarRail />
-      </Sidebar>
-
-      <SidebarInset className="min-w-0">
+    <TooltipProvider delayDuration={300}>
+      <div className="flex min-h-dvh flex-col">
         <header
-          className={cn(
-            'frost frost-edge sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3',
-            'border-b px-4 lg:px-6',
-          )}
+          className="sticky top-0 z-30 border-b bg-background"
+          style={{ paddingTop: 'env(safe-area-inset-top)' }}
         >
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <SidebarTrigger className="-ml-1" />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              Toggle sidebar <kbd className="ml-1 opacity-70">{shortcut}</kbd>
-            </TooltipContent>
-          </Tooltip>
+          <div className="mx-auto flex h-14 w-full max-w-[72rem] items-center gap-6 px-4 lg:px-8">
+            <Link href="/" className="-mx-1 rounded-sm px-1 text-title3 tracking-tight" translate="no">
+              Gamdl
+            </Link>
 
-          <Separator orientation="vertical" className="h-5" />
+            <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
+              {NAV.map((item) => {
+                const active = isActive(item.href)
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'inline-flex h-9 items-center rounded-full px-3.5 text-subhead transition-colors duration-150',
+                      active
+                        ? 'bg-secondary text-foreground'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {item.label}
+                  </Link>
+                )
+              })}
+            </nav>
 
-          <h1 className="truncate text-headline">{current?.label ?? 'Gamdl'}</h1>
-          <p className="hidden truncate text-footnote text-muted-foreground sm:block">
-            {current?.hint}
-          </p>
+            <div className="ml-auto flex items-center gap-2">
+              <DownloaderStatus />
+              <ThemeToggle />
+            </div>
+          </div>
         </header>
 
-        {/*
-          A div, not a <main>: SidebarInset already renders one, and two main
-          landmarks make screen-reader landmark navigation ambiguous.
-        */}
-        <div
+        <main
           id="content"
-          className="mx-auto w-full max-w-[1100px] flex-1 px-4 py-6 lg:px-8 lg:py-8"
-          style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
+          className="mx-auto w-full max-w-[72rem] flex-1 px-4 pt-8 pb-28 md:pb-16 lg:px-8 lg:pt-12"
         >
           {children}
-        </div>
-      </SidebarInset>
-    </SidebarProvider>
+        </main>
+
+        <nav
+          aria-label="Main"
+          className="fixed inset-x-0 bottom-0 z-30 border-t bg-background md:hidden"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          <ul className="mx-auto grid max-w-md grid-cols-5">
+            {NAV.map((item) => {
+              const active = isActive(item.href)
+              const Icon = item.icon
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'relative flex h-14 flex-col items-center justify-center gap-1 text-caption2 -outline-offset-2',
+                      active ? 'text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    {/* Position marks the current tab as well as colour does. */}
+                    {active ? (
+                      <span className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-foreground" aria-hidden="true" />
+                    ) : null}
+                    <Icon className="size-5" />
+                    {'short' in item ? item.short : item.label}
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </nav>
+      </div>
+    </TooltipProvider>
+  )
+}
+
+/*
+ * "Is it working?" answered in the top bar on every screen, as a dot and a
+ * word. It links to the log, which is where the next question gets answered.
+ */
+function DownloaderStatus() {
+  const { data } = useStatus()
+
+  let tone = ''
+  let label = 'Connecting…'
+  let detail = 'Checking the downloader'
+
+  if (data) {
+    const running = data.summary.running
+    if (!data.downloader.alive) {
+      tone = 'status-bad'
+      label = 'Downloader offline'
+      detail = data.downloader.lastHeartbeat
+        ? `Last seen ${formatRelative(data.downloader.lastHeartbeat)}`
+        : 'It has not reported in yet'
+    } else if (running > 0) {
+      tone = 'status-busy'
+      label = `Syncing ${formatCount(running, 'playlist')}`
+      detail = data.downloader.detail || 'Downloading'
+    } else {
+      tone = 'status-ok'
+      label = 'Downloader ready'
+      detail = 'Waiting for the next scheduled check'
+    }
+  }
+
+  return (
+    <Link
+      href="/activity"
+      title={`${detail}. Open the activity log.`}
+      className={cn('status min-h-9 rounded-full px-2.5 hover:bg-accent pointer-coarse:min-h-11', tone)}
+    >
+      {/* The live region exists before its text changes, so changes are announced. */}
+      <span role="status" aria-live="polite" className="text-foreground">
+        {label}
+      </span>
+    </Link>
   )
 }

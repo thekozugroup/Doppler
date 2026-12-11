@@ -1,320 +1,316 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Design language: Apple HIG structure and typography, with translucent
- * "frost" surfaces in the Android-17 idiom rather than Liquid Glass.
+ * Design language
  *
- * Two rules hold the system together:
- *   1. Frost goes on *chrome* — sidebar, header, sheets, toasts, dialogs — never
- *      behind body copy. Blurred text is unreadable text.
- *   2. Every colour is a token. Nothing in a component hard-codes a hex value,
- *      so the light and dark palettes stay in sync by construction.
+ * Monochrome. Black on white in the light theme, white on black in the dark
+ * one, with greys for anything secondary. One accent, orange, and it only ever
+ * marks something that needs attention or is in progress. Type is a single
+ * grotesque at regular weight; size and spacing carry hierarchy, not boldness.
+ *
+ * Rules that hold it together:
+ *   1. Surfaces are flat. A hairline groups a list; nothing has a shadow, a
+ *      gradient or a blur, and nothing is boxed twice.
+ *   2. Every colour is a token. Components never hard-code a value, so the two
+ *      themes stay in step.
+ *   3. Status is a dot or an icon plus a word. Colour never carries it alone.
  */
 
-@layer base {
-  :root {
-    /* --- Neutral ramp -------------------------------------------------- */
-    --background: 0 0% 99%;
-    --foreground: 240 6% 10%;
+:root {
+  --background: #ffffff;
+  --foreground: #000000;
+  --muted: #f2f2f2;
+  --muted-foreground: #5e5e5e;
+  --border: #e3e3e3;
+  /* Field outlines need 3:1 against the page to be found (WCAG 1.4.11). */
+  --input: #8c8c8c;
+  --ring: #000000;
 
-    --card: 0 0% 100%;
-    --card-foreground: 240 6% 10%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 240 6% 10%;
+  --primary: #262626;
+  --primary-hover: #000000;
+  --primary-foreground: #ffffff;
+  --secondary: #ededed;
+  --secondary-hover: #d9d9d9;
+  --secondary-foreground: #000000;
+  --accent: #ededed;
+  --accent-foreground: #000000;
 
-    --muted: 240 5% 96%;
-    --muted-foreground: 240 4% 40%;
-    --accent: 240 5% 96%;
-    --accent-foreground: 240 6% 10%;
-    --secondary: 240 5% 96%;
-    --secondary-foreground: 240 6% 10%;
+  --card: #ffffff;
+  --card-foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
 
-    --border: 240 6% 90%;
-    --input: 240 6% 90%;
+  /* The one accent. As a fill it is a mark, never a text background. */
+  --brand: #fc4c02;
+  --warning: #ad3400;
+  --warning-foreground: #ffffff;
+  --destructive: #c0150b;
+  --destructive-foreground: #ffffff;
+  --success: #14702c;
+  --success-foreground: #ffffff;
 
-    /*
-     * Teal, darkened from the original 35% lightness. White-on-teal at 35% is
-     * 3.2:1 — below the 4.5:1 AA threshold for the button labels that sit on it.
-     * 26% clears AA with room to spare while keeping the same hue identity.
-     */
-    --primary: 168 84% 26%;
-    --primary-foreground: 0 0% 100%;
-    --ring: 168 84% 30%;
+  color-scheme: light;
+}
 
-    --destructive: 0 72% 42%;
-    --destructive-foreground: 0 0% 100%;
-    --success: 152 62% 30%;
-    --success-foreground: 0 0% 100%;
-    --warning: 32 90% 34%;
-    --warning-foreground: 0 0% 100%;
+.dark {
+  --background: #000000;
+  --foreground: #ffffff;
+  --muted: #1a1a1a;
+  --muted-foreground: #a3a3a3;
+  --border: #303030;
+  --input: #7a7a7a;
+  --ring: #ffffff;
 
-    --radius: 0.75rem;
+  --primary: #e0e0e0;
+  --primary-hover: #ffffff;
+  --primary-foreground: #000000;
+  --secondary: #242424;
+  --secondary-hover: #3d3d3d;
+  --secondary-foreground: #ffffff;
+  --accent: #242424;
+  --accent-foreground: #ffffff;
 
-    /* --- Frost --------------------------------------------------------- */
-    --glass-bg: 0 0% 100%;
-    --glass-opacity: 0.72;
-    --glass-border: 240 6% 88%;
-    --glass-highlight: 0 0% 100%;
-    --glass-shadow: 240 10% 20%;
-    --blur-strength: 20px;
+  --card: #000000;
+  --card-foreground: #ffffff;
+  --popover: #141414;
+  --popover-foreground: #ffffff;
 
-    /* --- Sidebar ------------------------------------------------------- */
-    --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 240 6% 10%;
-    --sidebar-primary: 168 84% 26%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 5% 94%;
-    --sidebar-accent-foreground: 240 6% 10%;
-    --sidebar-border: 240 6% 90%;
-    --sidebar-ring: 168 84% 30%;
-  }
+  --brand: #fc4c02;
+  --warning: #ff8a52;
+  --warning-foreground: #000000;
+  --destructive: #ff7369;
+  --destructive-foreground: #000000;
+  --success: #45d168;
+  --success-foreground: #000000;
 
-  .dark {
-    --background: 240 6% 8%;
-    --foreground: 240 5% 96%;
+  color-scheme: dark;
+}
 
-    --card: 240 5% 11%;
-    --card-foreground: 240 5% 96%;
-    --popover: 240 5% 13%;
-    --popover-foreground: 240 5% 96%;
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-brand: var(--brand);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
 
-    --muted: 240 4% 16%;
-    --muted-foreground: 240 5% 68%;
-    --accent: 240 4% 18%;
-    --accent-foreground: 240 5% 96%;
-    --secondary: 240 4% 16%;
-    --secondary-foreground: 240 5% 96%;
+  /*
+   * Bundled with the app (the geist package), so the build and the page never
+   * reach another origin. The emoji families matter: playlist names often
+   * contain emoji.
+   */
+  --font-sans: var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace,
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
 
-    --border: 240 4% 20%;
-    --input: 240 4% 22%;
+  /*
+   * The type ramp is named by role, not by size, so call sites say what the
+   * text is. Regular weight throughout; only "headline" and labels are medium.
+   */
+  --text-large-title: 2rem;
+  --text-large-title--line-height: 1.1;
+  --text-large-title--letter-spacing: -0.02em;
+  --text-title1: 1.75rem;
+  --text-title1--line-height: 1.15;
+  --text-title1--letter-spacing: -0.02em;
+  --text-title2: 1.375rem;
+  --text-title2--line-height: 1.2;
+  --text-title2--letter-spacing: -0.01em;
+  --text-title3: 1.125rem;
+  --text-title3--line-height: 1.3;
+  --text-title3--letter-spacing: -0.005em;
+  --text-headline: 0.9375rem;
+  --text-headline--line-height: 1.35;
+  --text-headline--font-weight: 500;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.45;
+  --text-callout: 0.9375rem;
+  --text-callout--line-height: 1.4;
+  --text-subhead: 0.875rem;
+  --text-subhead--line-height: 1.45;
+  --text-footnote: 0.8125rem;
+  --text-footnote--line-height: 1.45;
+  --text-footnote--letter-spacing: 0.01em;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.35;
+  --text-caption--letter-spacing: 0.01em;
+  --text-caption2: 0.6875rem;
+  --text-caption2--line-height: 1.3;
+  --text-caption2--letter-spacing: 0.01em;
 
-    /* Lighter on dark: the same 4.5:1 target, measured against --background. */
-    --primary: 166 72% 52%;
-    --primary-foreground: 240 8% 6%;
-    --ring: 166 72% 52%;
-
-    --destructive: 0 72% 62%;
-    --destructive-foreground: 240 8% 6%;
-    --success: 152 58% 55%;
-    --success-foreground: 240 8% 6%;
-    --warning: 38 92% 62%;
-    --warning-foreground: 240 8% 6%;
-
-    --glass-bg: 240 6% 12%;
-    --glass-opacity: 0.7;
-    --glass-border: 240 4% 24%;
-    --glass-highlight: 240 5% 40%;
-    --glass-shadow: 0 0% 0%;
-
-    --sidebar-background: 240 6% 10%;
-    --sidebar-foreground: 240 5% 96%;
-    --sidebar-primary: 166 72% 52%;
-    --sidebar-primary-foreground: 240 8% 6%;
-    --sidebar-accent: 240 4% 17%;
-    --sidebar-accent-foreground: 240 5% 96%;
-    --sidebar-border: 240 4% 20%;
-    --sidebar-ring: 166 72% 52%;
-  }
+  /* One curve for everything that moves: quick to start, soft to settle. */
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
-  * {
-    @apply border-border;
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border);
   }
 
   html {
-    /* HIG: content should never sit under a notch or a home indicator. */
+    /* Content never sits under a notch or a home indicator. */
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
   }
 
-  /* Native controls (scrollbars, date pickers, select menus) follow the theme. */
-  :root { color-scheme: light; }
-  .dark { color-scheme: dark; }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
 
-  h1, h2, h3 { text-wrap: balance; }
+  h1, h2, h3 { text-wrap: balance; font-weight: 400; }
 
   /* No 300ms tap delay and no double-tap zoom on controls. */
   a, button, [role="button"], input, select, textarea, label { touch-action: manipulation; }
 
-  body {
-    @apply bg-background text-foreground antialiased;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    text-rendering: optimizeLegibility;
-  }
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), summary { cursor: pointer; }
 
   /*
    * One visible focus treatment for everything. Keyboard users get an obvious
    * ring; pointer users do not see it on click.
    */
   :focus-visible {
-    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 
   ::selection {
-    background-color: hsl(var(--primary) / 0.24);
+    background-color: color-mix(in srgb, var(--brand) 28%, transparent);
   }
 
-  /* Scrollbars that read as part of the surface rather than the OS. */
+  code, kbd { font-family: var(--font-mono); font-size: 0.92em; }
+
   * {
     scrollbar-width: thin;
-    scrollbar-color: hsl(var(--muted-foreground) / 0.3) transparent;
-  }
-  *::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-  *::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  *::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--muted-foreground) / 0.28);
-    border-radius: 9999px;
-    border: 3px solid transparent;
-    background-clip: content-box;
-  }
-  *::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--muted-foreground) / 0.45);
+    scrollbar-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent) transparent;
   }
 }
 
 @layer components {
-  /*
-   * The frost surface. Three layers: a translucent fill, a blurred+saturated
-   * backdrop, and a hairline top highlight that reads as a lit edge.
-   */
-  .frost {
-    background-color: hsl(var(--glass-bg) / var(--glass-opacity));
-    backdrop-filter: blur(var(--blur-strength)) saturate(180%);
-    -webkit-backdrop-filter: blur(var(--blur-strength)) saturate(180%);
-    border-color: hsl(var(--glass-border) / 0.8);
-    position: relative;
-  }
-
-  .frost-elevated {
-    box-shadow:
-      0 1px 2px hsl(var(--glass-shadow) / 0.06),
-      0 8px 24px -8px hsl(var(--glass-shadow) / 0.12);
-  }
-
-  .frost-edge::before {
-    content: "";
-    position: absolute;
-    inset-inline: 0;
-    top: 0;
-    height: 1px;
-    background: linear-gradient(
-      90deg,
-      transparent,
-      hsl(var(--glass-highlight) / 0.5) 20%,
-      hsl(var(--glass-highlight) / 0.5) 80%,
-      transparent
-    );
-    pointer-events: none;
-  }
-
-  /*
-   * Browsers without backdrop-filter would render the frost as a see-through
-   * panel with unreadable text on top, so they get an opaque surface instead.
-   */
-  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .frost {
-      background-color: hsl(var(--glass-bg));
-    }
-  }
+  /* Icons take their size from the text around them unless a size is given. */
+  .icon { flex-shrink: 0; }
 
   /* Numeric readouts should not jitter as digits change. */
-  .tnum {
-    font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum";
-  }
-}
+  .tnum { font-variant-numeric: tabular-nums; }
 
-@layer utilities {
-  /*
-   * HIG motion: a decisive ease-out that settles rather than bounces.
-   * Everything animated in the app uses this curve so the whole UI moves alike.
-   */
-  .ease-hig {
-    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-  }
-}
+  /* Page frame: reading width for forms, wider for lists. */
+  .page { @apply mx-auto flex w-full max-w-[52rem] flex-col gap-10; }
+  .page-wide { @apply max-w-[64rem]; }
+  .page-header { @apply flex flex-wrap items-end justify-between gap-x-6 gap-y-3; }
+  .page-title { @apply text-title1; }
+  .page-lede { @apply mt-2 max-w-[60ch] text-subhead text-muted-foreground; text-wrap: pretty; }
 
-/*
- * Vestibular safety. This is a hard requirement, not a nicety: the sync
- * indicator would otherwise pulse indefinitely on every syncing row.
- */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
+  .section-title { @apply mb-3 flex items-center gap-2 text-title3; text-wrap: balance; }
+  .section-bar { @apply mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2; }
+  .section-bar .section-title { @apply mb-0; }
+  .section-note { @apply text-footnote text-muted-foreground; }
 
-/*
- * Playlist sync. Lists carry the content; a border groups a list, and nothing
- * is boxed twice. One radius (rounded-lg) for groups, one (rounded-md) for
- * controls. Status is always an icon plus words, never colour alone.
- */
-@layer components {
-  .sync-page { @apply mx-auto flex max-w-[60rem] flex-col gap-10; }
-  .section-title { @apply mb-3 flex items-center gap-2 text-headline; text-wrap: balance; }
-  .section-bar { @apply mb-3 flex flex-wrap items-center gap-x-4 gap-y-2; }
-  .tab-count { @apply ml-1 rounded-md bg-muted px-1.5 py-0.5 text-caption font-medium text-muted-foreground; font-variant-numeric: tabular-nums; }
-  .text-link { @apply font-medium text-primary underline underline-offset-4 hover:no-underline; }
+  /* A bordered list: the one grouping surface. */
+  .group-list { @apply divide-y rounded-xl border; }
 
-  .banner { @apply mb-4 flex items-start gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-subhead; }
-  .banner-error { @apply border-destructive/40 bg-destructive/5 text-destructive; }
-  .banner-close { @apply -m-1 rounded-md p-1 opacity-70 transition-opacity hover:opacity-100; }
+  /* Status: a dot and a word. */
+  .status { @apply inline-flex items-center gap-1.5 text-footnote text-muted-foreground; }
+  .status::before { content: ""; @apply size-1.5 shrink-0 rounded-full bg-current; }
+  .status-ok { @apply text-success; }
+  .status-warn { @apply text-warning; }
+  .status-bad { @apply text-destructive; }
+  .status-busy::before { @apply bg-brand; animation: pulse-dot 1.4s var(--ease-standard) infinite; }
+  .status-busy { @apply text-foreground; }
 
-  .connection-list { @apply grid divide-y rounded-lg border bg-card md:grid-cols-3 md:divide-x md:divide-y-0; }
-  .connection { @apply flex min-w-0 items-center gap-3 px-4 py-3; }
-  .connection-state { @apply mt-0.5 flex min-w-0 items-center gap-1 text-footnote text-muted-foreground; }
+  .tab-count { @apply ml-1.5 text-caption text-muted-foreground; font-variant-numeric: tabular-nums; }
+  .text-link { @apply underline underline-offset-4 decoration-muted-foreground/60 hover:decoration-foreground; }
+
+  /* A notice states one problem and offers one fix. */
+  .notice { @apply flex flex-col gap-3 rounded-xl border px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4; }
+  .notice-body { @apply flex min-w-0 flex-1 items-start gap-3; }
+  .notice-body > svg { @apply mt-0.5 size-4.5 text-warning; }
+  .notice-title { @apply text-callout font-medium; }
+  .notice-detail { @apply mt-0.5 text-footnote text-muted-foreground; text-wrap: pretty; }
+
+  .banner { @apply mb-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-subhead; }
+  .banner > svg { @apply mt-0.5 size-4; }
+  .banner-error { @apply border-destructive/50 text-destructive; }
+  .banner-close { @apply -m-1.5 grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground; }
+
+  .connection-list { @apply grid divide-y rounded-xl border md:grid-cols-3 md:divide-x md:divide-y-0; }
+  .connection { @apply flex min-w-0 items-center gap-3 px-4 py-3.5; }
+  .connection-state { @apply mt-0.5 flex min-w-0 items-center gap-1.5 text-footnote text-muted-foreground; }
   .connection-on { @apply text-success; }
 
-  .empty-state { @apply flex flex-col items-start gap-4 rounded-lg border border-dashed px-6 py-8; }
-  .empty-state p { @apply max-w-[60ch] text-subhead leading-relaxed text-muted-foreground; text-wrap: pretty; }
+  .empty-state { @apply flex flex-col items-start gap-4 rounded-xl border border-dashed px-5 py-6; }
+  .empty-state p { @apply max-w-[60ch] text-subhead text-muted-foreground; text-wrap: pretty; }
+  .empty-state .empty-title { @apply text-callout font-medium text-foreground; }
 
-  .pair-list { @apply divide-y rounded-lg border bg-card; }
-  .pair-row { @apply flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:gap-6 sm:px-5; }
-  .pair-route { @apply mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-subhead; }
+  .pair-list { @apply divide-y rounded-xl border; }
+  .pair-row { @apply flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:gap-6; }
+  .pair-route { @apply mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-subhead text-muted-foreground; }
   .pair-route > [translate] { @apply whitespace-nowrap; }
   .pair-facts { @apply mt-1 text-footnote text-muted-foreground; }
   .pair-actions { @apply flex shrink-0 items-center gap-2; }
-  .pair-problems { @apply flex items-center gap-1 text-footnote text-warning; font-variant-numeric: tabular-nums; }
+  .pair-problems { @apply flex items-center gap-1.5 text-footnote text-warning; font-variant-numeric: tabular-nums; }
 
-  .event-list { @apply divide-y rounded-lg border bg-card text-subhead; }
+  .event-list { @apply divide-y rounded-xl border text-subhead; }
   .event-list li { @apply flex items-start gap-3 px-4 py-3; }
 
   .form-legend { @apply mb-2 text-subhead font-medium; }
-  .form-help { @apply text-footnote leading-relaxed text-muted-foreground; text-wrap: pretty; }
-  .form-help code, .inline-note code { @apply rounded bg-muted px-1 py-0.5 font-mono text-caption text-foreground; }
+  .form-help { @apply text-footnote text-muted-foreground; text-wrap: pretty; }
+  .form-help code, .inline-note code { @apply text-foreground; }
   .form-error { @apply text-subhead text-destructive; }
   .form-result { @apply flex items-start gap-2 text-subhead text-success; }
-  .inline-note { @apply rounded-md bg-muted px-3 py-2.5 text-footnote leading-relaxed; }
+  .inline-note { @apply rounded-lg bg-muted px-3 py-2.5 text-footnote; }
   .option-row { @apply flex items-start justify-between gap-6; }
   .option-row > div { @apply min-w-0 space-y-1; }
-  .choice { @apply flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 text-subhead transition-colors duration-150 hover:bg-muted/60; }
-  .choice-selected { @apply border-primary bg-primary/5; }
-  .choice:has(:focus-visible) { @apply ring-2 ring-ring ring-offset-2 ring-offset-background; }
+  .choice { @apply flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-subhead transition-colors duration-150 hover:bg-muted; }
+  .choice-selected { @apply border-foreground; }
+  .choice:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+  .choice input { accent-color: var(--foreground); }
 
-  .track-title { @apply break-words text-subhead font-medium; }
-  .track-meta { @apply break-words text-footnote text-muted-foreground; }
+  .track-title { @apply text-subhead font-medium break-words; }
+  .track-meta { @apply text-footnote break-words text-muted-foreground; }
   .verdict { @apply mt-1 flex items-start gap-1.5 text-footnote; }
-  .verdict svg { @apply mt-0.5; }
+  .verdict svg { @apply mt-0.5 size-3.5; }
   .verdict-ok { @apply text-success; }
   .verdict-suspect { @apply text-warning; }
   .verdict-kept { @apply text-muted-foreground; }
 
   .review-scroll { @apply mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1; }
-  .review-heading { @apply sticky top-0 z-10 flex items-center gap-1 bg-background py-2 text-subhead font-semibold; }
+  .review-heading { @apply sticky top-0 z-10 flex items-center gap-1 bg-popover py-2 text-subhead font-medium; }
   .review-row { @apply grid gap-x-6 gap-y-2 border-t py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]; content-visibility: auto; contain-intrinsic-size: auto 4.5rem; }
   .review-target { @apply min-w-0; }
   .review-actions { @apply mt-2 flex flex-wrap items-center gap-2; }
@@ -326,15 +322,36 @@
   .compare-summary dt { @apply text-caption text-muted-foreground; }
   .compare-summary dd { @apply text-subhead font-medium; font-variant-numeric: tabular-nums; }
   .compare-table { @apply w-full border-collapse text-left; }
-  .compare-table th { @apply sticky top-0 z-10 bg-background px-2 py-2 text-caption font-medium text-muted-foreground; }
+  .compare-table th { @apply sticky top-0 z-10 bg-popover px-2 py-2 text-caption font-medium text-muted-foreground; }
   .compare-table td { @apply border-t px-2 py-2 align-top text-footnote; }
   .compare-table tbody tr { content-visibility: auto; contain-intrinsic-size: auto 3rem; }
   .compare-state { @apply flex items-center gap-1.5 text-footnote text-muted-foreground; }
   .compare-moved .compare-state, .compare-missing .compare-state, .compare-extra .compare-state { @apply text-foreground; }
 }
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
 @media (max-width: 639px) {
   /* Two track columns do not fit a phone; the positions and status carry it. */
   .compare-table th:nth-child(1), .compare-table td:nth-child(1),
   .compare-table th:nth-child(3), .compare-table td:nth-child(3) { display: none; }
   .compare-table th:last-child { width: 6.5rem; }
+}
+
+/*
+ * Vestibular safety. A hard requirement: the syncing indicators would
+ * otherwise move for as long as a sync runs.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

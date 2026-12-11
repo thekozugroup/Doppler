@@ -144,8 +144,15 @@ so already-downloaded tracks would silently vanish from the playlist file.
 
 ## Web UI (`webui/`)
 
-Next.js 14 App Router. Four routes — Library, Settings, Account, Activity —
-reached from a sidebar that collapses to a labelled icon rail.
+Next.js 16 App Router, React 19, Tailwind CSS 4 (configured in
+`app/globals.css`; there is no `tailwind.config`). Five routes: Library,
+Playlist sync, Activity, Settings and Account. They are always on screen: a
+row in the top bar on a wide screen, a tab bar at the bottom on a phone. The
+top bar also shows the downloader's state on every route.
+
+The design tokens, type ramp and shared component classes live in
+`app/globals.css`; primitives are in `components/ui/`. Icons are the Iconoir
+set, stored in `components/icons.tsx` so nothing loads from another origin.
 
 `GET /api/status` is the single snapshot the dashboard polls: playlists, summary,
 downloader liveness, cookie state. It is ETag'd, reads only the filesystem, and
@@ -157,7 +164,7 @@ Polling adapts: 3s while something is syncing, 15s idle, 60s on a hidden tab.
 The log view uses Server-Sent Events, with polling as a fallback.
 
 Authentication is off by default and enabled by setting `WEBUI_AUTH_TOKEN` or
-`WEBUI_USERNAME`/`WEBUI_PASSWORD`; middleware then guards every route.
+`WEBUI_USERNAME`/`WEBUI_PASSWORD`; `proxy.ts` then guards every route.
 
 ## Testing
 

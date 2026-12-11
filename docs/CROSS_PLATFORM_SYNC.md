@@ -1,6 +1,6 @@
 # Apple Music ↔ YouTube Music playlist sync
 
-Open **Playlist sync** in the sidebar. Connect both accounts, choose an existing
+Open **Playlist sync** in the navigation. Connect both accounts, choose an existing
 playlist on each service, and choose which one leads. Different pairs can lead
 from different services.
 

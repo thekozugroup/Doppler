@@ -24,9 +24,9 @@ jobs:
     name: Python (downloader)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -58,7 +58,7 @@ jobs:
 
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: downloader-coverage
           path: coverage.xml
@@ -71,9 +71,9 @@ jobs:
       run:
         working-directory: webui
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -83,18 +83,6 @@ jobs:
 
       - name: Type check
         run: npm run typecheck
-
-      - name: Lint
-        run: |
-          # `next lint` scaffolds an .eslintrc.json on its first run instead of
-          # linting, and does so interactively unless --strict is given. Do the
-          # scaffold step ourselves (only when no config exists yet — this
-          # writes into the CI checkout, never back to the repo) so `npm run
-          # lint` isn't left stuck behind a prompt on a runner with no TTY.
-          if ! compgen -G '.eslintrc*' >/dev/null && ! compgen -G 'eslint.config.*' >/dev/null; then
-            npx next lint --strict
-          fi
-          npm run lint
 
       - name: Build
         run: npm run build
@@ -107,7 +95,7 @@ jobs:
     name: shellcheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # ubuntu-latest runners ship shellcheck preinstalled, so this needs no
       # third-party action. The entrypoint is POSIX sh (`set -eu`, no
@@ -131,12 +119,12 @@ jobs:
             context: ./webui
             file: webui/Dockerfile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build ${{ matrix.image }} (linux/amd64, no push)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}

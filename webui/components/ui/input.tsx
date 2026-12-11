@@ -1,22 +1,23 @@
-import * as React from "react"
+import * as React from 'react'
 
-import { cn } from "@/lib/utils"
+import { cn } from '@/lib/utils'
 
-const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
-  ({ className, type, ...props }, ref) => {
-    return (
-      <input
-        type={type}
-        className={cn(
-          "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
-          className
-        )}
-        ref={ref}
-        {...props}
-      />
-    )
-  }
-)
-Input.displayName = "Input"
+function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+  return (
+    <input
+      type={type}
+      className={cn(
+        // 16px on phones: anything smaller makes iOS zoom the page on focus.
+        'flex h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-base md:text-subhead',
+        'placeholder:text-muted-foreground/80 transition-colors duration-150',
+        'hover:border-foreground focus-visible:border-foreground focus-visible:outline-2 focus-visible:outline-offset-0',
+        'disabled:cursor-not-allowed disabled:opacity-50',
+        'aria-invalid:border-destructive',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
 
 export { Input }

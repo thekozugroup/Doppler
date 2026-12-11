@@ -1,10 +1,9 @@
 import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
-import { Music2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { SESSION_COOKIE } from '@/middleware'
+import { SESSION_COOKIE } from '@/proxy'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,11 +16,13 @@ export const dynamic = 'force-dynamic'
  * here stores the token in an httpOnly cookie that every subsequent request,
  * including the log stream, carries automatically.
  */
-export default function SignInPage({
+export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: { next?: string; error?: string }
+  searchParams: Promise<{ next?: string; error?: string }>
 }) {
+  const query = await searchParams
+
   async function signIn(formData: FormData) {
     'use server'
     const token = process.env.WEBUI_AUTH_TOKEN || ''
@@ -34,7 +35,8 @@ export default function SignInPage({
       redirect(`/sign-in?error=1&next=${encodeURIComponent(target)}`)
     }
 
-    cookies().set(SESSION_COOKIE, token, {
+    const jar = await cookies()
+    jar.set(SESSION_COOKIE, token, {
       httpOnly: true,
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
@@ -45,57 +47,45 @@ export default function SignInPage({
   }
 
   return (
-    <div className="flex min-h-[70vh] items-center justify-center px-4">
-      <form
-        action={signIn}
-        className="frost frost-elevated w-full max-w-sm space-y-5 rounded-lg border p-6"
-      >
-        <div className="flex items-center gap-2.5">
-          <span
-            className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground"
-            aria-hidden="true"
-          >
-            <Music2 className="size-4" />
-          </span>
-          <div>
-            <h1 className="text-headline">Sign in</h1>
-            <p className="text-footnote text-muted-foreground">
-              This instance requires an access token.
-            </p>
-          </div>
-        </div>
+    <form action={signIn} className="flex w-full max-w-sm flex-col gap-6">
+      <div>
+        <p className="text-title3 tracking-tight" translate="no">
+          Gamdl
+        </p>
+        <h1 className="mt-6 text-title1">Sign in</h1>
+      </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="token" className="text-footnote font-medium">
-            Access token
-          </label>
-          <Input
-            id="token"
-            name="token"
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            required
-            className="font-mono text-footnote"
-          />
-          <p className="text-caption text-muted-foreground">
-            The value of <code className="font-mono">WEBUI_AUTH_TOKEN</code> in your{' '}
-            <code className="font-mono">.env</code>.
-          </p>
-        </div>
-
-        <input type="hidden" name="next" value={searchParams.next || '/'} />
-
-        {searchParams.error ? (
-          <p role="alert" className="text-footnote text-destructive">
-            That token was not accepted.
+      <div className="flex flex-col gap-2">
+        <label htmlFor="token" className="text-subhead font-medium">
+          Access token
+        </label>
+        <Input
+          id="token"
+          name="token"
+          type="password"
+          autoComplete="current-password"
+          autoFocus
+          required
+          aria-invalid={query.error ? true : undefined}
+          aria-describedby={query.error ? 'token-error token-help' : 'token-help'}
+          className="font-mono"
+        />
+        {query.error ? (
+          <p id="token-error" role="alert" className="form-error">
+            That token does not match. Check it and try again.
           </p>
         ) : null}
+        <p id="token-help" className="form-help">
+          This is the value of <code>WEBUI_AUTH_TOKEN</code> in the server’s <code>.env</code>{' '}
+          file.
+        </p>
+      </div>
 
-        <Button type="submit" className="w-full">
-          Sign in
-        </Button>
-      </form>
-    </div>
+      <input type="hidden" name="next" value={query.next || '/'} />
+
+      <Button type="submit" size="lg">
+        Sign in
+      </Button>
+    </form>
   )
 }

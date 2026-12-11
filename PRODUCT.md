@@ -34,24 +34,36 @@ access.
 See [Cross-platform sync](docs/CROSS_PLATFORM_SYNC.md) for setup, supported
 changes, storage, matching rules and API limitations.
 
-## Interface scope
+## Interface
 
-This feature extends the existing application. Preserve its sidebar, local
-library, settings, account and activity workflows. Existing components and
-`webui/app/globals.css` remain the visual authority: neutral light/dark surfaces,
-one teal accent, system typography, Radix controls and Lucide icons.
+Five destinations: Library, Playlist sync, Activity, Settings and Account. They
+are always visible, in the top bar on a wide screen and in a tab bar on a
+phone. `webui/app/globals.css` is the visual authority.
+
+Design language: monochrome. Black on white in the light theme, white on black
+in the dark one, greys for anything secondary, and one accent (orange) that
+only marks something in progress or needing attention. One grotesque typeface
+at regular weight; size and spacing carry hierarchy. Buttons are pills with a
+small spaced upper-case label. Surfaces are flat: no shadows, gradients or
+blur. Icons are the Iconoir set at one line weight.
 
 Interface rules, applied to every screen:
 
-- Copy states what a thing is or does. No slogans, no metaphor. Sentence case.
-  A button names its action and object ("Remove pair", not "Continue"). An
-  error says what to do next.
-- One accent colour, one radius for groups and one for controls. No gradients
-  or glows. A border groups a list; nothing is boxed inside another box.
-- Status is an icon plus words, never colour alone. Numbers use tabular
-  figures. Loading, empty, error and success states all exist.
-- Motion is limited to colour, opacity and transform, 150–240 ms, ease-out, no
-  bounce, and is removed under `prefers-reduced-motion`.
+- Every element earns its place. If removing it loses no information, action
+  or recognition, it goes: no summary tiles repeating a list, no icon tiles, no
+  subtext restating a heading, no action offered twice on one screen.
+- Each screen has one heading and at most one filled button. Other actions sit
+  beside the thing they change.
+- Copy states what a thing is or does. No slogans, no metaphor. Sentence case
+  in the source. A button names its action and object ("Remove pair", not
+  "Continue"). An error says what happened and what to do next, under the
+  field it is about.
+- A hairline groups a list; nothing is boxed inside another box.
+- Status is a dot or an icon plus words, never colour alone. Numbers use
+  tabular figures. Loading, empty, error and success states all exist.
+- Motion is limited to colour, opacity and transform, 150–200 ms, one easing
+  curve, no bounce, and is removed under `prefers-reduced-motion`.
 - Every control is keyboard-reachable with a visible focus ring; icon-only
-  buttons carry a label; layouts are checked at 390 px wide. Sample music in visual tests
+  buttons carry a label; controls are at least 44 px tall on touch screens;
+  layouts are checked at 390 px wide. Sample music in visual tests
 must be labelled and must never be represented as a connected live account.

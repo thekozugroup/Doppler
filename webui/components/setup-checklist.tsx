@@ -1,8 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { AlertTriangle, ArrowRight, AlertCircle } from 'lucide-react'
 
+import { WarningCircle, WarningTriangle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import type { StatusSnapshot } from '@/lib/api'
 import { formatCount, formatRelative } from '@/lib/format'
@@ -30,27 +30,19 @@ export function SetupChecklist({ snapshot }: { snapshot: StatusSnapshot }) {
 }
 
 function IssueBanner({ issue }: { issue: Issue }) {
+  const Icon = issue.severity === 'blocking' ? WarningCircle : WarningTriangle
   return (
-    <div className="frost frost-elevated flex flex-col gap-3 rounded-lg border border-warning/40 p-4 sm:flex-row sm:items-center">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-warning/15 text-warning">
-        {issue.severity === 'blocking' ? (
-          <AlertCircle className="size-5" aria-hidden="true" />
-        ) : (
-          <AlertTriangle className="size-5" aria-hidden="true" />
-        )}
-      </span>
-
-      <div className="min-w-0 flex-1">
-        <p className="text-callout font-medium">{issue.title}</p>
-        <p className="text-footnote text-muted-foreground">{issue.detail}</p>
+    <div className="notice">
+      <div className="notice-body">
+        <Icon />
+        <div className="min-w-0">
+          <p className="notice-title">{issue.title}</p>
+          <p className="notice-detail">{issue.detail}</p>
+        </div>
       </div>
-
       {issue.href ? (
-        <Button asChild variant="outline" size="sm" className="shrink-0 gap-1.5">
-          <Link href={issue.href}>
-            {issue.action}
-            <ArrowRight className="size-3.5" />
-          </Link>
+        <Button asChild variant="secondary" className="self-start sm:self-center">
+          <Link href={issue.href}>{issue.action}</Link>
         </Button>
       ) : null}
     </div>
@@ -72,11 +64,11 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
     return {
       title: 'The downloader is not responding',
       detail: downloader.lastHeartbeat
-        ? `Last heartbeat ${formatRelative(downloader.lastHeartbeat)}. Check the container logs.`
+        ? `Last heartbeat ${formatRelative(downloader.lastHeartbeat)}. The gamdl-downloader container has probably stopped.`
         : 'No heartbeat yet. The gamdl-downloader container may still be starting, or it may have failed.',
       severity: 'blocking',
       href: '/activity',
-      action: 'View logs',
+      action: 'Open activity log',
     }
   }
 
@@ -86,7 +78,7 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
       detail: 'Downloads cannot start until you upload a cookies.txt export from your browser.',
       severity: 'blocking',
       href: '/account',
-      action: 'Set up',
+      action: 'Sign in to Apple Music',
     }
   }
 
@@ -96,7 +88,7 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
       detail: `They lapsed ${formatRelative(cookies.soonestExpiry)}. Export a fresh cookies.txt to resume downloads.`,
       severity: 'blocking',
       href: '/account',
-      action: 'Replace',
+      action: 'Replace cookies',
     }
   }
 
@@ -106,19 +98,22 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
       detail: `About ${formatCount(Math.max(0, cookies.daysUntilExpiry), 'day')} left. Replacing them now avoids a gap in syncing.`,
       severity: 'warning',
       href: '/account',
-      action: 'Replace',
+      action: 'Replace cookies',
     }
   }
 
   const failed = playlists.filter((p) => p.status === 'failed')
   if (failed.length > 0) {
     return {
-      title: `${failed.length} playlist${failed.length === 1 ? '' : 's'} failed to sync`,
-      // The daemon already turns gamdl's output into one actionable sentence.
-      detail: failed[0].lastError || 'See the activity log for the reason.',
+      title:
+        failed.length === 1
+          ? `“${failed[0].name}” failed to sync`
+          : `${failed.length} playlists failed to sync`,
+      // The reason is printed on each playlist below; here is where to dig further.
+      detail: 'The reason is shown on the playlist below. The activity log has the full output.',
       severity: 'warning',
       href: '/activity',
-      action: 'View logs',
+      action: 'Open activity log',
     }
   }
 

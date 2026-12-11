@@ -1,4 +1,4 @@
-import { AlertTriangle, BadgeCheck, Check } from 'lucide-react'
+import { BadgeCheck, Check, WarningTriangle } from '@/components/icons'
 import { releaseLine } from '@/lib/bridge/era'
 import type { Track, Verdict } from '@/lib/bridge/types'
 
@@ -24,7 +24,7 @@ export function VerdictNote({ verdict }: { verdict?: Verdict }) {
   if (verdict.status === 'suspect')
     return (
       <p className={`verdict ${verdict.accepted ? 'verdict-kept' : 'verdict-suspect'}`}>
-        <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+        <WarningTriangle className="size-3.5 shrink-0" />
         <span>
           {verdict.accepted ? 'Kept anyway: ' : 'Not the original release: '}
           {verdict.issues.join(', ').toLowerCase() || 'flagged'}
@@ -36,9 +36,9 @@ export function VerdictNote({ verdict }: { verdict?: Verdict }) {
   return (
     <p className="verdict verdict-ok">
       {verdict.status === 'verified' ? (
-        <BadgeCheck className="size-3.5 shrink-0" aria-hidden="true" />
+        <BadgeCheck className="size-3.5 shrink-0" />
       ) : (
-        <Check className="size-3.5 shrink-0" aria-hidden="true" />
+        <Check className="size-3.5 shrink-0" />
       )}
       <span>
         {verdict.status === 'verified'

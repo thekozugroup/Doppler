@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { AlertTriangle, ArrowRight, Loader2, RefreshCw } from 'lucide-react'
+import { ArrowRight, Refresh, Spinner, WarningTriangle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -84,14 +84,14 @@ function Addition({
         {match.target ? (
           <>
             <p className="track-meta flex items-start gap-1.5">
-              <ArrowRight className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <ArrowRight className="mt-0.5 size-3.5 shrink-0" />
               <span className="text-foreground">{candidateLabel(match.target)}</span>
             </p>
             <VerdictNote verdict={match.verdict} />
           </>
         ) : (
           <p className="verdict verdict-suspect">
-            <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+            <WarningTriangle className="size-3.5 shrink-0" />
             {match.candidates.length
               ? 'Several recordings fit. Choose the right one.'
               : 'No matching recording was found. Skip this track, or fix its title on the leading service and check again.'}
@@ -120,7 +120,7 @@ function Addition({
             </Select>
           )}
           {suspect && (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => handlers.onAccept(match, index)}>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => handlers.onAccept(match, index)}>
               Keep this recording
             </Button>
           )}
@@ -203,7 +203,7 @@ function Problem({
             )
           ) : (
             known && (
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => handlers.onFind(issue)}>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => handlers.onFind(issue)}>
                 Find a replacement
               </Button>
             )
@@ -361,12 +361,12 @@ export function ReviewPanel({
             {count(plan.unchanged, 'track')} already in sync
             {undecided > 0 && ` · ${count(undecided, 'track')} to decide`}
           </p>
-          <Button variant="outline" disabled={working} onClick={handlers.onRecheck}>
-            <RefreshCw className={busy === 'recheck' ? 'animate-spin' : ''} aria-hidden="true" />
+          <Button variant="secondary" disabled={working} onClick={handlers.onRecheck}>
+            <Refresh className={busy === 'recheck' ? 'animate-spin' : ''} />
             Check again
           </Button>
           <Button disabled={working || !applicable} onClick={handlers.onApply}>
-            {busy === 'apply' && <Loader2 className="animate-spin" aria-hidden="true" />}
+            {busy === 'apply' && <Spinner />}
             {busy === 'apply' ? 'Applying…' : changes ? `Apply ${count(changes, 'change')}` : 'Nothing to apply'}
           </Button>
         </div>
