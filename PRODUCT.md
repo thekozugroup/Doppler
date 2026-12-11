@@ -8,15 +8,26 @@ access.
 
 ## Playlist sync
 
-- A pair links two existing playlists. The user chooses a source per pair.
-- Changes flow to the destination only; the source stays untouched.
+- A pair links two existing playlists. The user chooses which one leads.
+- Changes flow to the following playlist. The leading playlist is written to
+  only when the user replaces one of its entries from the review screen.
 - Checks run hourly when the watcher is running and can be requested manually.
-- Every addition and removal is previewed before applying. Remote writes are
-  never automatic. Uncertain recordings require a manual selection.
+- By default every addition and removal is previewed and applied by the user.
+  A pair can opt in to automatic applying: verified additions only, or
+  additions and removals. Uncertain or flagged recordings always wait for a
+  person, and automatic removals stop past a quarter of the playlist.
+- Tracks must be the original release: original recording, album, artist and
+  year. Compilations, best-ofs, remixes, live versions, covers and
+  re-recordings are flagged by built-in rules and, when configured, by a
+  verifier model on an OpenAI-compatible endpoint. The model advises; it never
+  writes to a playlist and cannot introduce a recording.
+- Entries a service withdraws or swaps are reported, never treated as removals.
 - Stale previews are rejected. Failures report partial progress and require a
   fresh check rather than silently repeating writes.
 - Apple Music supports additions through its public API. Removals from an
-  Apple destination are listed but require manual action in Apple Music.
+  Apple playlist are listed but require manual action in Apple Music.
+- A pair can hand its Apple Music playlist to the downloader, which keeps the
+  files and `.m3u8` playlist current and asks Navidrome to rescan.
 - Connections use MusicKit authorization and Google OAuth. Downloader cookies
   are separate; live integrations require the user's own configured accounts.
 
@@ -28,7 +39,19 @@ changes, storage, matching rules and API limitations.
 This feature extends the existing application. Preserve its sidebar, local
 library, settings, account and activity workflows. Existing components and
 `webui/app/globals.css` remain the visual authority: neutral light/dark surfaces,
-teal emphasis, system typography, Radix controls and Lucide icons. Favor clear
-source/destination labels, readable change groups, visible failures, keyboard
-access and reachable actions on small screens. Sample music in visual tests
+one teal accent, system typography, Radix controls and Lucide icons.
+
+Interface rules, applied to every screen:
+
+- Copy states what a thing is or does. No slogans, no metaphor. Sentence case.
+  A button names its action and object ("Remove pair", not "Continue"). An
+  error says what to do next.
+- One accent colour, one radius for groups and one for controls. No gradients
+  or glows. A border groups a list; nothing is boxed inside another box.
+- Status is an icon plus words, never colour alone. Numbers use tabular
+  figures. Loading, empty, error and success states all exist.
+- Motion is limited to colour, opacity and transform, 150–240 ms, ease-out, no
+  bounce, and is removed under `prefers-reduced-motion`.
+- Every control is keyboard-reachable with a visible focus ring; icon-only
+  buttons carry a label; layouts are checked at 390 px wide. Sample music in visual tests
 must be labelled and must never be represented as a connected live account.

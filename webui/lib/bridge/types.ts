@@ -5,13 +5,38 @@ export interface Track {
   artist: string
   isrc?: string
   duration?: number
+  /** The playlist entry, as opposed to the recording: a YouTube playlist item
+   *  id or an Apple library song id. Survives the recording being replaced. */
   entryId?: string
+  album?: string
+  /** YYYY or YYYY-MM-DD, as the service reports it. */
+  releaseDate?: string
+  compilation?: boolean
+  /** The service still lists the entry but can no longer play it. */
+  unavailable?: boolean
 }
 export interface Playlist {
   id: string
   name: string
   count?: number
   editable: boolean
+  /** Apple only: a URL the downloader accepts for this playlist. */
+  url?: string
+}
+/**
+ * Whether a recording is the original release.
+ * - `verified`: the verifier model confirmed it.
+ * - `clean`: the built-in rules found nothing wrong.
+ * - `suspect`: a rule or the model flagged it; it needs a person's decision.
+ */
+export interface Verdict {
+  status: 'verified' | 'clean' | 'suspect'
+  by: 'rules' | 'model'
+  issues: string[]
+  originalAlbum?: string
+  originalYear?: number
+  /** A person chose to keep a suspect recording. */
+  accepted?: boolean
 }
 export interface Pair {
   id: string
@@ -24,6 +49,20 @@ export interface Pair {
   mode: 'add' | 'mirror'
   interval: number
   enabled: boolean
+  /**
+   * What the watcher may apply without review. Unset: nothing.
+   * `additions`: matched recordings that pass the original-release check.
+   * `all`: those, plus removals while they stay a small share of the playlist.
+   */
+  auto?: 'additions' | 'all'
+  /** Check every addition against the original-release rules. On by default. */
+  eraCheck?: boolean
+  /** The Apple playlist URL handed to the downloader, when linked. */
+  downloadUrl?: string
+  /** Source recordings the user chose not to carry over. */
+  skipped?: string[]
+  /** Flagged recordings the user chose to keep as they are. */
+  accepted?: string[]
   checkedAt?: string
   syncedAt?: string
   error?: string
@@ -33,6 +72,23 @@ export interface Match {
   target?: Track
   candidates: Track[]
   reason?: string
+  verdict?: Verdict
+}
+/** A playlist entry the service changed or withdrew since the last check. */
+export interface Issue {
+  id: string
+  side: 'source' | 'destination'
+  kind: 'unavailable' | 'changed' | 'not-original'
+  position: number
+  entryId?: string
+  /** What the entry was at the last check, when known. */
+  was?: Track
+  /** What the entry is now. Absent for `unavailable`. */
+  now?: Track
+  verdict?: Verdict
+  /** Possible replacements, filled in on request to spare API quota. */
+  candidates: Track[]
+  searched?: boolean
 }
 export interface Plan {
   id: string
@@ -44,6 +100,13 @@ export interface Plan {
   removals: Track[]
   unmatchedDestination: Track[]
   unchanged: number
+  issues?: Issue[]
+  /** Positions that differ between the two playlists, ignoring missing tracks. */
+  outOfOrder?: number
+  /** Removals were left out because a dead source entry could not be named. */
+  removalsHeld?: boolean
+  /** Why the verifier model was not consulted for this check, if it failed. */
+  verifierError?: string
   blocked?: string
   state: 'pending' | 'applying' | 'applied' | 'failed'
   error?: string
@@ -61,7 +124,27 @@ export interface BridgeState {
   plans: Plan[]
   events: Event[]
 }
+export interface CompareRow {
+  state: 'same' | 'moved' | 'missing' | 'extra'
+  source?: Track
+  destination?: Track
+  sourcePosition?: number
+  destinationPosition?: number
+}
+export interface Comparison {
+  checkedAt?: string
+  rows: CompareRow[]
+  sourceCount: number
+  destinationCount: number
+  moved: number
+  missing: number
+  extra: number
+}
 export const providerName = (provider: Provider) =>
   provider === 'apple' ? 'Apple Music' : 'YouTube Music'
 export const otherProvider = (provider: Provider): Provider =>
   provider === 'apple' ? 'youtube' : 'apple'
+/** An addition is ready when it has a recording and nothing is in doubt. */
+export const additionReady = (match: Match): boolean =>
+  Boolean(match.target) &&
+  (match.verdict?.status !== 'suspect' || Boolean(match.verdict.accepted))

@@ -37,6 +37,19 @@ test('YouTube follows pagination and uses playlist entry IDs for deletion', asyn
   globalThis.fetch = async (input, init) => {
     calls.push({ url: String(input), method: init?.method })
     if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+    if (String(input).includes('/videos?'))
+      return Response.json({
+        items: [
+          { id: 'video-one', contentDetails: { duration: 'PT3M5S' } },
+          {
+            id: 'video-two',
+            snippet: {
+              description:
+                'Provided to YouTube by Label\n\nTwo · Artist · Guest\n\nFirst Album\n\n℗ 1984 Label\n\nReleased on: 1984-06-01\n',
+            },
+          },
+        ],
+      })
     const id = calls.length === 1 ? 'one' : 'two'
     return Response.json({
       items: [
@@ -55,12 +68,17 @@ test('YouTube follows pagination and uses playlist entry IDs for deletion', asyn
   const provider = new YoutubeProvider('test-access')
   const tracks = await provider.tracks('playlist')
   assert.equal(tracks.length, 2)
-  assert.equal(tracks[1].title, 'two')
+  assert.equal(tracks[0].duration, 185)
+  // Label-supplied descriptions are the only source of album and date.
+  assert.deepEqual(
+    [tracks[1].title, tracks[1].artist, tracks[1].album, tracks[1].releaseDate],
+    ['Two', 'Artist, Guest', 'First Album', '1984-06-01'],
+  )
   await provider.remove('playlist', tracks[0])
-  assert.match(calls[2].url, /id=entry-one/)
-  assert.equal(calls[2].method, 'DELETE')
+  assert.match(calls[3].url, /id=entry-one/)
+  assert.equal(calls[3].method, 'DELETE')
 })
-test('incomplete and unavailable snapshots fail instead of looking like empty playlists', async () => {
+test('incomplete snapshots fail; unavailable entries are kept and flagged', async () => {
   const provider = new YoutubeProvider('test-access')
   globalThis.fetch = async () => Response.json({})
   await assert.rejects(
@@ -79,7 +97,10 @@ test('incomplete and unavailable snapshots fail instead of looking like empty pl
         },
       ],
     })
-  await assert.rejects(provider.tracks('playlist'), /unavailable videos/)
+  const tracks = await provider.tracks('playlist')
+  assert.equal(tracks.length, 1)
+  assert.equal(tracks[0].unavailable, true)
+  assert.equal(tracks[0].entryId, 'private')
 })
 test('provider errors never expose the response body or tokens', async () => {
   globalThis.fetch = async () =>

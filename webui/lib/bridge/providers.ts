@@ -6,8 +6,11 @@ export interface MusicProvider {
   listPlaylists(): Promise<Playlist[]>
   tracks(id: string): Promise<Track[]>
   search(track: Track): Promise<Track[]>
-  add(playlistId: string, track: Track): Promise<void>
+  /** `position` is honoured where the service allows it; otherwise the track is appended. */
+  add(playlistId: string, track: Track, position?: number): Promise<void>
   remove(playlistId: string, track: Track): Promise<void>
+  /** False where the service's API cannot remove playlist entries. */
+  readonly canRemove: boolean
 }
 type AppleItem = {
   id: string
@@ -18,8 +21,10 @@ type AppleItem = {
     durationInMillis?: number
     canEdit?: boolean
     trackCount?: number
+    albumName?: string
+    releaseDate?: string
+    playParams?: { globalId?: string }
   }
-  playParams?: { catalogId?: string }
   relationships?: { catalog?: { data?: AppleItem[] } }
 }
 type ApplePage = { data?: AppleItem[]; next?: string }
@@ -74,23 +79,39 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
     )
   }
 }
-function appleTrack(item: AppleItem): Track {
-  const attributes = item.attributes || {}
-  return {
-    id: item.relationships?.catalog?.data?.[0]?.id || item.id,
+function appleTrack(item: AppleItem, entry = false): Track {
+  // A library entry carries the user's copy; the catalog relationship carries
+  // the release facts (ISRC, album, date). Prefer the catalog where present.
+  const catalog = item.relationships?.catalog?.data?.[0]
+  const library = item.attributes || {}
+  const attributes = { ...library, ...(catalog?.attributes || {}) }
+  const track: Track = {
+    id: catalog?.id || item.id,
     title: attributes.name || 'Unavailable track',
     artist: attributes.artistName || '',
     isrc: attributes.isrc,
     duration: attributes.durationInMillis
       ? attributes.durationInMillis / 1000
       : undefined,
+    album: attributes.albumName,
+    releaseDate: attributes.releaseDate,
   }
+  if (entry) track.entryId = item.id
+  return track
 }
+const slug = (name: string) =>
+  name
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'playlist'
 export class AppleProvider implements MusicProvider {
   constructor(privateCredentials: NonNullable<Credentials['apple']>) {
     this.credentials = privateCredentials
   }
   private credentials: NonNullable<Credentials['apple']>
+  readonly canRemove = false
   private async call<T>(route: string, init: RequestInit = {}): Promise<T> {
     if (!route.startsWith('/v1/')) throw new Error('Invalid Apple Music route')
     return requestJson(`https://api.music.apple.com${route}`, {
@@ -126,22 +147,40 @@ export class AppleProvider implements MusicProvider {
     return data
   }
   async listPlaylists(): Promise<Playlist[]> {
-    return (await this.all('/v1/me/library/playlists?limit=100')).map((p) => ({
-      id: p.id,
-      name: p.attributes?.name || 'Untitled playlist',
-      editable: p.attributes?.canEdit === true,
-      count: p.attributes?.trackCount,
-    }))
+    const store = this.credentials.storefront
+    return (await this.all('/v1/me/library/playlists?limit=100')).map((p) => {
+      const name = p.attributes?.name || 'Untitled playlist'
+      const shared = p.attributes?.playParams?.globalId
+      return {
+        id: p.id,
+        name,
+        editable: p.attributes?.canEdit === true,
+        count: p.attributes?.trackCount,
+        // A shared playlist has a catalog address; a private one is reachable
+        // only through the library path, which needs the downloader's cookies.
+        url:
+          shared && /^pl\.[A-Za-z0-9._-]+$/.test(shared)
+            ? `https://music.apple.com/${store}/playlist/${slug(name)}/${shared}`
+            : /^p\.[A-Za-z0-9]+$/.test(p.id)
+              ? `https://music.apple.com/library/playlist/${p.id}`
+              : undefined,
+      }
+    })
   }
   async tracks(id: string): Promise<Track[]> {
     const items = await this.all(
       `/v1/me/library/playlists/${encodeURIComponent(id)}/tracks?limit=100&include=catalog`,
     )
-    if (items.some((item) => !item.id || !item.attributes?.name))
+    if (items.some((item) => !item.id))
       throw new Error(
-        'Apple Music returned unavailable tracks. Resolve them before syncing.',
+        'Apple Music returned an incomplete playlist snapshot. No changes were sent.',
       )
-    return items.map(appleTrack)
+    // An entry without a name is one Apple withdrew. It is reported, never
+    // dropped: a silently shorter snapshot would look like a removal.
+    return items.map((item) => ({
+      ...appleTrack(item, true),
+      ...(item.attributes?.name ? {} : { unavailable: true }),
+    }))
   }
   async search(track: Track): Promise<Track[]> {
     const store = encodeURIComponent(this.credentials.storefront)
@@ -149,12 +188,12 @@ export class AppleProvider implements MusicProvider {
       const exact = await this.call<ApplePage>(
         `/v1/catalog/${store}/songs?filter[isrc]=${encodeURIComponent(track.isrc)}`,
       )
-      if (exact.data?.length) return exact.data.map(appleTrack)
+      if (exact.data?.length) return exact.data.map((item) => appleTrack(item))
     }
     const page = await this.call<{ results?: { songs?: ApplePage } }>(
-      `/v1/catalog/${store}/search?types=songs&limit=5&term=${encodeURIComponent(`${track.title} ${track.artist}`)}`,
+      `/v1/catalog/${store}/search?types=songs&limit=10&term=${encodeURIComponent(`${track.title} ${track.artist}`)}`,
     )
-    return (page.results?.songs?.data || []).map(appleTrack)
+    return (page.results?.songs?.data || []).map((item) => appleTrack(item))
   }
   async add(playlistId: string, track: Track): Promise<void> {
     await this.call(
@@ -175,11 +214,48 @@ type YouTubeItem = {
   id: string
   snippet?: {
     title?: string
+    description?: string
     channelTitle?: string
     videoOwnerChannelTitle?: string
     resourceId?: { videoId?: string }
   }
-  contentDetails?: { itemCount?: number; videoId?: string }
+  contentDetails?: { itemCount?: number; videoId?: string; duration?: string }
+}
+/**
+ * YouTube's label-supplied "art tracks" describe themselves in a fixed layout:
+ *
+ *   Provided to YouTube by <label>
+ *   <title> · <artist> · <artist>
+ *   <album>
+ *   ℗ <year> <label>
+ *   Released on: <date>
+ *
+ * It is the only place the Data API exposes an album or release date.
+ */
+export function parseArtTrack(
+  description: string,
+): Pick<Track, 'title' | 'artist' | 'album' | 'releaseDate'> | null {
+  if (!/^Provided to YouTube by /.test(description)) return null
+  const blocks = description
+    .split(/\n\s*\n/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+  const [title, ...artists] = (blocks[1] || '').split(' · ')
+  if (!title || !artists.length) return null
+  const released = description.match(/^Released on: (\d{4}(?:-\d{2}-\d{2})?)/m)?.[1]
+  const published = description.match(/^℗ (\d{4})\b/m)?.[1]
+  const album = blocks[2] && !/^(℗|Released on:)/.test(blocks[2]) ? blocks[2] : undefined
+  return {
+    title: title.trim(),
+    artist: artists.map((name) => name.trim()).join(', '),
+    album,
+    releaseDate: released || published,
+  }
+}
+function isoSeconds(value?: string): number | undefined {
+  const match = value?.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/)
+  if (!match) return undefined
+  return Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0)
 }
 type YouTubePage = { items?: YouTubeItem[]; nextPageToken?: string }
 function youtubeTrack(item: YouTubeItem): Track {
@@ -254,6 +330,30 @@ export class YoutubeProvider implements MusicProvider {
     this.accessToken = accessToken
   }
   private accessToken: string
+  readonly canRemove = true
+  /** Fill in duration, album and release date. One quota unit per 50 videos. */
+  private async enrich(tracks: Track[]): Promise<Track[]> {
+    const ids = [...new Set(tracks.filter((t) => !t.unavailable).map((t) => t.id))]
+    const details = new Map<string, YouTubeItem>()
+    for (let offset = 0; offset < ids.length; offset += 50) {
+      const page = await this.call<YouTubePage>('videos', {
+        part: 'snippet,contentDetails',
+        id: ids.slice(offset, offset + 50).join(','),
+        maxResults: '50',
+      })
+      for (const item of page.items || []) details.set(item.id, item)
+    }
+    return tracks.map((track) => {
+      const video = details.get(track.id)
+      if (!video) return track
+      const art = parseArtTrack(video.snippet?.description || '')
+      return {
+        ...track,
+        ...(art || {}),
+        duration: isoSeconds(video.contentDetails?.duration) ?? track.duration,
+      }
+    })
+  }
   private call<T>(
     resource: string,
     params: Record<string, string>,
@@ -313,18 +413,18 @@ export class YoutubeProvider implements MusicProvider {
       part: 'snippet,contentDetails',
       playlistId: id,
     })
-    // Refuse incomplete snapshots: unavailable videos must never trigger removals.
-    if (
-      items.some(
-        (p) =>
-          !p.snippet?.resourceId?.videoId ||
-          ['Deleted video', 'Private video'].includes(p.snippet?.title || ''),
-      )
+    // Deleted and private videos stay in the snapshot, flagged. The engine
+    // reports them and never lets one stand in for a removal.
+    return this.enrich(
+      items.map((item) => ({
+        ...youtubeTrack(item),
+        entryId: item.id,
+        ...(!item.snippet?.resourceId?.videoId ||
+        ['Deleted video', 'Private video'].includes(item.snippet?.title || '')
+          ? { unavailable: true }
+          : {}),
+      })),
     )
-      throw new Error(
-        'This playlist contains unavailable videos. Resolve them in YouTube before syncing.',
-      )
-    return items.map(youtubeTrack)
   }
   async search(track: Track): Promise<Track[]> {
     const page = await this.call<{
@@ -339,11 +439,13 @@ export class YoutubeProvider implements MusicProvider {
       maxResults: '5',
       q: `${track.artist} ${track.title}`,
     })
-    return (page.items || [])
-      .filter((p) => p.id.videoId)
-      .map((p) => youtubeTrack({ id: p.id.videoId!, snippet: p.snippet }))
+    return this.enrich(
+      (page.items || [])
+        .filter((p) => p.id.videoId)
+        .map((p) => youtubeTrack({ id: p.id.videoId!, snippet: p.snippet })),
+    )
   }
-  async add(playlistId: string, track: Track): Promise<void> {
+  async add(playlistId: string, track: Track, position?: number): Promise<void> {
     await this.call(
       'playlistItems',
       { part: 'snippet' },
@@ -353,6 +455,7 @@ export class YoutubeProvider implements MusicProvider {
           snippet: {
             playlistId,
             resourceId: { kind: 'youtube#video', videoId: track.id },
+            ...(position === undefined ? {} : { position }),
           },
         }),
       },

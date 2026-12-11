@@ -131,6 +131,15 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* Native controls (scrollbars, date pickers, select menus) follow the theme. */
+  :root { color-scheme: light; }
+  .dark { color-scheme: dark; }
+
+  h1, h2, h3 { text-wrap: balance; }
+
+  /* No 300ms tap delay and no double-tap zoom on controls. */
+  a, button, [role="button"], input, select, textarea, label { touch-action: manipulation; }
+
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -249,47 +258,83 @@
   }
 }
 
-/* Playlist sync extends the existing teal system. Panels hold distinct tasks;
-   rows carry playlists, so content does not compete with repeated card chrome. */
+/*
+ * Playlist sync. Lists carry the content; a border groups a list, and nothing
+ * is boxed twice. One radius (rounded-lg) for groups, one (rounded-md) for
+ * controls. Status is always an icon plus words, never colour alone.
+ */
 @layer components {
-  .sync-workspace { @apply mx-auto max-w-[1000px]; }
-  .sync-heading { @apply mb-9 mt-1 flex flex-wrap items-center justify-between gap-5; }
-  .sync-title { @apply text-large-title; font-size: clamp(1.8rem, 3vw, 2.5rem); line-height: 1.15; letter-spacing: -0.03em; text-wrap: balance; }
-  .sync-intro { @apply mt-3 text-subhead leading-relaxed text-muted-foreground; }
-  .service-strip { @apply mb-10 grid gap-0 overflow-hidden rounded-xl border bg-card md:grid-cols-2; }
-  .service-connection { @apply flex min-w-0 items-center gap-4 p-5; }
-  .service-connection + .service-connection { @apply border-t md:border-l md:border-t-0; }
-  .service-icon { @apply flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground; }
-  .section-heading { @apply mb-5 flex flex-wrap items-center justify-between gap-3; }
-  .count-label { @apply flex size-6 items-center justify-center rounded-md bg-muted text-caption text-muted-foreground; }
-  .review-count { @apply rounded-md bg-primary/10 px-2 py-1 text-caption font-medium text-primary; }
-  .sync-empty { @apply rounded-xl border bg-card px-5 py-14 text-center sm:py-16; }
-  .empty-route { @apply mx-auto flex max-w-[260px] items-center justify-center gap-4; }
-  .empty-route .service-icon { @apply size-14 rounded-xl; }
-  .route-line { @apply h-px min-w-3 flex-1 bg-border; }
-  .pair-list { @apply overflow-hidden rounded-xl border bg-card; }
-  .pair-row { @apply flex items-start gap-4 p-5 sm:items-center sm:p-6; }
-  .pair-row + .pair-row { @apply border-t; }
-  .pair-art { @apply flex size-14 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary; }
-  .pair-route { @apply mt-2 flex flex-wrap items-center gap-2 text-footnote text-muted-foreground; }
-  .pair-actions { @apply flex shrink-0 flex-col items-end gap-2; }
-  .sync-footnote { @apply mt-5 flex items-start gap-2 text-footnote leading-relaxed text-muted-foreground; }
-  .sync-message { @apply mb-5 flex items-start gap-3 rounded-lg bg-primary/10 p-4 text-subhead leading-relaxed; }
-  .sync-error { @apply bg-destructive/10 text-destructive; }
-  .source-choice { @apply flex min-h-16 items-center gap-3 rounded-lg border p-3 text-left text-footnote transition-colors hover:bg-muted; }
-  .source-choice .service-icon { @apply size-8 bg-transparent; }
-  .source-selected { @apply border-primary bg-primary/5; }
-  .review-dialog { max-height: 90dvh; display: flex; flex-direction: column; }
-  .review-totals { @apply flex flex-wrap items-center gap-x-6 gap-y-2 border-y py-4 text-subhead; font-variant-numeric: tabular-nums; }
-  .review-tracks { @apply min-h-0 overflow-y-auto overscroll-contain; }
-  .review-section-title { @apply flex items-center gap-2 py-3 text-footnote font-semibold text-muted-foreground; }
-  .review-track { @apply flex items-start gap-3 border-t py-4; }
-  .track-glyph { @apply flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground; }
+  .sync-page { @apply mx-auto flex max-w-[60rem] flex-col gap-10; }
+  .section-title { @apply mb-3 flex items-center gap-2 text-headline; text-wrap: balance; }
+  .section-bar { @apply mb-3 flex flex-wrap items-center gap-x-4 gap-y-2; }
+  .tab-count { @apply ml-1 rounded-md bg-muted px-1.5 py-0.5 text-caption font-medium text-muted-foreground; font-variant-numeric: tabular-nums; }
+  .text-link { @apply font-medium text-primary underline underline-offset-4 hover:no-underline; }
+
+  .banner { @apply mb-4 flex items-start gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-subhead; }
+  .banner-error { @apply border-destructive/40 bg-destructive/5 text-destructive; }
+  .banner-close { @apply -m-1 rounded-md p-1 opacity-70 transition-opacity hover:opacity-100; }
+
+  .connection-list { @apply grid divide-y rounded-lg border bg-card md:grid-cols-3 md:divide-x md:divide-y-0; }
+  .connection { @apply flex min-w-0 items-center gap-3 px-4 py-3; }
+  .connection-state { @apply mt-0.5 flex min-w-0 items-center gap-1 text-footnote text-muted-foreground; }
+  .connection-on { @apply text-success; }
+
+  .empty-state { @apply flex flex-col items-start gap-4 rounded-lg border border-dashed px-6 py-8; }
+  .empty-state p { @apply max-w-[60ch] text-subhead leading-relaxed text-muted-foreground; text-wrap: pretty; }
+
+  .pair-list { @apply divide-y rounded-lg border bg-card; }
+  .pair-row { @apply flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:gap-6 sm:px-5; }
+  .pair-route { @apply mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-subhead; }
+  .pair-route > [translate] { @apply whitespace-nowrap; }
+  .pair-facts { @apply mt-1 text-footnote text-muted-foreground; }
+  .pair-actions { @apply flex shrink-0 items-center gap-2; }
+  .pair-problems { @apply flex items-center gap-1 text-footnote text-warning; font-variant-numeric: tabular-nums; }
+
+  .event-list { @apply divide-y rounded-lg border bg-card text-subhead; }
+  .event-list li { @apply flex items-start gap-3 px-4 py-3; }
+
+  .form-legend { @apply mb-2 text-subhead font-medium; }
+  .form-help { @apply text-footnote leading-relaxed text-muted-foreground; text-wrap: pretty; }
+  .form-help code, .inline-note code { @apply rounded bg-muted px-1 py-0.5 font-mono text-caption text-foreground; }
+  .form-error { @apply text-subhead text-destructive; }
+  .form-result { @apply flex items-start gap-2 text-subhead text-success; }
+  .inline-note { @apply rounded-md bg-muted px-3 py-2.5 text-footnote leading-relaxed; }
+  .option-row { @apply flex items-start justify-between gap-6; }
+  .option-row > div { @apply min-w-0 space-y-1; }
+  .choice { @apply flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 text-subhead transition-colors duration-150 hover:bg-muted/60; }
+  .choice-selected { @apply border-primary bg-primary/5; }
+  .choice:has(:focus-visible) { @apply ring-2 ring-ring ring-offset-2 ring-offset-background; }
+
+  .track-title { @apply break-words text-subhead font-medium; }
+  .track-meta { @apply break-words text-footnote text-muted-foreground; }
+  .verdict { @apply mt-1 flex items-start gap-1.5 text-footnote; }
+  .verdict svg { @apply mt-0.5; }
+  .verdict-ok { @apply text-success; }
+  .verdict-suspect { @apply text-warning; }
+  .verdict-kept { @apply text-muted-foreground; }
+
+  .review-scroll { @apply mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1; }
+  .review-heading { @apply sticky top-0 z-10 flex items-center gap-1 bg-background py-2 text-subhead font-semibold; }
+  .review-row { @apply grid gap-x-6 gap-y-2 border-t py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]; content-visibility: auto; contain-intrinsic-size: auto 4.5rem; }
+  .review-target { @apply min-w-0; }
+  .review-actions { @apply mt-2 flex flex-wrap items-center gap-2; }
+  .review-empty { @apply py-10 text-center text-subhead text-muted-foreground; text-wrap: balance; }
+  .review-footer { @apply flex flex-wrap items-center justify-end gap-2 border-t pt-4; }
+
+  .compare-summary { @apply flex flex-wrap items-end justify-between gap-4 border-y py-3; }
+  .compare-summary dl { @apply flex flex-wrap gap-x-8 gap-y-2; }
+  .compare-summary dt { @apply text-caption text-muted-foreground; }
+  .compare-summary dd { @apply text-subhead font-medium; font-variant-numeric: tabular-nums; }
+  .compare-table { @apply w-full border-collapse text-left; }
+  .compare-table th { @apply sticky top-0 z-10 bg-background px-2 py-2 text-caption font-medium text-muted-foreground; }
+  .compare-table td { @apply border-t px-2 py-2 align-top text-footnote; }
+  .compare-table tbody tr { content-visibility: auto; contain-intrinsic-size: auto 3rem; }
+  .compare-state { @apply flex items-center gap-1.5 text-footnote text-muted-foreground; }
+  .compare-moved .compare-state, .compare-missing .compare-state, .compare-extra .compare-state { @apply text-foreground; }
 }
 @media (max-width: 639px) {
-  .pair-row { flex-wrap: wrap; }
-  .pair-actions { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 3.75rem; }
-  .pair-art { width: 2.75rem; height: 2.75rem; }
-  .source-choice { gap: 0.375rem; padding: 0.625rem; }
-  .source-choice .service-icon { width: 1.5rem; }
+  /* Two track columns do not fit a phone; the positions and status carry it. */
+  .compare-table th:nth-child(1), .compare-table td:nth-child(1),
+  .compare-table th:nth-child(3), .compare-table td:nth-child(3) { display: none; }
+  .compare-table th:last-child { width: 6.5rem; }
 }

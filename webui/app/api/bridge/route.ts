@@ -1,13 +1,35 @@
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
-import { applyPlan, previewPair, resolveMatch } from '@/lib/bridge/engine'
+import {
+  acceptMatch,
+  applyPlan,
+  compare,
+  findReplacements,
+  keepIssue,
+  previewPair,
+  repairIssue,
+  resolveMatch,
+  skipMatch,
+} from '@/lib/bridge/engine'
+import {
+  AI_PRESETS,
+  aiStatus,
+  listModels,
+  readAi,
+  saveAi,
+  testAi,
+  validBaseUrl,
+} from '@/lib/bridge/ai'
+import { addPlaylistUrl, writeNameCacheEntry } from '@/lib/store'
 import { AppleProvider, providerFor } from '@/lib/bridge/providers'
 import { beginOAuth, OAUTH_COOKIE, OAUTH_COOKIE_PATH } from '@/lib/bridge/oauth'
 import {
   disconnect,
   locked,
   readCredentials,
+  readMemory,
   readState,
+  removeMemory,
   saveCredentials,
   saveState,
 } from '@/lib/bridge/storage'
@@ -18,6 +40,19 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 const validProvider = (value: unknown): value is Provider =>
   value === 'apple' || value === 'youtube'
+const autoMode = (value: unknown): Pair['auto'] =>
+  value === 'additions' || value === 'all' ? value : undefined
+/** Hand the pair's Apple playlist to the downloader. Returns its URL. */
+async function linkDownload(pair: Pair, url: string | undefined): Promise<string> {
+  if (!url)
+    throw new Error(
+      'Apple Music did not give this playlist an address the downloader can use. Share the playlist in Apple Music, then add its link in Library.',
+    )
+  await addPlaylistUrl(url)
+  const name = pair.source === 'apple' ? pair.sourceName : pair.destinationName
+  await writeNameCacheEntry(url, { name })
+  return url
+}
 const json = (value: unknown, status = 200) =>
   NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } })
 export async function GET(request: Request) {
@@ -30,12 +65,17 @@ export async function GET(request: Request) {
         await locked(async () => (await providerFor(service)).listPlaylists()),
       )
     }
-    const [state, credentials] = await Promise.all([
+    const compared = new URL(request.url).searchParams.get('compare')
+    if (compared) return json(compare(await readMemory(compared)))
+    const [state, credentials, ai] = await Promise.all([
       readState(),
       readCredentials(),
+      readAi(),
     ])
     return json({
       ...state,
+      ai: aiStatus(ai),
+      presets: AI_PRESETS,
       connections: {
         apple: Boolean(credentials.apple),
         youtube: Boolean(credentials.youtube),
@@ -151,7 +191,14 @@ export async function POST(request: Request) {
             mode: body.mode === 'mirror' ? 'mirror' : 'add',
             interval: 3600,
             enabled: true,
+            auto: autoMode(body.auto),
+            eraCheck: body.eraCheck !== false,
           }
+          if (body.download === true)
+            pair.downloadUrl = await linkDownload(
+              pair,
+              (source === 'apple' ? from : to).url,
+            )
           state.pairs.push(pair)
           await saveState(state)
         })
@@ -167,10 +214,86 @@ export async function POST(request: Request) {
           else {
             state.pairs = state.pairs.filter((p) => p.id !== id)
             state.plans = state.plans.filter((p) => p.pairId !== id)
+            await removeMemory(id)
           }
           await saveState(state)
         })
         return json({ saved: true })
+      case 'update':
+        await locked(async () => {
+          const state = await readState()
+          const pair = state.pairs.find((p) => p.id === id)
+          if (!pair) throw new Error('Playlist pair not found.')
+          if (body.mode === 'add' || body.mode === 'mirror') pair.mode = body.mode
+          if ('auto' in body) pair.auto = autoMode(body.auto)
+          if (typeof body.eraCheck === 'boolean') pair.eraCheck = body.eraCheck
+          if (body.clearSkipped === true) delete pair.skipped
+          if (body.clearAccepted === true) delete pair.accepted
+          if (body.download === true && !pair.downloadUrl) {
+            const appleId = pair.source === 'apple' ? pair.sourceId : pair.destinationId
+            const playlist = (await (await providerFor('apple')).listPlaylists()).find(
+              (item) => item.id === appleId,
+            )
+            pair.downloadUrl = await linkDownload(pair, playlist?.url)
+          } else if (body.download === false) delete pair.downloadUrl
+          // Options change what a check would propose, so the old preview goes.
+          state.plans = state.plans.filter((p) => p.pairId !== id)
+          await saveState(state)
+        })
+        return json({ saved: true })
+      case 'accept':
+      case 'skip': {
+        if (typeof body.sourceId !== 'string') throw new Error('Choose a track.')
+        const index = Number.isInteger(body.index) ? (body.index as number) : undefined
+        return json(
+          await (body.action === 'accept' ? acceptMatch : skipMatch)(id, body.sourceId, index),
+        )
+      }
+      case 'find-replacements':
+      case 'keep': {
+        if (typeof body.issueId !== 'string') throw new Error('Choose an entry.')
+        return json(
+          await (body.action === 'keep' ? keepIssue : findReplacements)(id, body.issueId),
+        )
+      }
+      case 'repair': {
+        if (typeof body.issueId !== 'string' || typeof body.targetId !== 'string')
+          throw new Error('Choose a replacement recording.')
+        return json(await repairIssue(id, body.issueId, body.targetId))
+      }
+      case 'ai-save': {
+        const saved = await saveAi({
+          enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+          preset: typeof body.preset === 'string' ? body.preset : undefined,
+          baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+          model: typeof body.model === 'string' ? body.model : undefined,
+          apiKey: typeof body.apiKey === 'string' ? body.apiKey : undefined,
+          clearKey: body.clearKey === true,
+        })
+        return json(aiStatus(saved))
+      }
+      case 'ai-test':
+      case 'ai-models': {
+        // Test what is in the form, falling back to the saved key, so a
+        // setup can be tried before it is saved.
+        const saved = await readAi()
+        const config = {
+          ...saved,
+          baseUrl: typeof body.baseUrl === 'string' ? validBaseUrl(body.baseUrl) : saved.baseUrl,
+          model: typeof body.model === 'string' ? body.model.trim() : saved.model,
+          apiKey:
+            typeof body.apiKey === 'string' && body.apiKey.trim()
+              ? body.apiKey.trim()
+              : // A saved key is only ever sent back to the endpoint it was saved for.
+                typeof body.baseUrl === 'string' && validBaseUrl(body.baseUrl) !== saved.baseUrl
+                ? ''
+                : saved.apiKey,
+        }
+        if (!config.baseUrl) throw new Error('Enter the endpoint’s base URL first.')
+        if (body.action === 'ai-models') return json({ models: await listModels(config) })
+        if (!config.model) throw new Error('Enter a model name first.')
+        return json({ message: await testAi(config) })
+      }
       case 'preview':
         return json(await previewPair(id))
       case 'resolve':
@@ -179,10 +302,16 @@ export async function POST(request: Request) {
           typeof body.targetId !== 'string'
         )
           throw new Error('Choose a recording.')
-        return json(await resolveMatch(id, body.sourceId, body.targetId))
+        return json(
+          await resolveMatch(
+            id,
+            body.sourceId,
+            body.targetId,
+            Number.isInteger(body.index) ? (body.index as number) : undefined,
+          ),
+        )
       case 'apply':
-        await applyPlan(id)
-        return json({ applied: true })
+        return json({ applied: true, ...(await applyPlan(id)) })
       default:
         return json({ error: 'Unknown music sync action.' }, 400)
     }

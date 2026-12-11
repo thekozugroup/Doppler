@@ -11,9 +11,16 @@ disk keeps matching the playlist in Apple Music. Built on
   share one config folder.
 - **Playlists stay current.** Files are regenerated each cycle, so a track removed
   upstream disappears locally instead of lingering forever.
-- **Playlists travel.** Pair Apple Music and YouTube Music playlists, choose a
-  source per pair, and review additions and removals before applying. See
+- **Playlists travel.** Pair Apple Music and YouTube Music playlists, choose
+  which one leads, and review additions and removals, or let verified tracks
+  flow automatically. See
   [cross-platform sync setup and API limits](docs/CROSS_PLATFORM_SYNC.md).
+- **Original releases only.** Each track is checked to be the original
+  recording on its original album, not a compilation, remix, live version or
+  cover. An optional verifier model on any OpenAI-compatible endpoint
+  (OpenRouter and others) catches what the rules miss.
+- **Navidrome stays current.** Paired playlists can be downloaded as they
+  change, and Navidrome is asked to rescan when a playlist file does.
 - **Names survive.** Emoji, CJK, accents, `+`, `/`, `:` — the filename looks like
   the playlist, on every filesystem.
 - **Stays working.** gamdl and N_m3u8DL-RE update themselves inside the container,
@@ -93,6 +100,7 @@ start.
 | `AUTO_UPDATE` | `true` | Check for new gamdl / N_m3u8DL-RE releases. |
 | `AUTO_UPDATE_GAMDL` | `true` | Include gamdl in those updates. Rolls back on failure. |
 | `AUTO_UPDATE_INTERVAL` | `86400` | Seconds between update checks. Minimum 300. |
+| `NAVIDROME_URL` / `NAVIDROME_USER` / `NAVIDROME_PASSWORD` | *(empty)* | Ask Navidrome to rescan after a cycle that changed a playlist file. |
 | `PUID` / `PGID` | *(empty)* | Run as this user so files are not owned by root. Empty keeps the old root behaviour. |
 | `TZ` | `America/New_York` | Timezone for log timestamps. |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. |

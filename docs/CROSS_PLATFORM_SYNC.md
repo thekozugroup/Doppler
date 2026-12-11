@@ -1,14 +1,131 @@
 # Apple Music ↔ YouTube Music playlist sync
 
 Open **Playlist sync** in the sidebar. Connect both accounts, choose an existing
-playlist on each service, and choose which service is the source for that pair.
-Different pairs can have different sources. The source is never written to.
+playlist on each service, and choose which one leads. Different pairs can lead
+from different services.
 
-The watcher checks enabled pairs hourly. It saves a preview; it never applies
-remote changes automatically. **Check changes** runs the same check immediately.
-Open the preview, resolve any uncertain recordings, and select **Apply changes**.
-Both playlists are read again before writing. If either changed, the preview
-must be refreshed. A preview expires after 30 minutes.
+The watcher checks enabled pairs hourly and saves a preview. **Check now** runs
+the same check immediately. The preview has two tabs:
+
+- **Changes**: tracks to add to and remove from the following playlist. Each
+  addition shows the recording that would be used and whether it passed the
+  original-release check. You can choose a different recording, keep a flagged
+  one, or skip the track. Decisions are remembered on later checks.
+- **Problems**: entries that are no longer available, entries the service
+  changed to a different recording, and entries already in a playlist that are
+  not the original release. **Find a replacement** searches the service;
+  **Replace entry** adds the chosen recording in the same position and removes
+  the old entry where the service's API allows it.
+
+**Apply** reads both playlists again before writing. If either changed, the
+preview must be refreshed. A preview expires after 30 minutes.
+
+**Compare playlists**, in each pair's menu, shows both playlists side by side
+as of the last check: tracks missing from the following playlist, tracks only
+on it, and tracks in a different order. It makes no API calls.
+
+## Applying changes automatically
+
+Each pair has an **Applying changes** option:
+
+| Option | What the watcher applies | What still waits for you |
+| --- | --- | --- |
+| Review everything (default) | Nothing | Everything |
+| Add verified tracks automatically | Additions with a confident match that pass the original-release check | Uncertain matches, flagged recordings, all removals |
+| Add and remove automatically | The above, plus removals | Uncertain matches, flagged recordings, and all removals when one check would remove more than a quarter of the playlist (and more than five tracks) |
+
+Automatic applying never replaces a playlist entry and never writes to the
+leading playlist. "Add and remove" is not offered when Apple Music follows,
+because Apple's API cannot remove playlist tracks.
+
+## Original releases only
+
+The aim is a playlist where every song is the recording that was released at
+the time: the original studio recording, by the original artist, on the album
+or single it first appeared on.
+
+**Built-in rules** run on every check, with no setup. They flag:
+
+| Flag | Examples |
+| --- | --- |
+| Compilation album | Greatest Hits, Best Of, Essentials, Anthology, NOW, Various Artists |
+| Remix | Remix, Extended Mix, Club Mix, DJ mix albums |
+| Live recording | Live at…, Unplugged, session recordings, live albums |
+| Cover or karaoke | Karaoke, Tribute, "made famous by" |
+| Re-recording | Re-recorded, "Taylor's Version", "2011 Version" |
+| Alternate arrangement, demo, altered audio | Acoustic, Demo, Sped up, Slowed |
+
+Remasters, deluxe reissues, radio edits and single versions are not flagged:
+they are the same recording. When a service offers the same recording on its
+album and on compilations, the album is chosen, and the earliest release date
+breaks remaining ties. If the rules cannot tell two releases apart, you choose.
+
+The rules read titles and album names, so they can be wrong in both
+directions. An original album with "Live" or "Hits" in its name is flagged; a
+compilation with a plain name is not. Turn the check off per pair in **Options**.
+
+**Release data.** Apple Music supplies album and release date for every track.
+The YouTube Data API supplies them only for label-delivered tracks (the ones
+whose description starts "Provided to YouTube by"). Other videos have a title
+and channel only, so the rules have less to work with.
+
+### Verifier model
+
+A language model fills the gaps: it recognises a compilation with an innocent
+name, and clears an original album the rules flagged. In **Connections**, choose
+**Set up** next to **Verifier model**.
+
+| Field | Notes |
+| --- | --- |
+| Provider | Presets: OpenRouter, OpenAI, Google Gemini, Groq, Together AI, Mistral, DeepSeek, Ollama, LM Studio. **Custom endpoint** takes any URL that implements `/chat/completions`. |
+| Base URL | Usually ends in `/v1`. For a model on the Docker host, use the host's address, not `localhost`. |
+| API key | Stored in `CONFIG_DIR/bridge/ai.json` (mode 0600). Never returned to the browser. Changing the base URL discards it. |
+| Model | A small, fast model is enough. **List models** fills suggestions from the endpoint. The preset values are starting points; model names change, so check your provider's list. |
+
+**Test connection** sends one known compilation track and reports whether the
+model flagged it.
+
+What the model can and cannot do:
+
+- It receives title, artist, album, release date and duration. Nothing else
+  leaves the server, and each recording is sent once per pair; the verdict is
+  remembered.
+- It can confirm a recording, flag it, or point at another candidate that the
+  music service already returned. A switched candidate must also pass the
+  rules.
+- It cannot add a recording the service did not return, and it never writes to
+  a playlist. Replies that are malformed or below 70% stated confidence are
+  ignored, and the rules stand.
+- If the endpoint fails, the check continues on rules alone and the preview
+  says so.
+- At most 60 recordings are sent per check; a large playlist is covered over
+  several hourly checks.
+
+A model's knowledge of releases is not a database. Treat a verdict as a strong
+hint, and use **Keep this recording** when you know better.
+
+## Downloads and Navidrome
+
+Turn on **Download the Apple Music playlist** for a pair to add its Apple
+playlist to **Library**. The downloader then keeps the files and the playlist's
+`.m3u8` current, regenerating it whenever the playlist changes, and is told
+immediately when a sync changes that playlist instead of waiting for its next
+cycle. A private library playlist is downloaded through the downloader's
+cookies; the same Apple account must be signed in there.
+
+To have Navidrome pick up changes at once, point its music folder at the same
+directory and set, in `.env`:
+
+```sh
+NAVIDROME_URL=http://navidrome:4533
+NAVIDROME_USER=your-user
+NAVIDROME_PASSWORD=your-password
+```
+
+After a cycle that changed a playlist file, the downloader calls Navidrome's
+`startScan`. The downloader container must be able to reach that URL (same
+Docker network, or the host's address). Navidrome imports `.m3u8` files found
+in the music folder when it scans.
 
 ## Account setup
 
@@ -58,34 +175,44 @@ reset before checking again. Reconnecting the account does not reset it.
 
 ## Supported changes and limits
 
-| Source → destination | Add tracks | Remove tracks |
-| --- | --- | --- |
-| Apple Music → YouTube Music | Yes, after review | Yes, after review |
-| YouTube Music → Apple Music | Yes, after review | Manual: Apple's public API has no playlist-track removal endpoint |
+| Leads → follows | Add tracks | Remove tracks | Replace an entry |
+| --- | --- | --- | --- |
+| Apple Music → YouTube Music | Yes | Yes | In place on YouTube; on Apple the replacement is appended and the old entry is removed by hand |
+| YouTube Music → Apple Music | Yes | Manual: Apple's public API has no playlist-track removal endpoint | As above |
 
-For an Apple Music destination, choose **Additions only** for uninterrupted
-review-and-apply. With **Additions and removals**, the preview lists removals but
-blocks applying until those removals are made in Apple Music and the preview is
-refreshed. It does not silently claim a full mirror succeeded.
+When Apple Music follows, choose **Additions only** for uninterrupted syncing.
+With **Additions and removals**, the preview lists removals but blocks applying
+until those removals are made in Apple Music and the pair is checked again.
 
 The sync covers track membership, including repeated tracks. It does not rename
-playlists, synchronize artwork or descriptions, or reorder existing tracks.
-New tracks are appended in source order. Create destination playlists in their
-service before pairing them. A playlist cannot participate in a conflicting
-pair; this prevents feedback loops.
+playlists, synchronize artwork or descriptions, or reorder tracks; order
+differences are shown in **Compare playlists** only. New tracks are appended in
+the leading playlist's order. Create both playlists in their services before
+pairing them. A playlist cannot take part in a conflicting pair; this prevents
+feedback loops.
 
-Exact ISRC matches take priority. Otherwise the title and artist must match,
-with no ambiguous candidate or known duration conflict. Live, remix, and cover
-versions remain distinct. Uncertain results require a manual recording choice.
-No result blocks applying; correct/remove the track on the source service and
-check again. Unavailable YouTube entries block the snapshot so they cannot
-accidentally cause removals.
+Matching: an exact ISRC match takes priority. Otherwise the title must match
+(ignoring featured-artist and remaster notes) and the lead artist of one side
+must be credited on the other, with no known duration conflict. Live, remix and
+cover versions never match the studio recording. Uncertain results need your
+choice. A track with no result can be skipped.
+
+Unavailable entries (deleted or private videos, withdrawn Apple tracks) stay in
+the snapshot and are listed under **Problems**. If the pair was checked before
+the entry disappeared, its previous title is shown and it still lines up with
+its counterpart. If an unavailable entry on the leading playlist cannot be
+identified, removals are held back for that check.
+
+Search results are remembered for a week and matches indefinitely, so a repeat
+check costs YouTube quota only for tracks it has not seen. A first check of a
+long playlist can still exhaust the daily quota (a search costs 100 units of
+the default 10,000); check again the next day and it continues.
 
 Writes happen sequentially, additions before removals. A service failure records
 the completed counts and stops. There is no distributed transaction or rollback
 across the service APIs. Check again after a failure rather than replaying the
 old preview. Concurrent edits during the apply operation cannot be locked at the
-music provider; avoid editing the destination while applying.
+music provider; avoid editing the following playlist while applying.
 
 ## Running and storage
 
@@ -109,7 +236,8 @@ The worker only needs to run for scheduled checks. Manual checks and applying
 previews work through the web UI without it. The original local-download daemon
 is independent of playlist-to-playlist sync.
 
-State, the last 100 results and account tokens are stored under
+State, the last 100 results, account tokens, the verifier settings (`ai.json`)
+and each pair's last snapshot and match history (`pairs/`) are stored under
 `CONFIG_DIR/bridge/`. Files use mode 0600; the directory uses 0700. Keep backups
 private. Disconnecting removes the local credential; revoke app access at the
 provider to invalidate the remote authorization too. All existing web UI
@@ -122,6 +250,8 @@ UI and watcher, verify no sync operation remains, remove only
 `CONFIG_DIR/bridge/.operation-lock`, and restart. A preview left in `applying`
 state cannot be replayed; run a fresh check.
 
+The verifier model additionally needs the endpoint you configure.
+
 Required network destinations: `accounts.google.com`, `oauth2.googleapis.com`,
 `www.googleapis.com`, `api.music.apple.com`, `js-cdn.music.apple.com`, and Apple's
 MusicKit authorization destinations under `music.apple.com` and `itunes.apple.com`.
@@ -130,5 +260,8 @@ MusicKit authorization destinations under `music.apple.com` and `itunes.apple.co
 
 `npm test` includes provider-independent sync tests for matching, duplicate
 counts, preview-only reads, stale previews, sequential partial failures,
-single-use approval, private credential files and fail-closed locking. Live
+single-use approval, private credential files and fail-closed locking, plus the
+original-release rules, automatic applying and its removal limit, withdrawn
+entries, entry replacement, the comparison, and validation of verifier replies.
+The verifier has not been run against a live endpoint in these tests. Live
 account authorization and real remote writes require your own configured accounts.

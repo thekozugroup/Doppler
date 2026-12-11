@@ -2,7 +2,7 @@ import path from 'node:path'
 import fs from 'node:fs/promises'
 import { CONFIG_DIR } from '../paths.ts'
 import { atomicWriteJson } from '../fsx.ts'
-import type { BridgeState, Provider } from './types.ts'
+import type { BridgeState, Provider, Track, Verdict } from './types.ts'
 
 export const BRIDGE_DIR = path.join(CONFIG_DIR, 'bridge')
 const STATE_FILE = path.join(BRIDGE_DIR, 'state.json')
@@ -34,6 +34,44 @@ export async function readState(): Promise<BridgeState> {
 export async function saveState(state: BridgeState): Promise<void> {
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
   await atomicWriteJson(STATE_FILE, state, 0o600)
+}
+/**
+ * What a pair looked like at its last check. It is what lets a later check
+ * name a track the service has since withdrawn, skip searches it has already
+ * done, and show a comparison without calling either service.
+ */
+export interface Memory {
+  checkedAt?: string
+  source: Track[]
+  destination: Track[]
+  /** Source recording id → the destination recording it was matched to. */
+  links: Record<string, string>
+  /** Verifier-model verdicts by `<side>:<recording id>`, so each is asked once. */
+  verdicts: Record<string, Verdict>
+  /** Search results for tracks still waiting to be added, by source id. */
+  searches?: Record<string, { at: string; candidates: Track[] }>
+}
+const memoryFile = (pairId: string) => {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(pairId)) throw new Error('Playlist pair not found.')
+  return path.join(BRIDGE_DIR, 'pairs', `${pairId}.json`)
+}
+export async function readMemory(pairId: string): Promise<Memory> {
+  const empty: Memory = { source: [], destination: [], links: {}, verdicts: {} }
+  try {
+    // Memory is a cache: losing it costs one round of searches, so a corrupt
+    // file is dropped rather than treated as an outage.
+    const saved = JSON.parse(await fs.readFile(memoryFile(pairId), 'utf8'))
+    return { ...empty, ...(saved && typeof saved === 'object' ? saved : {}) }
+  } catch {
+    return empty
+  }
+}
+export async function saveMemory(pairId: string, memory: Memory): Promise<void> {
+  await fs.mkdir(path.join(BRIDGE_DIR, 'pairs'), { recursive: true, mode: 0o700 })
+  await atomicWriteJson(memoryFile(pairId), memory, 0o600)
+}
+export async function removeMemory(pairId: string): Promise<void> {
+  await fs.rm(memoryFile(pairId), { force: true })
 }
 export async function readCredentials(): Promise<Credentials> {
   return readStrict(CREDENTIALS_FILE, {})

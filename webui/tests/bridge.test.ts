@@ -46,6 +46,7 @@ class FakeProvider implements MusicProvider {
   added: string[] = []
   removed: string[] = []
   failAdd = false
+  canRemove = true
   constructor(records: Track[], catalog: Track[] = []) {
     this.records = records
     this.catalog = catalog
@@ -72,6 +73,7 @@ class FakeProvider implements MusicProvider {
   }
 }
 beforeEach(async () => {
+  await fs.rm(path.join(directory, 'bridge', 'pairs'), { recursive: true, force: true })
   await saveState({ pairs: [{ ...pair }], plans: [], events: [] })
 })
 test('matching preserves distinct recordings and refuses ties', () => {
@@ -128,10 +130,12 @@ test('additions-only mode never offers removals', async () => {
   assert.deepEqual(plan.removals, [])
 })
 test('Apple Music removal limitations block applying the plan', async () => {
+  const apple = new FakeProvider([track('old')])
+  apple.canRemove = false
   const plan = await buildPlan(
     { ...pair, source: 'youtube' },
     new FakeProvider([]),
-    new FakeProvider([track('old')]),
+    apple,
   )
   assert.match(plan.blocked || '', /cannot remove/)
 })

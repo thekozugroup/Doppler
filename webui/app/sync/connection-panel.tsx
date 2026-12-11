@@ -1,0 +1,201 @@
+'use client'
+
+import * as React from 'react'
+import { ArrowUpRight, Loader2, Unplug } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { providerName, type Provider } from '@/lib/bridge/types'
+import { action, message } from './api'
+
+interface MusicKitInstance {
+  authorize(): Promise<string>
+}
+declare global {
+  interface Window {
+    MusicKit?: {
+      configure(config: {
+        developerToken: string
+        app: { name: string; build: string }
+      }): Promise<MusicKitInstance>
+    }
+  }
+}
+async function loadMusicKit(): Promise<void> {
+  if (window.MusicKit) return
+  await new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = 'https://js-cdn.music.apple.com/musickit/v3/musickit.js'
+    script.onload = () => resolve()
+    script.onerror = () => {
+      script.remove()
+      reject(
+        new Error(
+          'Apple’s sign-in script could not load. Check that this browser can reach js-cdn.music.apple.com, then try again.',
+        ),
+      )
+    }
+    document.head.appendChild(script)
+  })
+}
+
+export function ConnectionPanel({
+  provider,
+  connected,
+  youtubeConfigured,
+  onClose,
+  onChanged,
+}: {
+  provider: Provider
+  connected: boolean
+  youtubeConfigured: boolean
+  onClose(): void
+  onChanged(): void
+}) {
+  const [developerToken, setDeveloperToken] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const [error, setError] = React.useState('')
+  const name = providerName(provider)
+  const run = async (fn: () => Promise<void>, fallback: string) => {
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+    } catch (err) {
+      setError(message(err, fallback))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const connect = () =>
+    run(async () => {
+      if (provider === 'youtube') {
+        const result = await action<{ url: string }>('connect-youtube')
+        window.location.assign(result.url)
+        return
+      }
+      await loadMusicKit()
+      if (!window.MusicKit)
+        throw new Error('Apple Music sign-in is unavailable in this browser. Try another browser.')
+      const music = await window.MusicKit.configure({
+        developerToken: developerToken.trim(),
+        app: { name: 'Gamdl', build: '2.0' },
+      })
+      const userToken = await music.authorize()
+      await action('connect-apple', { developerToken: developerToken.trim(), userToken })
+      setDeveloperToken('')
+      onChanged()
+    }, 'Could not connect. Try again.')
+  const needsSetup = provider === 'youtube' && !youtubeConfigured
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose()
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {connected ? (
+              <>
+                <span translate="no">{name}</span> is connected
+              </>
+            ) : (
+              <>
+                Connect <span translate="no">{name}</span>
+              </>
+            )}
+          </DialogTitle>
+          <DialogDescription>
+            {connected
+              ? 'Disconnecting removes the saved sign-in from this server. Playlists and pairs are not changed. To revoke access completely, also remove Gamdl in your account’s connected-apps settings.'
+              : provider === 'apple'
+                ? 'Playlist access uses MusicKit and is separate from the downloader’s cookies. You need an Apple Developer account and an Apple Music subscription.'
+                : 'Sign in with Google to read your YouTube playlists and apply the changes you approve.'}
+          </DialogDescription>
+        </DialogHeader>
+        {!connected && provider === 'apple' && (
+          <div className="space-y-2">
+            <Label htmlFor="developer-token">MusicKit developer token</Label>
+            <Input
+              id="developer-token"
+              type="password"
+              value={developerToken}
+              onChange={(event) => setDeveloperToken(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="eyJhbGciOi…"
+              aria-describedby="token-help"
+            />
+            <p id="token-help" className="form-help">
+              A signed token you generate from your MusicKit key. It is stored on this server
+              with owner-only permissions. The signing key itself is never needed here.{' '}
+              <a
+                href="https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens"
+                target="_blank"
+                rel="noreferrer"
+                className="text-link"
+              >
+                How to generate one
+                <ArrowUpRight className="ml-0.5 inline size-3" aria-hidden="true" />
+              </a>
+            </p>
+          </div>
+        )}
+        {!connected && needsSetup && (
+          <div className="inline-note">
+            <p className="font-medium">Google sign-in is not configured on this server</p>
+            <p className="mt-1 text-muted-foreground">
+              Create a Google OAuth web client with the YouTube Data API enabled, then set{' '}
+              <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code> and{' '}
+              <code>WEBUI_BASE_URL</code> in <code>.env</code> and restart. Full steps are in{' '}
+              <code>docs/CROSS_PLATFORM_SYNC.md</code>.
+            </p>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            {connected ? 'Close' : 'Cancel'}
+          </Button>
+          {connected ? (
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await action('disconnect', { provider })
+                  onChanged()
+                }, 'Could not disconnect. Try again.')
+              }
+            >
+              {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Unplug aria-hidden="true" />}
+              Disconnect
+            </Button>
+          ) : (
+            <Button
+              disabled={busy || needsSetup || (provider === 'apple' && !developerToken.trim())}
+              onClick={() => void connect()}
+            >
+              {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {busy ? 'Connecting…' : provider === 'apple' ? 'Authorize with Apple' : 'Sign in with Google'}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

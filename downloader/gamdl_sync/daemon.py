@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import navidrome
 from .compat import apply_compat_patches
 from .config import Settings, load_settings, migrate_settings_file
 from .control import CANCEL, RELOAD, SYNC_NOW, ControlChannel
@@ -226,6 +227,7 @@ class Daemon:
                 continue
 
             self.cancel_event.clear()
+            before = navidrome.library_signature(Path(settings.playlist_m3u_dir))
             try:
                 self._run_cycle(settings, configured, targets)
             except Exception:
@@ -233,6 +235,14 @@ class Daemon:
                 # on /config or a transient volume error used to propagate out of
                 # run() and end the daemon. Log it and try again next cycle.
                 log.exception("cycle %d failed; retrying at the next interval", self.cycle)
+
+            # Only when a playlist file actually changed: an idle hourly cycle
+            # should not make the media server walk the whole library.
+            if (
+                navidrome.configured()
+                and navidrome.library_signature(Path(settings.playlist_m3u_dir)) != before
+            ):
+                navidrome.trigger_scan()
 
             if self.stop_event.is_set():
                 break

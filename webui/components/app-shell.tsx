@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils'
  * The rail is now the only primary navigation.
  */
 const NAV = [
-  { href: '/sync', label: 'Playlist sync', icon: ArrowRightLeft, hint: 'Apple Music & YouTube Music' },
+  { href: '/sync', label: 'Playlist sync', icon: ArrowRightLeft, hint: 'Keep Apple Music and YouTube Music playlists the same' },
   { href: '/', label: 'Library', icon: ListMusic, hint: 'Your playlists' },
   { href: '/settings', label: 'Settings', icon: SlidersHorizontal, hint: 'How and where things download' },
   { href: '/account', label: 'Account', icon: ShieldCheck, hint: 'Apple Music sign-in' },
@@ -76,7 +76,7 @@ export function AppShell({
             >
               <Music2 className="size-4" />
             </span>
-            <div className="min-w-0 group-data-[collapsible=icon]:hidden"><span className="block truncate text-headline">Gamdl</span><span className="block text-caption text-muted-foreground">A library without borders</span></div>
+            <span className="truncate text-headline group-data-[collapsible=icon]:hidden" translate="no">Gamdl</span>
           </div>
         </SidebarHeader>
 

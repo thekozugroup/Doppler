@@ -107,7 +107,7 @@ export function LibraryPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-2"><div><h2 className="text-large-title">Your local library</h2><p className="mt-2 text-subhead text-muted-foreground">Keep the playlists you love close at hand.</p></div><Button variant="outline" asChild><Link href="/sync">Sync between services</Link></Button></div>
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-2"><div><h2 className="text-title1">Downloaded playlists</h2><p className="mt-1 text-subhead text-muted-foreground">Apple Music playlists kept as files and <code className="font-mono text-footnote">.m3u8</code> playlists on this server.</p></div><Button variant="outline" asChild><Link href="/sync">Open playlist sync</Link></Button></div>
       {/* Only shown when something actually needs doing. */}
       {data ? <SetupChecklist snapshot={data} /> : null}
 

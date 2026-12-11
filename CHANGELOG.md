@@ -1,5 +1,48 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Original-release checks.** Every track a sync would add, and every track
+  already in a paired playlist, is checked against rules for compilations,
+  best-ofs, remixes, live versions, covers, karaoke, re-recordings and altered
+  audio. When several recordings match equally, the original album is chosen
+  over a compilation, and the earlier release over a later one.
+- **Verifier model.** An optional OpenAI-compatible endpoint (presets for
+  OpenRouter, OpenAI, Gemini, Groq, Together, Mistral, DeepSeek, Ollama and
+  LM Studio, or any custom URL) that confirms or flags each recording and can
+  move a choice to another candidate the music service returned. It cannot
+  introduce a recording or write to a playlist. Verdicts are remembered, so a
+  recording is sent once.
+- **Automatic sync.** A pair can add verified tracks, or add and remove,
+  without review. Anything uncertain or flagged still waits. Automatic
+  removals stop when one check would remove more than a quarter of a playlist.
+- **Problems list.** Entries a service withdrew or swapped for a different
+  recording are reported with what they used to be, and can be replaced from
+  the review screen. A withdrawn entry is never treated as a removal.
+- **Compare view.** Both playlists side by side with missing, extra and
+  out-of-order tracks.
+- **Downloads follow sync.** A pair can add its Apple Music playlist to
+  Library; the downloader is told as soon as that playlist changes.
+- **Navidrome rescan.** With `NAVIDROME_URL`, `NAVIDROME_USER` and
+  `NAVIDROME_PASSWORD` set, the downloader asks Navidrome to rescan after a
+  cycle that changed a playlist file.
+- Album, release date and duration are read from both services (for YouTube,
+  from label-supplied track descriptions).
+
+### Changed
+
+- Matching accepts different artist credits ("A & B" and "A") and ignores
+  featured-artist and remaster notes in titles. Live, remix and cover versions
+  still never match the studio recording.
+- Search results and matches are remembered per pair, so repeat checks use far
+  less YouTube API quota.
+- Unavailable videos no longer abort a check.
+- The sync screens were rebuilt: plain labels, one list per section, status as
+  icon plus text, press feedback on buttons, no `transition: all`, native
+  controls that follow the theme, and layouts checked at phone width.
+
 ## 2.0.0
 
 A rewrite of the downloader and the web UI. Existing installs upgrade with
