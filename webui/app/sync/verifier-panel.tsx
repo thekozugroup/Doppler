@@ -1,6 +1,5 @@
 'use client'
 
-import { errorMessage } from '@/lib/api'
 import * as React from 'react'
 import { Check } from '@/components/icons'
 import { SettingSwitch } from '@/components/setting-row'
@@ -23,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { errorMessage } from '@/lib/api'
 import type { AiPreset, AiStatus } from '@/lib/bridge/ai'
 import { formatCount } from '@/lib/format'
 import { action } from './api'
@@ -50,6 +50,8 @@ export function VerifierPanel({
   const [busy, setBusy] = React.useState<'' | 'test' | 'models' | 'save'>('')
   const [error, setError] = React.useState('')
   const [result, setResult] = React.useState('')
+  // The endpoint answered List models with an empty list.
+  const [empty, setEmpty] = React.useState(false)
   const current = presets.find((item) => item.id === preset)
   // The saved key only applies while the endpoint is the one it was saved for.
   const keySaved = status.hasKey && baseUrl.trim().replace(/\/+$/, '') === status.baseUrl
@@ -76,6 +78,7 @@ export function VerifierPanel({
   ) => {
     setError('')
     setResult('')
+    setEmpty(false)
     if (!complete(needsModel)) return
     setBusy(kind)
     try {
@@ -91,8 +94,8 @@ export function VerifierPanel({
   // view. It is scrolled to, so pressing a button is seen to do something.
   const outcome = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
-    if (error || result) outcome.current?.scrollIntoView({ block: 'nearest' })
-  }, [error, result])
+    if (error || result || empty) outcome.current?.scrollIntoView({ block: 'nearest' })
+  }, [error, result, empty])
   return (
     <Dialog
       open
@@ -171,14 +174,14 @@ export function VerifierPanel({
             <Field
               label={`API key${current?.keyless ? ' (optional)' : ''}`}
               htmlFor="ai-key"
-              help="Stored in the config folder, readable only by its owner, and never sent back to the browser. Changing the base URL discards a saved key."
+              help={`${keySaved ? 'A key is saved. Leave this blank to keep it. ' : ''}Stored in the config folder, readable only by its owner, and never sent back to the browser. Changing the base URL discards a saved key.`}
             >
               <Input
                 id="ai-key"
                 type="password"
                 value={apiKey}
                 onChange={(event) => setApiKey(event.target.value)}
-                placeholder={keySaved ? 'Saved. Leave blank to keep it' : 'sk-…'}
+                placeholder={keySaved ? undefined : 'sk-…'}
                 autoComplete="off"
                 spellCheck={false}
                 aria-describedby={describedBy('ai-key', { help: true })}
@@ -214,11 +217,12 @@ export function VerifierPanel({
                     void run('models', false, async () => {
                       const body = await action<{ models: string[] }>('ai-models', form)
                       setModels(body.models)
-                      setResult(
-                        body.models.length
-                          ? `${formatCount(body.models.length, 'model')} available. Start typing in the Model field to pick one.`
-                          : 'The endpoint listed no models. Type the model name.',
-                      )
+                      if (body.models.length)
+                        setResult(
+                          `${formatCount(body.models.length, 'model')} available. Start typing in the Model field to pick one.`,
+                        )
+                      // Not a success: there is nothing to pick from.
+                      else setEmpty(true)
                     })
                   }
                 >
@@ -249,7 +253,7 @@ export function VerifierPanel({
             >
               {busy === 'test' ? 'Testing…' : 'Test connection'}
             </Button>
-            <div ref={outcome} className="space-y-4 empty:hidden">
+            <div ref={outcome} className="scroll-mb-5 space-y-4 empty:hidden">
               {error ? (
                 <p role="alert" className="form-error">
                   {error}
@@ -261,6 +265,11 @@ export function VerifierPanel({
                   <p className="form-result">
                     <Check className="mt-0.5 size-4" />
                     {result}
+                  </p>
+                ) : null}
+                {empty ? (
+                  <p className="inline-note">
+                    The endpoint listed no models. Type the model name in the Model field.
                   </p>
                 ) : null}
               </div>

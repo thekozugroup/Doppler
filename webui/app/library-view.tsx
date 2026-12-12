@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input'
 import { describedBy, Field } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useStatus } from '@/hooks/use-status'
-import { api, errorMessage } from '@/lib/api'
+import { api, errorMessage, whileRetrying } from '@/lib/api'
 import { focusContent, restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatEvery } from '@/lib/format'
 import { waitingFor } from '@/lib/readiness'
@@ -135,6 +135,8 @@ export function LibraryPage() {
     setChecking(true)
     try {
       await api.sync()
+      // Every playlist is being checked again, so an earlier failed check of one is out of date.
+      setRowErrors({})
       if (waiting) toast.message(`The check will start once ${waiting}.`)
       else toast.success('Checking all playlists now')
       await new Promise((resolve) => setTimeout(resolve, 1500))
@@ -233,7 +235,7 @@ export function LibraryPage() {
         {/* The list stays, marked as possibly out of date, when a later refresh fails. */}
         {error && data ? (
           <p role="alert" className="row-error mb-3">
-            This list is not updating. {error}
+            This list is not updating. {whileRetrying(error)}
           </p>
         ) : null}
 

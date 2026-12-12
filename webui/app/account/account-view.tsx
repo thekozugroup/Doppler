@@ -19,7 +19,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { refreshStatus, useStatus } from '@/hooks/use-status'
 import { api, type CookieState, errorMessage } from '@/lib/api'
-import { focusContent } from '@/lib/focus'
+import { focusContent, restoreLostFocus } from '@/lib/focus'
 import { formatRelativeInline } from '@/lib/format'
 import { waitingFor } from '@/lib/readiness'
 import { cn } from '@/lib/utils'
@@ -146,7 +146,11 @@ export function AccountPage() {
               Sign-in status could not be loaded
             </p>
             <p className="form-help mt-1">{loadError}</p>
-            <Button variant="secondary" className="mt-3" onClick={() => void load()}>
+            <Button
+              variant="secondary"
+              className="mt-3"
+              onClick={() => void load().then(restoreLostFocus)}
+            >
               Try again
             </Button>
           </div>
@@ -279,7 +283,9 @@ export function AccountPage() {
             With <span translate="no">music.apple.com</span> open, export the cookies for that site
             in Netscape format.
           </li>
-          <li>Upload the exported .txt file here.</li>
+          <li>
+            Upload the exported <code>.txt</code> file here.
+          </li>
         </ol>
         <p className="form-help mt-4 max-w-[60ch]">
           The file is stored in the config folder at <code>/config/cookies.txt</code>, readable only

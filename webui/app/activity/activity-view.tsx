@@ -38,8 +38,13 @@ export function ActivityPage() {
   const viewport = React.useRef<HTMLPreElement>(null)
   // Read by the stream handlers, which are set up once.
   const pausedRef = React.useRef(paused)
+  const held = React.useRef<string[]>([])
   React.useEffect(() => {
     pausedRef.current = paused
+    if (paused || held.current.length === 0) return
+    const waiting = held.current
+    held.current = []
+    setLines((previous) => [...previous, ...waiting].slice(-MAX_LINES))
   }, [paused])
 
   // A failed playlist on the library page links here with its name as the filter.
@@ -48,29 +53,33 @@ export function ActivityPage() {
     if (wanted) setFilter(wanted)
   }, [])
 
-  // Seed with history, then attach the live stream.
+  // Reads the recent history. Run on opening the page, and again when the
+  // live stream connects after that first read failed.
+  const seedFailed = React.useRef(false)
+  const seed = React.useCallback(async (cancelled: () => boolean = () => false) => {
+    try {
+      const result = await api.logs(600)
+      if (cancelled()) return
+      setLines(result.logs ? result.logs.split('\n') : [])
+      setEmptyReason(result.logs ? null : result.message || null)
+      setStalled('')
+      seedFailed.current = false
+    } catch (error) {
+      if (cancelled()) return
+      const reason = errorMessage(error, 'The log file could not be read.')
+      setEmptyReason(reason)
+      setStalled(reason)
+      seedFailed.current = true
+    }
+    setSeeded(true)
+  }, [])
   React.useEffect(() => {
     let cancelled = false
-    void api
-      .logs(600)
-      .then((result) => {
-        if (cancelled) return
-        setLines(result.logs ? result.logs.split('\n') : [])
-        setEmptyReason(result.logs ? null : result.message || null)
-        setStalled('')
-        setSeeded(true)
-      })
-      .catch((error) => {
-        if (cancelled) return
-        const reason = errorMessage(error, 'The log file could not be read.')
-        setEmptyReason(reason)
-        setStalled(reason)
-        setSeeded(true)
-      })
+    void seed(() => cancelled)
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [seed])
 
   React.useEffect(() => {
     let source: EventSource | null = null
@@ -97,10 +106,20 @@ export function ActivityPage() {
       source.onopen = () => {
         setConnected(true)
         setStalled('')
+        // "Live" over a message that the log could not be read would be wrong.
+        if (seedFailed.current) void seed()
       }
 
       const append = (event: MessageEvent) => {
-        if (pausedRef.current) return
+        // Lines that arrive while paused are kept and shown on Resume, so the
+        // log and its download have no gap.
+        if (pausedRef.current) {
+          held.current.push(...String(event.data).split('\n'))
+          if (held.current.length > MAX_LINES)
+            held.current.splice(0, held.current.length - MAX_LINES)
+          return
+        }
+        setEmptyReason(null)
         setLines((previous) => {
           const next = [...previous, ...String(event.data).split('\n')]
           // Bound the DOM: an all-night sync would otherwise accumulate tens of
@@ -127,7 +146,7 @@ export function ActivityPage() {
       source?.close()
       if (pollTimer) clearInterval(pollTimer)
     }
-  }, [])
+  }, [seed])
 
   const visible = React.useMemo(() => {
     if (!filter.trim()) return lines

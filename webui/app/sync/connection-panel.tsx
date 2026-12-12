@@ -1,6 +1,5 @@
 'use client'
 
-import { errorMessage } from '@/lib/api'
 import * as React from 'react'
 import { ArrowUpRight, LinkXmark } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -15,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { errorMessage, ShownError } from '@/lib/api'
 import { providerName, type Provider } from '@/lib/bridge/types'
 import { action } from './api'
 
@@ -40,7 +40,7 @@ async function loadMusicKit(): Promise<void> {
     script.onerror = () => {
       script.remove()
       reject(
-        new Error(
+        new ShownError(
           'Apple’s sign-in script could not load. Check that this browser can reach js-cdn.music.apple.com, then try again.',
         ),
       )
@@ -93,12 +93,19 @@ export function ConnectionPanel({
       }
       await loadMusicKit()
       if (!window.MusicKit)
-        throw new Error('Apple Music sign-in is unavailable in this browser. Try another browser.')
+        throw new ShownError(
+          'Apple Music sign-in is unavailable in this browser. Try another browser.',
+        )
       const music = await window.MusicKit.configure({
         developerToken: developerToken.trim(),
         app: { name: 'Gamdl', build: '2.0' },
       })
-      const userToken = await music.authorize()
+      // Closing Apple's window, or declining in it, rejects without a useful reason.
+      const userToken = await music.authorize().catch(() => {
+        throw new ShownError(
+          'Apple Music sign-in was cancelled or did not finish. Nothing was connected. Select Authorize with Apple to try again.',
+        )
+      })
       await action('connect-apple', { developerToken: developerToken.trim(), userToken })
       setDeveloperToken('')
       onChanged(`${name} is connected.`)

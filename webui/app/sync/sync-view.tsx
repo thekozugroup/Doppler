@@ -1,6 +1,5 @@
 'use client'
 
-import { errorMessage } from '@/lib/api'
 import * as React from 'react'
 import {
   ArrowRight,
@@ -30,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { errorMessage, whileRetrying } from '@/lib/api'
 import {
   otherProvider,
   providerName,
@@ -111,7 +111,13 @@ function PairRow({
         {exceptions.length > 0 ? (
           <p className="status status-warn mt-1.5">{exceptions.join(' · ')}</p>
         ) : null}
-        {pair.error ? <p className="row-error">{pair.error}</p> : null}
+        {pair.error ? (
+          <p className="row-error">{pair.error}</p>
+        ) : plan?.error && plan.state !== 'pending' ? (
+          // Changes that could not be applied are no longer offered for
+          // review, so the reason is kept here.
+          <p className="row-error">{plan.error}</p>
+        ) : null}
       </div>
       <div className="pair-actions">
         {changes || problems ? (
@@ -178,7 +184,13 @@ function PairRow({
 export function SyncPage() {
   const { snapshot, error: loadError } = useBridge(true)
   const [error, setError] = React.useState('')
-  const [notice, setNotice] = React.useState('')
+  // A message about something that worked or is running. `running` gives it
+  // a spinner in place of the check mark and the Dismiss button.
+  const [note, setNote] = React.useState({ text: '', running: false })
+  const setNotice = (text: string, running = false) => setNote({ text, running })
+  const notice = note.text
+  // Read out, not shown: the failure is already written on the pair's row.
+  const [rowAlert, setRowAlert] = React.useState('')
   const [busy, setBusy] = React.useState('')
   const [panel, setPanel] = React.useState<Panel | null>(null)
   // Shown inside the review dialog, where a page banner would be covered.
@@ -200,28 +212,40 @@ export function SyncPage() {
   }, [])
   /**
    * Runs one action. `starting` is shown while it runs, in place of the last
-   * notice. `subject` names the pair in the error, for actions started from
-   * the list, where the banner is not next to the pair it is about.
+   * notice. `subject` is the pair, for an action started from the list: its
+   * failure is reported on the page. Without it the action was taken in the
+   * review dialog and reports there.
    */
-  const run = async (key: string, fn: () => Promise<void>, starting = '', subject = '') => {
-    setError('')
+  const run = async (key: string, fn: () => Promise<void>, starting = '', subject?: Pair) => {
+    if (subject) {
+      setError('')
+      setRowAlert('')
+    }
     setReviewError('')
-    setNotice(starting)
+    setNotice(starting, Boolean(starting))
     setReviewNote('')
     setBusy(key)
+    let failed = ''
     try {
       await fn()
     } catch (err) {
       // The "starting" notice would otherwise stay, reading as if it had worked.
       setNotice('')
-      const reason = errorMessage(err, 'That did not work. Try again.')
-      // An action taken in the review dialog reports there. Anything else
-      // reports on the page, where it stays until it is dismissed, also when
-      // another dialog was open at the time.
-      if (subject) setError(`“${subject}”: ${reason}`)
-      else setReviewError(reason)
+      failed = errorMessage(err, 'That did not work. Try again.')
+      if (!subject) setReviewError(failed)
     } finally {
-      await refreshBridge()
+      const latest = await refreshBridge()
+      if (failed && subject) {
+        const now = latest?.pairs.find((pair) => pair.id === subject.id)
+        const said = `“${subject.name}”: ${failed}`
+        // A pair removed while its action ran has nothing left to report on.
+        // A failed check is stored on the pair and shown on its row, so the
+        // page does not show the same sentence again above it. Anything else
+        // goes in the banner, which stays until it is dismissed.
+        if (latest && !now) setRowAlert('')
+        else if (now?.error === failed) setRowAlert(said)
+        else setError(said)
+      }
       setBusy('')
     }
   }
@@ -238,11 +262,20 @@ export function SyncPage() {
     setReviewError('')
     setRemoveError('')
   }
-  /** Opens a dialog. An error from an earlier action is not about what it shows. */
-  const open = (next: Panel) => {
-    setError('')
-    setPanel(next)
-  }
+  const open = (next: Panel) => setPanel(next)
+  // Page messages are not rendered behind a dialog, where they would be
+  // neither seen nor read out. They appear when it closes, and are scrolled
+  // to if the pair list has been scrolled past them.
+  const errorRef = React.useRef<HTMLDivElement>(null)
+  const noticeRef = React.useRef<HTMLDivElement>(null)
+  const scrolledTo = React.useRef('')
+  React.useEffect(() => {
+    if (panel) return
+    const message = error || notice
+    if (message && message !== scrolledTo.current)
+      (error ? errorRef : noticeRef).current?.scrollIntoView({ block: 'nearest' })
+    scrolledTo.current = message
+  }, [panel, error, notice])
   const pairs = snapshot?.pairs || []
   const plans = snapshot?.plans || []
   const planFor = (id: string) => plans.find((plan) => plan.pairId === id)
@@ -267,7 +300,7 @@ export function SyncPage() {
           setNotice(`“${pair.name}” is the same on both services. Nothing to add, remove or fix.`)
       },
       starting,
-      pair.name,
+      pair,
     )
   // A dialog is about one pair, and Review about its saved changes. If either
   // is gone after a read (removed elsewhere, or a check that failed and left
@@ -309,7 +342,7 @@ export function SyncPage() {
         setNotice(`Hourly checks ${pair.enabled ? 'paused' : 'resumed'} for “${pair.name}”.`)
       },
       `${pair.enabled ? 'Pausing' : 'Resuming'} hourly checks for “${pair.name}”…`,
-      pair.name,
+      pair,
     )
   const saved = (text: string, createdId?: string) => {
     close()
@@ -410,8 +443,13 @@ export function SyncPage() {
         ) : null}
       </PageHeader>
 
-      {error ? (
-        <div role="alert" className="banner banner-error -my-5">
+      {rowAlert && !panel ? (
+        <p role="alert" className="sr-only">
+          {rowAlert}
+        </p>
+      ) : null}
+      {error && !panel ? (
+        <div ref={errorRef} role="alert" className="banner banner-error -my-5">
           <WarningCircle />
           <p className="flex-1">{error}</p>
           <Button
@@ -426,18 +464,18 @@ export function SyncPage() {
         </div>
       ) : null}
       {/* Always on the page, so a message that appears later is announced. */}
-      <div role="status" className="-my-5">
-        {notice ? (
+      <div ref={noticeRef} role="status" className="-my-5">
+        {notice && !panel ? (
           <div className="banner">
-            {busy ? <Spinner /> : <Check className="text-success" />}
+            {note.running ? <Spinner /> : <Check className="text-success" />}
             <p className="flex-1">{notice}</p>
-            {busy ? null : (
+            {note.running ? null : (
               <Button
                 variant="ghost"
                 size="icon"
                 aria-label="Dismiss message"
                 className="banner-close"
-                onClick={() => dismiss(setNotice)}
+                onClick={() => dismiss(() => setNotice(''))}
               >
                 <Xmark />
               </Button>
@@ -477,7 +515,7 @@ export function SyncPage() {
             {/* The pairs stay, marked as possibly out of date, when a later read fails. */}
             {loadError ? (
               <p role="alert" className="row-error mb-3">
-                This page is not updating. {loadError}
+                This page is not updating. {whileRetrying(loadError)}
               </p>
             ) : null}
             {ready ? null : (
@@ -620,6 +658,7 @@ export function SyncPage() {
           pair={active}
           error={reviewError}
           note={reviewNote}
+          ready={ready}
           busy={busy}
           handlers={{
             onClose: close,

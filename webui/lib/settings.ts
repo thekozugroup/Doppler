@@ -328,6 +328,15 @@ export function normalizeSettings(input: unknown): SettingsV2 {
 // Validation (strict — used on POST so the UI cannot save impossible choices)
 // --------------------------------------------------------------------------
 
+const TEMPLATE_KEYS = [
+  'albumFolderTemplate',
+  'compilationFolderTemplate',
+  'noAlbumFolderTemplate',
+  'singleDiscFileTemplate',
+  'multiDiscFileTemplate',
+  'noAlbumFileTemplate',
+] as const
+
 export function validateSettingsInput(input: unknown): string[] {
   const errors: string[] = []
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
@@ -343,6 +352,22 @@ export function validateSettingsInput(input: unknown): string[] {
     errors.push(
       `${fileFormat.toUpperCase()} files cannot be made from Apple Music, which supplies M4A. Choose an audio quality instead`,
     )
+  }
+  for (const [key, name] of [
+    ['outputLocation', 'music folder'],
+    ['playlistM3uDir', 'playlist folder'],
+  ] as const) {
+    if (
+      key in data &&
+      !String(data[key] ?? '')
+        .trim()
+        .startsWith('/')
+    )
+      errors.push(`the ${name} must be a full path that starts with /`)
+  }
+  for (const key of TEMPLATE_KEYS) {
+    if (key in data && /[{}]/.test(String(data[key] ?? '').replace(/\{[^{}]*\}/g, '')))
+      errors.push('a folder or file pattern has a field that is not closed with a brace')
   }
   if ('songCodec' in data && data.songCodec !== '' && data.songCodec !== null) {
     const codec = String(data.songCodec).trim().toLowerCase()

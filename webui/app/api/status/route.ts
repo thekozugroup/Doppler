@@ -2,6 +2,7 @@
 // filesystem the daemon shares with us — no outbound HTTP on this path, ever,
 // or a slow Apple response would make the whole UI feel broken.
 import { NextResponse } from 'next/server'
+import type { StatusSnapshot } from '@/lib/api'
 import { jsonWithEtag } from '@/lib/etag'
 import { readSettings } from '@/lib/settings'
 import { buildPlaylistViews, heartbeatAlive, readCookieStatus, readHeartbeat } from '@/lib/store'
@@ -29,12 +30,12 @@ export async function GET(request: Request) {
       songs: 0,
     }
     for (const playlist of playlists) {
-      const status = playlist.status as keyof typeof summary
-      if (status in summary && status !== 'total' && status !== 'songs') summary[status] += 1
+      summary[playlist.status] += 1
       summary.songs += playlist.songCount || 0
     }
 
-    return jsonWithEtag(request, {
+    // Checked against the shape the client reads.
+    const snapshot: StatusSnapshot = {
       playlists,
       summary,
       downloader: {
@@ -52,7 +53,8 @@ export async function GET(request: Request) {
         songCodec: settings.songCodec,
         downloadMode: settings.downloadMode,
       },
-    })
+    }
+    return jsonWithEtag(request, snapshot)
   } catch (error) {
     return NextResponse.json(
       {

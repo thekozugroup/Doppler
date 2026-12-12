@@ -1,6 +1,5 @@
 'use client'
 
-import { errorMessage } from '@/lib/api'
 import * as React from 'react'
 import { Check, Minus, Plus, Sort } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -12,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { errorMessage } from '@/lib/api'
 import {
   otherProvider,
   providerName,
@@ -20,7 +20,7 @@ import {
   type Pair,
 } from '@/lib/bridge/types'
 import { formatCount, formatRelativeInline } from '@/lib/format'
-import { getJson } from './api'
+import { readBridge } from './api'
 import { TrackText } from './track'
 
 const ICON: Record<CompareRow['state'], typeof Check> = {
@@ -53,7 +53,7 @@ export function ComparePanel({
     setLoading(true)
     setError('')
     try {
-      const result = await getJson<Comparison>(`?compare=${encodeURIComponent(pair.id)}`)
+      const result = await readBridge<Comparison>(`?compare=${encodeURIComponent(pair.id)}`)
       if (mine === request.current) setData(result)
     } catch (err) {
       if (mine === request.current)
@@ -170,7 +170,7 @@ export function ComparePanel({
                       <th scope="col">
                         <span translate="no">{destination}</span>
                       </th>
-                      <th scope="col" className="w-52 sm:w-44">
+                      <th scope="col" className="md:w-52">
                         Status
                       </th>
                     </tr>

@@ -201,7 +201,8 @@
     background-color: color-mix(in srgb, var(--brand) 28%, transparent);
   }
 
-  code, kbd { font-family: var(--font-mono); font-size: 0.92em; }
+  /* A path, a file extension or a command: always in the text colour, also inside grey help text. */
+  code, kbd { font-family: var(--font-mono); font-size: 0.92em; color: var(--foreground); }
 
   * {
     scrollbar-width: thin;
@@ -277,6 +278,8 @@
   .empty-state { @apply flex flex-col items-start gap-4 rounded-xl border border-dashed px-4 py-6; }
   .empty-state p { @apply max-w-[60ch] text-subhead text-muted-foreground; @apply text-pretty; }
   .empty-state .empty-title { @apply text-callout font-medium text-foreground; }
+  /* A title and its sentence read as one block; the action after them keeps the full gap. */
+  .empty-state .empty-title + p { @apply -mt-3; }
 
   .pair-row { @apply flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:gap-6; }
   .pair-route { @apply mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-subhead text-muted-foreground; }
@@ -292,7 +295,6 @@
 
   .form-legend { @apply mb-2 text-subhead font-medium; }
   .form-help { @apply text-footnote text-muted-foreground; @apply text-pretty; }
-  .form-help code, .inline-note code { @apply text-foreground; }
   .form-error { @apply text-subhead wrap-anywhere text-destructive; }
   .form-result { @apply flex items-start gap-2 text-subhead text-success; }
   .inline-note { @apply rounded-lg bg-muted px-3 py-2.5 text-footnote; }
@@ -323,7 +325,8 @@
    * focused control clear of the sticky group heading.
    */
   .review-body { @apply flex min-h-0 flex-1 flex-col; }
-  .review-scroll { @apply -mx-1 mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1; scroll-padding-top: 2.75rem; }
+  .review-body > .review-scroll { @apply mt-3; }
+  .review-scroll { @apply -mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1; scroll-padding-top: 2.75rem; }
   .review-heading { @apply sticky top-0 z-10 flex items-center gap-1 bg-popover py-2 text-subhead font-medium; }
   .review-row { @apply grid gap-x-6 gap-y-2 border-t py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]; content-visibility: auto; contain-intrinsic-size: auto 4.5rem; }
   .review-target { @apply min-w-0; }
@@ -338,13 +341,14 @@
 
   .compare-summary { @apply flex flex-wrap items-end justify-between gap-4 border-y py-3; }
   .compare-summary p { @apply text-footnote text-muted-foreground; @apply tabular-nums; }
-  .compare-service { @apply block text-caption text-muted-foreground sm:hidden; }
+  .compare-service { @apply block text-caption text-muted-foreground md:hidden; }
   /* Fixed layout gives the two track columns the same width. */
-  .compare-table { @apply w-full border-collapse text-left sm:table-fixed; }
+  .compare-table { @apply w-full border-collapse text-left md:table-fixed; }
   .compare-table th { @apply sticky top-0 z-10 bg-popover px-2 py-2 text-caption font-medium text-muted-foreground; }
   .compare-table td { @apply border-t px-2 py-2 align-top text-footnote; }
   .compare-table tbody tr { content-visibility: auto; contain-intrinsic-size: auto 3rem; }
-  .compare-state { @apply flex items-center gap-1.5 text-footnote text-muted-foreground; }
+  .compare-state { @apply flex items-start gap-1.5 text-footnote text-muted-foreground; }
+  .compare-state svg { @apply mt-0.5 shrink-0; }
   .compare-moved .compare-state, .compare-missing .compare-state, .compare-extra .compare-state { @apply text-foreground; }
 }
 
@@ -368,11 +372,15 @@
 /*
  * A short window (a phone on its side, or a page zoomed to 400%) has no room
  * for a part that scrolls inside a dialog between a fixed header and footer.
- * Nor has a narrow one of middling height, where the footer wraps to several
- * lines. There the whole dialog scrolls instead, with its buttons at the end.
+ * Nor has a narrow one of middling height, or a very narrow one of any height,
+ * where the footer wraps to several lines. There the whole dialog scrolls
+ * instead, with its buttons at the end. The Close button stays at the corner
+ * of the part in view.
  */
-@media (max-height: 30rem), (max-width: 30rem) and (max-height: 44rem) {
+@media (max-height: 30rem), (max-width: 40rem) and (max-height: 44rem), (max-width: 22rem) {
   .dialog { overflow-y: auto; overscroll-behavior: contain; }
+  .dialog-close { position: sticky; top: -0.5rem; right: auto; z-index: 20; order: -1; flex: none; align-self: flex-end; margin: -0.5rem -0.5rem -3rem 0; background: var(--popover); }
+  @media (pointer: coarse) { .dialog-close { margin-bottom: -3.5rem; } }
   .dialog-body, .dialog-form { flex: none; overflow: visible; }
   .review-body { flex: none; }
   .review-scroll { flex: none; overflow: visible; }
@@ -385,9 +393,9 @@
   50% { opacity: 0.35; }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 767px) {
   /*
-   * Two track columns do not fit a phone. Each row stacks instead: position
+   * Two track columns do not fit a phone or a narrow window. Each row stacks instead: position
    * and track for one service, then the other, then the status. Each track
    * cell carries its service name, since the header row is hidden.
    */

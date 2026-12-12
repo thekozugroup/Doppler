@@ -299,10 +299,13 @@ export function ReviewPanel({
   error,
   note,
   busy,
+  ready,
   handlers,
 }: {
   plan: Plan
   pair: Pair
+  /** Both services are connected. Without that, nothing can be checked or applied. */
+  ready: boolean
   error: string
   /** The outcome of the last action taken in this dialog, e.g. a replacement. */
   note: string
@@ -316,6 +319,11 @@ export function ReviewPanel({
   const applicable = plan.state === 'pending' && !plan.blocked && !undecided && changes > 0
   const [tab, setTab] = React.useState(changes || !issues.length ? 'changes' : 'problems')
   const working = Boolean(busy)
+  // After an apply that failed, the saved changes no longer match the
+  // playlists. Nothing in the list can be acted on until a new check.
+  const stale = plan.state !== 'pending'
+  // What the rows see as "something is running": their controls are held.
+  const rowBusy = busy || (stale ? 'stale' : '')
   // An action can remove the control that was used, or its whole row, taking
   // keyboard focus with it. Focus then goes to the next control in the same
   // row, or to the row that took its place, and only failing those to the dialog.
@@ -421,7 +429,7 @@ export function ReviewPanel({
                       key={`${match.source.id}-${index}`}
                       match={match}
                       index={index}
-                      busy={busy}
+                      busy={rowBusy}
                       handlers={handlers}
                     />
                   ))}
@@ -467,7 +475,7 @@ export function ReviewPanel({
                         key={issue.id}
                         issue={issue}
                         pair={pair}
-                        busy={busy}
+                        busy={rowBusy}
                         handlers={handlers}
                       />
                     ))}
@@ -480,18 +488,23 @@ export function ReviewPanel({
         <DialogFooter>
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" className="track-meta mr-auto tnum">
-            {undecided > 0
-              ? `Decide on ${formatCount(undecided, 'track')} before applying.`
-              : plan.blocked
-                ? 'Changes cannot be applied yet. The note above says why.'
-                : changes
-                  ? `${formatCount(plan.unchanged, 'track')} already the same on both.`
-                  : 'Nothing to add or remove.'}
+            {!ready
+              ? 'Reconnect both services on the Playlist sync page to check or apply.'
+              : stale
+                ? 'These changes are out of date. Select Check now.'
+                : undecided > 0
+                  ? `Decide on ${formatCount(undecided, 'track')} before applying.`
+                  : plan.blocked
+                    ? 'Changes cannot be applied yet. The note above says why.'
+                    : changes
+                      ? `${formatCount(plan.unchanged, 'track')} already the same on both.`
+                      : 'Nothing to add or remove.'}
           </p>
           <Button
             variant="secondary"
-            busy={working}
+            busy={working || !ready}
             pending={busy === 'recheck'}
+            aria-describedby={ready ? undefined : 'apply-note'}
             onClick={handlers.onRecheck}
           >
             {busy === 'recheck' ? null : <Refresh />}
@@ -499,7 +512,7 @@ export function ReviewPanel({
           </Button>
           {changes > 0 ? (
             <Button
-              busy={working || !applicable}
+              busy={working || !applicable || !ready}
               pending={busy === 'apply'}
               aria-describedby="apply-note"
               onClick={handlers.onApply}

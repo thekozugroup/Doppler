@@ -1,6 +1,5 @@
 'use client'
 
-import { errorMessage } from '@/lib/api'
 import * as React from 'react'
 import { ArrowRight } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -23,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { errorMessage } from '@/lib/api'
 import {
   otherProvider,
   providerName,
@@ -32,7 +32,7 @@ import {
 } from '@/lib/bridge/types'
 import { formatCount } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { action, getJson } from './api'
+import { action, readBridge } from './api'
 
 type Auto = 'off' | 'additions' | 'all'
 
@@ -112,11 +112,13 @@ export function PairForm({
   const load = React.useCallback(async () => {
     setLoading(true)
     setLoadError('')
+    // "Choose a playlist" was about the lists as they were; these are new.
+    setUnchosen({})
     try {
       // The server runs one provider operation at a time, so load in order.
       const result: Record<Provider, Playlist[]> = { apple: [], youtube: [] }
       for (const service of ['apple', 'youtube'] as const)
-        result[service] = await getJson<Playlist[]>(`?playlists=${service}`)
+        result[service] = await readBridge<Playlist[]>(`?playlists=${service}`)
       setPlaylists(result)
     } catch (err) {
       setLoadError(errorMessage(err, 'Your playlists could not be loaded. Try again.'))

@@ -120,6 +120,23 @@
 - The result of "Test connection" and "List models" is scrolled into view.
 - Activity shows the server's reason when the log cannot be read, and no
   longer says it is updating before it has connected.
+- Enter followed by leaving a Settings field no longer saves the same value
+  twice.
+- Settings rejects a music or playlist folder that is not a full path, and a
+  folder or file pattern with an unclosed brace, in the page and on the server.
+- Playlist sync messages are no longer placed behind an open dialog, where
+  they were neither seen nor read out. They appear when the dialog closes and
+  are scrolled into view.
+- A failed check is shown once, on the pair's row, instead of also in a banner
+  above it.
+- Connecting Apple Music shows the actual reason when Apple's sign-in script
+  is blocked or the authorization is cancelled.
+- Activity keeps the log lines that arrive while it is paused, and loads the
+  history again when the live stream connects after a failed first read.
+- Review holds "Check now" and "Apply" while a service is disconnected, and
+  says when its changes are out of date after a failed apply.
+- When a dialog scrolls as a whole, its Close button stays in view.
+- Being sent to Sign in because the session ended now says so.
 
 ## 2.0.0
 

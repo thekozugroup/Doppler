@@ -1,8 +1,8 @@
 'use client'
 
-import { errorMessage } from '@/lib/api'
 import * as React from 'react'
-import { changeCount, problemCount, getJson, type Snapshot } from '@/app/sync/api'
+import { errorMessage } from '@/lib/api'
+import { changeCount, problemCount, readBridge, type Snapshot } from '@/app/sync/api'
 
 /*
  * One copy of the playlist-sync state and one polling loop, shared by the
@@ -38,7 +38,7 @@ let reading: Promise<Snapshot | null> | undefined
 
 async function readNow(): Promise<Snapshot | null> {
   try {
-    const snapshot = await getJson<Snapshot>()
+    const snapshot = await readBridge<Snapshot>()
     set({ snapshot, error: '' })
     return snapshot
   } catch (err) {

@@ -4,8 +4,10 @@
  * The client's whole view of the server.
  *
  * Everything goes through `request` here, so a failure always has a message
- * the caller can show. The shapes the routes answer with are the server's own
- * types, imported as types only, so the two cannot drift apart.
+ * the caller can show. Playlists, settings and the cookie state are the
+ * server's own types, imported as types only. The status snapshot is declared
+ * here and the status route is checked against it. The small answers of the
+ * other routes are written out at each call below.
  */
 import type { SettingsV2 } from '@/lib/settings'
 import type { CookieStatus, PlaylistView } from '@/lib/store'
@@ -46,7 +48,10 @@ export interface StatusSnapshot {
   }
 }
 
-export class ApiError extends Error {
+/** An error whose message was written for the person using the page, and is shown as it is. */
+export class ShownError extends Error {}
+
+export class ApiError extends ShownError {
   readonly status: number
   readonly detail?: string
 
@@ -64,14 +69,21 @@ const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, the
 /** The session ended while the page was open: go back to sign-in, and return here after it. */
 function sessionEnded(): string {
   window.location.assign(
-    `/sign-in?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+    `/sign-in?ended=1&next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
   )
   return 'Your session ended. Sign in again.'
 }
 
-/** The message of a failed request, or `fallback` for anything else that was thrown. */
+/** The message of a failed request or a ShownError, or `fallback` for anything else that was thrown. */
 export const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof ApiError ? error.message : fallback
+  error instanceof ShownError ? error.message : fallback
+
+/**
+ * A failure reason for a page that reads again by itself. The reason's own
+ * "try again" names an action the page has no button for, so it is replaced.
+ */
+export const whileRetrying = (reason: string) =>
+  `${reason.replace(/,? then try again\.$/i, '.').replace(/ Try again\.$/i, '')} This page tries again by itself.`
 
 /** `fallback` is said when the server answers with an error and no message of its own. */
 export async function request<T>(path: string, init?: RequestInit, fallback?: string): Promise<T> {

@@ -10,7 +10,7 @@ export interface Snapshot extends BridgeState {
   presets: AiPreset[]
 }
 
-export const getJson = <T>(query = '') =>
+export const readBridge = <T>(query = '') =>
   request<T>(`/api/bridge${query}`, undefined, 'Playlist sync could not be loaded. Try again.')
 
 export const action = <T = Record<string, unknown>>(

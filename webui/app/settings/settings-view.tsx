@@ -56,6 +56,16 @@ const PATH_FIELDS = {
 type PathField = keyof typeof PATH_FIELDS
 /** Settings that are typed. After a failed save they keep what was typed, to correct or send again. */
 const TYPED = new Set<keyof Settings>([...(Object.keys(PATH_FIELDS) as PathField[]), 'concurrency'])
+/** Why a typed value cannot be used, or nothing. The server makes the same checks. */
+function invalid(field: PathField, value: string): string | undefined {
+  if (field === 'outputLocation' || field === 'playlistM3uDir')
+    return value.startsWith('/')
+      ? undefined
+      : 'Enter the full path of a folder inside the container, starting with /.'
+  // Every { needs its }, or the downloader cannot fill the pattern in.
+  const fields = value.replace(/\{[^{}]*\}/g, '')
+  return /[{}]/.test(fields) ? 'Close each field with a brace, for example {album}.' : undefined
+}
 /** Where the playlist folder is while it follows the music folder. */
 const playlistsIn = (musicFolder: string) => `${musicFolder.replace(/\/$/, '')}/playlists`
 
@@ -74,13 +84,22 @@ export function SettingsPage() {
   const [errors, setErrors] = React.useState<Partial<Record<keyof Settings, string>>>({})
   // What the server last confirmed. A failed save returns the form to this.
   const stored = React.useRef<Settings | null>(null)
+  // The same, as state, for what is rendered from it.
+  const [confirmed, setConfirmed] = React.useState<Settings | null>(null)
+  const remember = (saved: Settings) => {
+    stored.current = saved
+    setConfirmed(saved)
+  }
+  // Typed values sent and not yet answered. Enter and then leaving the field
+  // commit the same text twice; the second is not sent again.
+  const inFlight = React.useRef<Partial<Settings>>({})
   // Saves run one after another, so an earlier answer cannot overwrite a later choice.
   const queue = React.useRef<Promise<void>>(Promise.resolve())
 
   const load = React.useCallback(async () => {
     try {
       const loaded = await api.settings()
-      stored.current = loaded
+      remember(loaded)
       setSettings(loaded)
       setLoadError('')
     } catch (err) {
@@ -94,14 +113,22 @@ export function SettingsPage() {
     void load()
   }, [load])
 
-  const persist = (changes: Partial<Settings>, typed = false) => {
+  const persist = (requested: Partial<Settings>, typed = false) => {
+    const changes = Object.fromEntries(
+      Object.entries(requested).filter(
+        ([key, value]) =>
+          !(key in inFlight.current) || inFlight.current[key as keyof Settings] !== value,
+      ),
+    ) as Partial<Settings>
+    if (Object.keys(changes).length === 0) return
+    if (typed) Object.assign(inFlight.current, changes)
     setPending((count) => count + 1)
     queue.current = queue.current.then(async () => {
       try {
         // The route answers with the stored settings. Show them: it clamps and
         // normalises, and the form should never differ from what is stored.
         const { reloadRequested: _reload, ...saved } = await api.saveSettings(changes)
-        stored.current = saved
+        remember(saved)
         setSettings((current) => (current ? { ...current, ...pick(saved, changes) } : saved))
         // A save that worked shows the web UI is answering again, so the
         // reasons left under switches and choices, which went back to their
@@ -131,6 +158,9 @@ export function SettingsPage() {
           setSettings((current) => (current ? { ...current, ...back } : current))
         }
       } finally {
+        // Answered, so the same text can be sent again: after a failure that is the retry.
+        for (const key of Object.keys(changes) as (keyof Settings)[])
+          if (inFlight.current[key] === changes[key]) delete inFlight.current[key]
         setPending((count) => count - 1)
       }
     })
@@ -178,6 +208,8 @@ export function SettingsPage() {
     for (const field of Object.keys(PATH_FIELDS) as PathField[]) {
       const value = current[field].trim()
       if (!value) nextErrors[field] = `${PATH_FIELDS[field]} The previous value is still in use.`
+      else if (invalid(field, value))
+        nextErrors[field] = `${invalid(field, value)} The previous value is still in use.`
       else if (value !== stored.current[field]) changes[field] = value
     }
     setErrors((shown) => {
@@ -285,14 +317,14 @@ export function SettingsPage() {
           <NumberField
             id="concurrency-field"
             value={settings.concurrency}
-            saved={stored.current?.concurrency}
+            saved={confirmed?.concurrency}
             min={1}
             max={8}
             onCommit={(value) => {
               edit({ concurrency: value })
               // Back at the stored number, there is nothing to send and
               // nothing left unsaved.
-              if (value === stored.current?.concurrency)
+              if (value === confirmed?.concurrency)
                 setErrors(({ concurrency: _cleared, ...rest }) => rest)
               else persist({ concurrency: value }, true)
             }}
@@ -424,7 +456,12 @@ export function SettingsPage() {
 
         <SettingRow
           label="Album folder pattern"
-          description="Available fields: {album_artist}, {album}, {artist}, {date}."
+          description={
+            <>
+              Fields include <code>{'{album_artist}'}</code>, <code>{'{album}'}</code>,{' '}
+              <code>{'{artist}'}</code> and <code>{'{date}'}</code>.
+            </>
+          }
           htmlFor="album-folder"
           error={errors.albumFolderTemplate}
           stacked
@@ -437,7 +474,12 @@ export function SettingsPage() {
 
         <SettingRow
           label="Track file pattern"
-          description="Available fields: {track}, {title}, {artist}, {disc}."
+          description={
+            <>
+              Fields include <code>{'{track}'}</code>, <code>{'{title}'}</code>,{' '}
+              <code>{'{artist}'}</code> and <code>{'{disc}'}</code>.
+            </>
+          }
           htmlFor="track-file"
           error={errors.singleDiscFileTemplate}
           stacked

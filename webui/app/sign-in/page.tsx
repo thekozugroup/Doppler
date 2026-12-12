@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: 'Sign in' }
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string }>
+  searchParams: Promise<{ next?: string; error?: string; ended?: string }>
 }) {
   const query = await searchParams
 
@@ -56,6 +56,13 @@ export default async function SignInPage({
         </p>
         <h1 className="mt-6 text-title1">Sign in</h1>
       </div>
+
+      {/* Arriving here in the middle of something needs a reason. */}
+      {query.ended && !query.error ? (
+        <p role="status" className="inline-note">
+          Your session ended. Sign in again to go back to where you were.
+        </p>
+      ) : null}
 
       <Field
         label="Access token"

@@ -173,6 +173,14 @@ test('validate rejects what gamdl cannot honor', () => {
   assert.equal(validateSettingsInput('junk').length, 1)
 })
 
+test('validate rejects folders that are not full paths and patterns with an open brace', () => {
+  assert.equal(validateSettingsInput({ outputLocation: 'music' }).length, 1)
+  assert.equal(validateSettingsInput({ playlistM3uDir: '' }).length, 1)
+  assert.equal(validateSettingsInput({ outputLocation: '/data/music' }).length, 0)
+  assert.equal(validateSettingsInput({ albumFolderTemplate: '{album_artist}/{album' }).length, 1)
+  assert.equal(validateSettingsInput({ singleDiscFileTemplate: '{track:02d} {title}' }).length, 0)
+})
+
 // --------------------------------------------------------------------------
 // Environment layer — compose gives this container the same .env the daemon
 // gets, so config.py's `_from_env` has to be reproduced here or the UI reports

@@ -9,10 +9,16 @@ import { cn } from '@/lib/utils'
 const Select = SelectPrimitive.Root
 const SelectValue = SelectPrimitive.Value
 
+/** The keys that open a list: these, and any character typed to jump to an option. */
+const OPENING_KEYS = new Set(['Enter', ' ', 'ArrowUp', 'ArrowDown'])
+
 function SelectTrigger({
   className,
   children,
   busy,
+  onClick,
+  onPointerDown,
+  onKeyDown,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   /**
@@ -27,11 +33,21 @@ function SelectTrigger({
   }
   return (
     <SelectPrimitive.Trigger
+      {...props}
       aria-disabled={busy || undefined}
-      onClick={hold}
-      onPointerDown={hold}
+      onClick={(event) => {
+        onClick?.(event)
+        hold(event)
+      }}
+      onPointerDown={(event) => {
+        onPointerDown?.(event)
+        hold(event)
+      }}
       onKeyDown={(event) => {
-        if (event.key !== 'Tab' && event.key !== 'Escape') hold(event)
+        onKeyDown?.(event)
+        // Browser shortcuts and keys that scroll the page are left alone.
+        const typed = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey
+        if (OPENING_KEYS.has(event.key) || typed) hold(event)
       }}
       className={cn(
         'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
@@ -40,7 +56,6 @@ function SelectTrigger({
         'disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate',
         className,
       )}
-      {...props}
     >
       {children}
       <SelectPrimitive.Icon asChild>
