@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   const meta = await fetchPlaylistMetadata(url, 5000)
   if (!meta.name && meta.songCount === undefined) {
     return NextResponse.json(
-      { error: 'Could not resolve playlist title', detail: 'Apple did not return a usable title within 5s — the playlist may be private or the URL stale.' },
+      { error: 'Could not resolve playlist title', detail: 'Apple did not return a usable title within 5 seconds. The playlist may be private or the link out of date.' },
       { status: 502 }
     )
   }

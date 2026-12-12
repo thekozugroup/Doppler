@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import Link from 'next/link'
 
 import { Refresh, Trash } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -21,11 +22,11 @@ import { cn } from '@/lib/utils'
 
 /* Status is a dot and a word. The dot's colour repeats the word; it never replaces it. */
 const STATUS = {
-  running: { label: 'Syncing', tone: 'status-busy' },
+  running: { label: 'Downloading', tone: 'status-busy' },
   complete: { label: 'Up to date', tone: 'status-ok' },
   partial: { label: 'Some tracks missing', tone: 'status-warn' },
-  failed: { label: 'Last sync failed', tone: 'status-bad' },
-  idle: { label: 'Waiting for first sync', tone: '' },
+  failed: { label: 'Last download failed', tone: 'status-bad' },
+  idle: { label: 'Waiting for first download', tone: '' },
 } as const
 
 export function PlaylistRow({
@@ -48,7 +49,7 @@ export function PlaylistRow({
   return (
     <li className={cn('flex items-center gap-2 py-3.5 pr-2 pl-4', busy && 'pointer-events-none opacity-50')}>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-callout font-medium">{playlist.name}</p>
+        <p className="line-clamp-2 text-callout font-medium break-words">{playlist.name}</p>
 
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-footnote text-muted-foreground">
           <span className={cn('status', status.tone)}>{status.label}</span>
@@ -78,7 +79,7 @@ export function PlaylistRow({
             aria-valuenow={progress.current}
             aria-valuemin={0}
             aria-valuemax={progress.total}
-            aria-label={`${playlist.name} sync progress`}
+            aria-label={`${playlist.name} download progress`}
           >
             <div
               className="h-full rounded-full bg-brand transition-[width] duration-500 ease-standard"
@@ -92,25 +93,42 @@ export function PlaylistRow({
               playlist.status === 'failed' ? 'text-destructive' : 'text-warning',
             )}
           >
-            {playlist.lastError}
+            {playlist.lastError}{' '}
+            {/* The fix is one click from the reason. */}
+            {/cookie|sign-in|signed in/i.test(playlist.lastError) ? (
+              <Link href="/account" className="text-link text-foreground">
+                Replace cookies.txt
+              </Link>
+            ) : (
+              <Link
+                href={`/activity?filter=${encodeURIComponent(playlist.name)}`}
+                className="text-link text-foreground"
+              >
+                Show its log lines
+              </Link>
+            )}
           </p>
         ) : null}
       </div>
 
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => onSync(playlist.url)}
-            disabled={playlist.status === 'running'}
-            aria-label={`Sync ${playlist.name} now`}
-          >
-            <Refresh />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="left">Sync this playlist now</TooltipContent>
-      </Tooltip>
+      {/* Nothing to start while a download is running; the status line says so. */}
+      {playlist.status === 'running' ? (
+        <span className="size-9 pointer-coarse:size-11" aria-hidden="true" />
+      ) : (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => onSync(playlist.url)}
+              aria-label={`Check ${playlist.name} now`}
+            >
+              <Refresh />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="left">Check this playlist now</TooltipContent>
+        </Tooltip>
+      )}
 
       {/* Removal asks first and names the playlist. */}
       <Dialog>
@@ -129,7 +147,7 @@ export function PlaylistRow({
           <DialogHeader>
             <DialogTitle>Remove “{playlist.name}”?</DialogTitle>
             <DialogDescription>
-              It stops syncing and leaves this list. Music already downloaded stays on disk. The
+              It is no longer checked or downloaded, and leaves this list. Music already downloaded stays on disk. The
               playlist file moves to the <code>.trash</code> folder next to it.
             </DialogDescription>
           </DialogHeader>

@@ -3,10 +3,8 @@
 /*
  * The client's whole view of the server.
  *
- * v1 called fetch() inline all over the page component, and three of those calls
- * had no error handling at all — a network blip produced an unhandled rejection
- * and a UI that silently did nothing. Everything goes through `request` here, so
- * a failure always has a message the caller can show.
+ * Everything goes through `request` here, so a failure always has a message
+ * the caller can show.
  */
 
 export interface PlaylistProgress {
@@ -121,7 +119,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     // A rejected fetch means the browser could not reach the server at all —
     // usually the container restarting. Say that, rather than "failed to fetch".
-    throw new ApiError('Cannot reach the server. Is the container running?', 0)
+    throw new ApiError('The server cannot be reached. Check that the gamdl-webui container is running, then try again.', 0)
   }
 
   const text = await response.text()
@@ -137,7 +135,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = (payload ?? {}) as { error?: string; detail?: string }
     throw new ApiError(
-      body.error || `Request failed (${response.status})`,
+      body.error || `The server answered with an error (${response.status}). Try again.`,
       response.status,
       body.detail,
     )

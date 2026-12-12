@@ -17,7 +17,7 @@ export async function GET() {
     return NextResponse.json(await readSettings())
   } catch (error) {
     return NextResponse.json(
-      { error: 'Failed to read settings', detail: errorDetail(error) },
+      { error: 'Settings could not be read. Check that the config folder is readable, then try again.', detail: errorDetail(error) },
       { status: 500 }
     )
   }
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
   const errors = validateSettingsInput(payload)
   if (errors.length) {
     return NextResponse.json(
-      { error: 'Settings rejected', detail: errors.join('; ') },
+      { error: `These settings were not saved: ${errors.join('; ')}.`, detail: errors.join('; ') },
       { status: 400 }
     )
   }
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ...saved, reloadRequested })
   } catch (error) {
     return NextResponse.json(
-      { error: 'Failed to save settings', detail: errorDetail(error) },
+      { error: 'Settings were not saved because the server could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
       { status: 500 }
     )
   }

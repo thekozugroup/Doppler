@@ -146,7 +146,7 @@ so already-downloaded tracks would silently vanish from the playlist file.
 
 Next.js 16 App Router, React 19, Tailwind CSS 4 (configured in
 `app/globals.css`; there is no `tailwind.config`). Five routes: Library,
-Playlist sync, Activity, Settings and Account. They are always on screen: a
+Playlist sync, Activity, Settings and Apple Music sign-in. They are always on screen: a
 row in the top bar on a wide screen, a tab bar at the bottom on a phone. The
 top bar also shows the downloader's state on every route.
 

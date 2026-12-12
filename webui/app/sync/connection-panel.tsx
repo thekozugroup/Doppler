@@ -169,7 +169,7 @@ export function ConnectionPanel({
         )}
         <DialogFooter>
           <Button variant="secondary" disabled={busy} onClick={onClose}>
-            {connected ? 'Close' : 'Cancel'}
+            {connected ? 'Keep connected' : 'Cancel'}
           </Button>
           {connected ? (
             <Button

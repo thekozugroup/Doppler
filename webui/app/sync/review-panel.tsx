@@ -39,7 +39,7 @@ const ISSUE_GROUPS: Array<{ kind: Issue['kind']; title: string; help: string }> 
   {
     kind: 'unavailable',
     title: 'No longer available',
-    help: 'The service still lists these entries but can no longer play them. They are never treated as removals.',
+    help: 'The service still lists these entries but can no longer play them. They are not removed from the other playlist.',
   },
   {
     kind: 'changed',
@@ -84,14 +84,14 @@ function Addition({
         {match.target ? (
           <>
             <p className="track-meta flex items-start gap-1.5">
-              <ArrowRight className="mt-0.5 size-3.5 shrink-0" />
+              <ArrowRight className="mt-0.5 size-3.5 shrink-0" aria-label="matched to" />
               <span className="text-foreground">{candidateLabel(match.target)}</span>
             </p>
             <VerdictNote verdict={match.verdict} />
           </>
         ) : (
           <p className="verdict verdict-suspect">
-            <WarningTriangle className="size-3.5 shrink-0" />
+            <WarningTriangle className="size-3.5 shrink-0" aria-hidden="true" />
             {match.candidates.length
               ? 'Several recordings fit. Choose the right one.'
               : 'No matching recording was found. Skip this track, or fix its title on the leading service and check again.'}
@@ -105,7 +105,7 @@ function Addition({
               disabled={busy}
             >
               <SelectTrigger
-                className="h-8 w-full basis-full text-footnote [&>span]:truncate"
+                className="w-full basis-full text-footnote [&>span]:truncate"
                 aria-label={`Recording for ${match.source.title}`}
               >
                 <SelectValue placeholder="Choose a recording…" />
@@ -179,7 +179,7 @@ function Problem({
               <>
                 <Select value={choice} onValueChange={setChoice} disabled={busy}>
                   <SelectTrigger
-                    className="h-8 w-full basis-full text-footnote [&>span]:truncate"
+                    className="w-full basis-full text-footnote [&>span]:truncate"
                     aria-label={`Replacement for ${known?.title || 'this entry'}`}
                   >
                     <SelectValue placeholder="Choose a replacement…" />
@@ -192,7 +192,12 @@ function Problem({
                     ))}
                   </SelectContent>
                 </Select>
-                <Button size="sm" disabled={busy || !choice} onClick={() => handlers.onRepair(issue, choice)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy || !choice}
+                  onClick={() => handlers.onRepair(issue, choice)}
+                >
                   Replace entry
                 </Button>
               </>
@@ -223,12 +228,15 @@ export function ReviewPanel({
   plan,
   pair,
   error,
+  note,
   busy,
   handlers,
 }: {
   plan: Plan
   pair: Pair
   error: string
+  /** The outcome of the last action taken in this dialog, e.g. a replacement. */
+  note: string
   busy: string
   handlers: ReviewHandlers
 }) {
@@ -248,7 +256,7 @@ export function ReviewPanel({
     >
       <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Review {pair.name}</DialogTitle>
+          <DialogTitle>Review “{pair.name}”</DialogTitle>
           <DialogDescription>
             <span translate="no">{providerName(pair.source)}</span> leads,{' '}
             <span translate="no">{destination}</span> follows. Applying changes writes to{' '}
@@ -273,6 +281,11 @@ export function ReviewPanel({
               {plan.verifierError}
             </p>
           )}
+          {note && (
+            <p className="inline-note" role="status">
+              {note}
+            </p>
+          )}
           {(plan.error || error) && (
             <p role="alert" className="form-error">
               {plan.error || error}
@@ -292,6 +305,12 @@ export function ReviewPanel({
             {!changes && (
               <p className="review-empty">
                 Nothing to add or remove. Both playlists hold the same {count(plan.unchanged, 'track')}.
+              </p>
+            )}
+            {plan.additions.length > 0 && (
+              <p className="form-help pb-1">
+                A skipped track is not offered again. To undo that, open Change options for this
+                pair and clear the remembered decisions.
               </p>
             )}
             {plan.additions.length > 0 && (
@@ -357,18 +376,30 @@ export function ReviewPanel({
           </TabsContent>
         </Tabs>
         <div className="review-footer">
-          <p className="track-meta mr-auto tnum">
-            {count(plan.unchanged, 'track')} already in sync
-            {undecided > 0 && ` · ${count(undecided, 'track')} to decide`}
+          {/* The reason Apply is unavailable, next to the button it explains. */}
+          <p id="apply-note" className="track-meta mr-auto tnum">
+            {undecided > 0
+              ? `Choose a recording for, or skip, ${count(undecided, 'track')} before applying.`
+              : plan.blocked
+                ? 'Changes cannot be applied yet. The note above says why.'
+                : changes
+                  ? `${count(plan.unchanged, 'track')} already the same on both.`
+                  : 'Nothing to add or remove.'}
           </p>
           <Button variant="secondary" disabled={working} onClick={handlers.onRecheck}>
-            <Refresh className={busy === 'recheck' ? 'animate-spin' : ''} />
-            Check again
+            {busy === 'recheck' ? <Spinner /> : <Refresh />}
+            {busy === 'recheck' ? 'Checking…' : 'Check now'}
           </Button>
-          <Button disabled={working || !applicable} onClick={handlers.onApply}>
-            {busy === 'apply' && <Spinner />}
-            {busy === 'apply' ? 'Applying…' : changes ? `Apply ${count(changes, 'change')}` : 'Nothing to apply'}
-          </Button>
+          {changes > 0 && (
+            <Button
+              disabled={working || !applicable}
+              aria-describedby="apply-note"
+              onClick={handlers.onApply}
+            >
+              {busy === 'apply' && <Spinner />}
+              {busy === 'apply' ? 'Applying…' : `Apply ${count(changes, 'change')}`}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>

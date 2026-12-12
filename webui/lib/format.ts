@@ -22,6 +22,15 @@ export function formatRelative(value: string | null | undefined): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/**
+ * The same, for use inside a sentence: "5 minutes ago", "just now",
+ * "on Mar 11, 2027".
+ */
+export function formatRelativeInline(value: string | null | undefined): string {
+  const text = formatRelative(value)
+  return /^[A-Z][a-z]{2} \d/.test(text) ? `on ${text}` : text.toLowerCase()
+}
+
 /** A full timestamp for tooltips, where precision beats brevity. */
 export function formatAbsolute(value: string | null | undefined): string {
   if (!value) return 'Never'
@@ -31,7 +40,7 @@ export function formatAbsolute(value: string | null | undefined): string {
 
 /** Turns a seconds interval into something a human would say out loud. */
 export function formatInterval(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '—'
+  if (!Number.isFinite(seconds) || seconds <= 0) return 'Not set'
   if (seconds < 60) return `${Math.round(seconds)}s`
   if (seconds < 3600) return `${Math.round(seconds / 60)} min`
   if (seconds < 86400) {

@@ -36,7 +36,7 @@ changes, storage, matching rules and API limitations.
 
 ## Interface
 
-Five destinations: Library, Playlist sync, Activity, Settings and Account. They
+Five destinations: Library, Playlist sync, Activity, Settings and Apple Music sign-in. They
 are always visible, in the top bar on a wide screen and in a tab bar on a
 phone. `webui/app/globals.css` is the visual authority.
 

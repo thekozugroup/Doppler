@@ -21,14 +21,25 @@ import {
 import { count, getJson, message, relative } from './api'
 import { TrackText } from './track'
 
-const STATE: Record<CompareRow['state'], { label: string; icon: typeof Check }> = {
-  same: { label: 'In order', icon: Check },
-  moved: { label: 'Out of order', icon: Sort },
-  missing: { label: 'Not on following', icon: Plus },
-  extra: { label: 'Only on following', icon: Minus },
+const ICON: Record<CompareRow['state'], typeof Check> = {
+  same: Check,
+  moved: Sort,
+  missing: Plus,
+  extra: Minus,
 }
 
-export function ComparePanel({ pair, onClose }: { pair: Pair; onClose(): void }) {
+export function ComparePanel({
+  pair,
+  canCheck,
+  onClose,
+  onCheck,
+}: {
+  pair: Pair
+  /** False while a service is disconnected, when a check cannot run. */
+  canCheck: boolean
+  onClose(): void
+  onCheck(): void
+}) {
   const [data, setData] = React.useState<Comparison | null>(null)
   const [error, setError] = React.useState('')
   const [all, setAll] = React.useState(false)
@@ -45,15 +56,23 @@ export function ComparePanel({ pair, onClose }: { pair: Pair; onClose(): void })
   const rows = data ? (all ? data.rows : data.rows.filter((row) => row.state !== 'same')) : []
   const source = providerName(pair.source)
   const destination = providerName(otherProvider(pair.source))
+  // Labels name the services, so nobody has to remember which one leads.
+  const label: Record<CompareRow['state'], string> = {
+    same: 'Same position',
+    moved: 'Different position',
+    missing: `Missing from ${destination}`,
+    extra: `Only on ${destination}`,
+  }
+  const absent = <span className="track-meta">Not in this playlist</span>
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>Compare {pair.name}</DialogTitle>
+          <DialogTitle>Compare “{pair.name}”</DialogTitle>
           <DialogDescription>
             Both playlists as they were at the last check
-            {data?.checkedAt ? ` (${relative(data.checkedAt)})` : ''}. Order differences are shown
-            for information; sync does not reorder tracks.
+            {data?.checkedAt ? `, ${relative(data.checkedAt)}` : ''}. Track order is shown for
+            information. Sync adds and removes tracks, and does not reorder them.
           </DialogDescription>
         </DialogHeader>
         {error && (
@@ -69,57 +88,57 @@ export function ComparePanel({ pair, onClose }: { pair: Pair; onClose(): void })
           </div>
         )}
         {data && !data.checkedAt && (
-          <p className="review-empty">This pair has not been checked yet. Close this and choose Check now.</p>
+          <div className="review-empty">
+            <p>This pair has not been checked yet, so there is nothing to compare.</p>
+            {canCheck ? (
+              <Button className="mt-4" onClick={onCheck}>
+                Check now
+              </Button>
+            ) : (
+              <p className="mt-2">Reconnect both services on the Playlist sync page, then check it.</p>
+            )}
+          </div>
         )}
         {data?.checkedAt && (
           <>
             <div className="compare-summary">
-              <dl>
-                <div>
-                  <dt>
-                    <span translate="no">{source}</span>
-                  </dt>
-                  <dd>{count(data.sourceCount, 'track')}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <span translate="no">{destination}</span>
-                  </dt>
-                  <dd>{count(data.destinationCount, 'track')}</dd>
-                </div>
-                <div>
-                  <dt>Out of order</dt>
-                  <dd>{data.moved}</dd>
-                </div>
-                <div>
-                  <dt>Not on following</dt>
-                  <dd>{data.missing}</dd>
-                </div>
-                <div>
-                  <dt>Only on following</dt>
-                  <dd>{data.extra}</dd>
-                </div>
-              </dl>
-              <Button variant="secondary" size="sm" aria-pressed={all} onClick={() => setAll(!all)}>
+              <p>
+                <span translate="no">{source}</span> {count(data.sourceCount, 'track')},{' '}
+                <span translate="no">{destination}</span> {count(data.destinationCount, 'track')}.{' '}
+                {differences
+                  ? [
+                      data.missing ? `${data.missing} missing from ${destination}` : '',
+                      data.extra ? `${data.extra} only on ${destination}` : '',
+                      data.moved ? `${data.moved} in a different position` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(', ') + '.'
+                  : 'No differences.'}
+              </p>
+              <Button variant="secondary" size="sm" onClick={() => setAll(!all)}>
                 {all ? 'Show differences only' : 'Show all tracks'}
               </Button>
             </div>
             <div className="review-scroll">
               {!rows.length ? (
                 <p className="review-empty">
-                  {differences
-                    ? 'No rows to show.'
-                    : 'No differences. Both playlists hold the same tracks in the same order.'}
+                  Both playlists hold the same tracks in the same order.
                 </p>
               ) : (
                 <table className="compare-table">
                   <thead>
                     <tr>
-                      <th scope="col" className="w-10 text-right">#</th>
+                      <th scope="col" className="w-10 text-right">
+                        <span className="sr-only">Position on {source}</span>
+                        <span aria-hidden="true">#</span>
+                      </th>
                       <th scope="col">
                         <span translate="no">{source}</span>
                       </th>
-                      <th scope="col" className="w-10 text-right">#</th>
+                      <th scope="col" className="w-10 text-right">
+                        <span className="sr-only">Position on {destination}</span>
+                        <span aria-hidden="true">#</span>
+                      </th>
                       <th scope="col">
                         <span translate="no">{destination}</span>
                       </th>
@@ -128,17 +147,23 @@ export function ComparePanel({ pair, onClose }: { pair: Pair; onClose(): void })
                   </thead>
                   <tbody>
                     {rows.map((row, index) => {
-                      const Icon = STATE[row.state].icon
+                      const Icon = ICON[row.state]
                       return (
                         <tr key={index} className={`compare-${row.state}`}>
                           <td className="tnum text-right text-muted-foreground">{row.sourcePosition ?? ''}</td>
-                          <td>{row.source ? <TrackText track={row.source} /> : <span className="track-meta">—</span>}</td>
+                          <td>
+                            <span className="compare-service" translate="no">{source}</span>
+                            {row.source ? <TrackText track={row.source} /> : absent}
+                          </td>
                           <td className="tnum text-right text-muted-foreground">{row.destinationPosition ?? ''}</td>
-                          <td>{row.destination ? <TrackText track={row.destination} /> : <span className="track-meta">—</span>}</td>
+                          <td>
+                            <span className="compare-service" translate="no">{destination}</span>
+                            {row.destination ? <TrackText track={row.destination} /> : absent}
+                          </td>
                           <td>
                             <span className="compare-state">
-                              <Icon className="size-3.5 shrink-0" />
-                              {STATE[row.state].label}
+                              <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                              {label[row.state]}
                             </span>
                           </td>
                         </tr>

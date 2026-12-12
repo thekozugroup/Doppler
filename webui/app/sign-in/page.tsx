@@ -1,11 +1,14 @@
+import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { SESSION_COOKIE } from '@/proxy'
 
 export const dynamic = 'force-dynamic'
+export const metadata: Metadata = { title: 'Sign in' }
 
 /*
  * The one page outside the auth check.
@@ -56,9 +59,7 @@ export default async function SignInPage({
       </div>
 
       <div className="flex flex-col gap-2">
-        <label htmlFor="token" className="text-subhead font-medium">
-          Access token
-        </label>
+        <Label htmlFor="token">Access token</Label>
         <Input
           id="token"
           name="token"
@@ -83,7 +84,7 @@ export default async function SignInPage({
 
       <input type="hidden" name="next" value={query.next || '/'} />
 
-      <Button type="submit" size="lg">
+      <Button type="submit" size="field">
         Sign in
       </Button>
     </form>

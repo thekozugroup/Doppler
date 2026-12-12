@@ -1,9 +1,6 @@
 'use client'
 
 import * as React from 'react'
-import { toast } from 'sonner'
-
-import { Spinner } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -34,25 +31,47 @@ function intervalOptions(presets: number[], current: number) {
   return values.map((seconds) => ({ value: String(seconds), label: formatInterval(seconds) }))
 }
 
+/** The saved values for just the keys that were sent, so typing in another field is not overwritten. */
+function pick(saved: Settings, changes: Partial<Settings>): Partial<Settings> {
+  const keys = Object.keys(changes) as (keyof Settings)[]
+  return Object.fromEntries(keys.map((key) => [key, saved[key]])) as Partial<Settings>
+}
+
+type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind: 'failed'; reason: string }
+
+const PATH_FIELDS = {
+  outputLocation: 'Enter the folder the music library is stored in.',
+  playlistM3uDir: 'Enter the folder playlist files are written to.',
+  albumFolderTemplate: 'Enter a folder pattern, for example {album_artist}/{album}.',
+  singleDiscFileTemplate: 'Enter a file pattern, for example {track} {title}.',
+} as const
+type PathField = keyof typeof PATH_FIELDS
+
+/*
+ * Settings save as they are changed: a switch or a choice at once, a text
+ * field when focus leaves it. There is no Save button to forget, so moving to
+ * another page cannot lose an edit.
+ */
 export function SettingsPage() {
   const [settings, setSettings] = React.useState<Settings | null>(null)
   const [loadFailed, setLoadFailed] = React.useState(false)
-  const [saving, setSaving] = React.useState(false)
-  const [dirty, setDirty] = React.useState(false)
+  const [saveState, setSaveState] = React.useState<SaveState>({ kind: 'idle' })
+  const [errors, setErrors] = React.useState<Partial<Record<PathField, string>>>({})
+  // What the server last confirmed. A failed save returns the form to this.
+  const stored = React.useRef<Settings | null>(null)
+  // Saves run one after another, so an earlier answer cannot overwrite a later choice.
+  const queue = React.useRef<Promise<void>>(Promise.resolve())
 
   const load = React.useCallback(async () => {
     try {
-      setSettings(await api.settings())
+      const loaded = await api.settings()
+      stored.current = loaded
+      setSettings(loaded)
       setLoadFailed(false)
-      setDirty(false)
-    } catch (err) {
-      // Critically, `settings` stays null. v1 fell back to hard-coded defaults
-      // here, so pressing Save after a failed load overwrote the user's real
-      // configuration with values they had never chosen.
+    } catch {
+      // `settings` stays null, so nothing can be saved over a configuration
+      // that was never read.
       setLoadFailed(true)
-      toast.error('Could not load settings', {
-        description: err instanceof ApiError ? err.message : undefined,
-      })
     }
   }, [])
 
@@ -60,42 +79,66 @@ export function SettingsPage() {
     void load()
   }, [load])
 
-  // Warn before losing edits to a browser navigation.
-  React.useEffect(() => {
-    if (!dirty) return
-    const handler = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener('beforeunload', handler)
-    return () => window.removeEventListener('beforeunload', handler)
-  }, [dirty])
+  const persist = (changes: Partial<Settings>) => {
+    setSaveState({ kind: 'saving' })
+    queue.current = queue.current.then(async () => {
+      try {
+        // The route answers with the stored settings. Show them: it clamps and
+        // normalises, and the form should never differ from what is stored.
+        const { reloadRequested: _reload, ...saved } = await api.saveSettings(changes)
+        stored.current = saved
+        setSettings((current) => (current ? { ...current, ...pick(saved, changes) } : saved))
+        setSaveState({ kind: 'saved' })
+      } catch (err) {
+        if (stored.current) setSettings(stored.current)
+        setSaveState({
+          kind: 'failed',
+          reason: err instanceof ApiError ? err.message : 'The server did not answer.',
+        })
+      }
+    })
+  }
 
+  /** A switch or a choice: show it and save it. */
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setSettings((previous) => (previous ? { ...previous, [key]: value } : previous))
-    setDirty(true)
+    persist({ [key]: value } as Partial<Settings>)
   }
 
-  const save = async () => {
-    if (!settings) return
-    setSaving(true)
-    try {
-      // The route answers with the stored settings flat, not wrapped. Show them:
-      // it clamps and normalises, and a silent difference between the form and
-      // reality is how people end up debugging the wrong thing.
-      const { reloadRequested, ...saved } = await api.saveSettings(settings)
-      setSettings(saved)
-      setDirty(false)
-      toast.success('Settings saved', {
-        description: reloadRequested
-          ? 'The downloader picked them up.'
-          : 'The downloader will pick them up on its next cycle.',
-      })
-    } catch (err) {
-      toast.error('Could not save settings', {
-        description: err instanceof ApiError ? err.message : undefined,
-      })
-    } finally {
-      setSaving(false)
+  /** A text field while it is being typed in: shown, not yet saved. */
+  const edit = (changes: Partial<Settings>) =>
+    setSettings((previous) => (previous ? { ...previous, ...changes } : previous))
+
+  /** A text field when focus leaves it: saved if it changed and is not empty. */
+  const commitPaths = () => {
+    if (!settings || !stored.current) return
+    const nextErrors: Partial<Record<PathField, string>> = {}
+    const changes: Partial<Settings> = {}
+    for (const field of Object.keys(PATH_FIELDS) as PathField[]) {
+      const value = settings[field].trim()
+      if (!value) nextErrors[field] = `${PATH_FIELDS[field]} The previous value is still in use.`
+      else if (value !== stored.current[field]) changes[field] = value
     }
+    setErrors(nextErrors)
+    if (Object.keys(changes).length > 0) persist(changes)
   }
+
+  const pathProps = (field: PathField, id: string, described: boolean) => ({
+    id,
+    value: settings?.[field] ?? '',
+    onBlur: commitPaths,
+    onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === 'Enter') event.currentTarget.blur()
+    },
+    'aria-invalid': errors[field] ? true : undefined,
+    'aria-describedby':
+      [described ? `${id}-description` : '', errors[field] ? `${id}-error` : '']
+        .filter(Boolean)
+        .join(' ') || undefined,
+    className: 'font-mono',
+    spellCheck: false,
+    autoComplete: 'off',
+  })
 
   if (loadFailed) {
     return (
@@ -104,8 +147,7 @@ export function SettingsPage() {
         <div className="empty-state" role="alert">
           <p className="empty-title">Settings could not be loaded</p>
           <p>
-            Nothing has been changed. Saving is turned off until the current settings can be read,
-            so an outage cannot overwrite your setup.
+            Nothing has been changed. Check that the web UI container is running, then try again.
           </p>
           <Button variant="secondary" onClick={() => void load()}>
             Try again
@@ -131,7 +173,28 @@ export function SettingsPage() {
 
   return (
     <div className="page">
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" lede="Changes are saved as you make them.">
+        <p
+          role="status"
+          className={
+            saveState.kind === 'failed'
+              ? 'status status-bad'
+              : saveState.kind === 'saved'
+                ? 'status status-ok'
+                : saveState.kind === 'saving'
+                  ? 'status status-busy'
+                  : 'sr-only'
+          }
+        >
+          {saveState.kind === 'saving'
+            ? 'Saving'
+            : saveState.kind === 'saved'
+              ? 'Saved'
+              : saveState.kind === 'failed'
+                ? `Not saved. ${saveState.reason}`
+                : ''}
+        </p>
+      </PageHeader>
 
       <SettingGroup
         title="Schedule"
@@ -142,7 +205,6 @@ export function SettingsPage() {
           description="Shorter intervals notice changes sooner. They do not download more."
         >
           <SegmentedControl
-            label="Check for changes every"
             value={String(settings.frequency)}
             options={intervalOptions(INTERVALS, settings.frequency)}
             onChange={(value) => update('frequency', Number(value))}
@@ -152,10 +214,11 @@ export function SettingsPage() {
         <SettingRow
           htmlFor="concurrency-field"
           label="Playlists at a time"
-          description="Raising this syncs faster but makes more parallel requests to Apple. Leave at 1 unless you have many playlists."
+          description="1 to 8. A higher number finishes sooner but makes more requests to Apple at once. Leave it at 1 unless you have many playlists."
         >
           <NumberField
             id="concurrency-field"
+            describedBy="concurrency-field-description"
             value={settings.concurrency}
             min={1}
             max={8}
@@ -170,7 +233,6 @@ export function SettingsPage() {
           description="Lossless and Atmos need a Widevine device file at /config/device.wvd. Without one, tracks fall back to AAC automatically."
         >
           <SegmentedControl
-            label="Audio quality"
             value={settings.songCodec}
             options={CODECS.map((c) => ({ value: c.value, label: c.label, hint: c.hint }))}
             onChange={(value) => update('songCodec', value)}
@@ -182,7 +244,6 @@ export function SettingsPage() {
           description="N_m3u8DL-RE is faster and more reliable. Switch to yt-dlp only if it is failing."
         >
           <SegmentedControl
-            label="Download engine"
             value={settings.downloadMode}
             options={[
               { value: 'nm3u8dlre', label: 'N_m3u8DL-RE' },
@@ -202,7 +263,6 @@ export function SettingsPage() {
         {settings.downloadLyrics ? (
           <SettingRow label="Lyrics format" description="LRC works in most players.">
             <SegmentedControl
-              label="Lyrics format"
               value={settings.lyricsFormat}
               options={[
                 { value: 'lrc', label: 'LRC' },
@@ -223,7 +283,7 @@ export function SettingsPage() {
 
         <SettingSwitch
           label="Re-download existing files"
-          description="Off means already-downloaded tracks are skipped, which is what you want for a scheduled sync."
+          description="Off means tracks already on disk are skipped, which suits a scheduled check."
           checked={settings.overwrite}
           onChange={(value) => update('overwrite', value)}
         />
@@ -233,27 +293,27 @@ export function SettingsPage() {
         title="Files and folders"
         description="Paths are inside the container. They map to the host through the volumes in compose.yaml."
       >
-        <SettingRow label="Music library" htmlFor="output-location" stacked>
+        <SettingRow
+          label="Music library"
+          htmlFor="output-location"
+          error={errors.outputLocation}
+          stacked
+        >
           <Input
-            id="output-location"
-            value={settings.outputLocation}
+            {...pathProps('outputLocation', 'output-location', false)}
             onChange={(event) => {
               const next = event.target.value
               // The playlist folder normally lives inside the library. Keep it
               // following along unless it has been pointed somewhere else.
               const wasDefault =
                 settings.playlistM3uDir === `${settings.outputLocation.replace(/\/$/, '')}/playlists`
-              setSettings({
-                ...settings,
+              edit({
                 outputLocation: next,
                 playlistM3uDir: wasDefault
                   ? `${next.replace(/\/$/, '')}/playlists`
                   : settings.playlistM3uDir,
               })
-              setDirty(true)
             }}
-            className="font-mono"
-            spellCheck={false}
           />
         </SettingRow>
 
@@ -261,14 +321,12 @@ export function SettingsPage() {
           label="Playlist folder"
           description="Where the .m3u8 files are written."
           htmlFor="playlist-dir"
+          error={errors.playlistM3uDir}
           stacked
         >
           <Input
-            id="playlist-dir"
-            value={settings.playlistM3uDir}
-            onChange={(event) => update('playlistM3uDir', event.target.value)}
-            className="font-mono"
-            spellCheck={false}
+            {...pathProps('playlistM3uDir', 'playlist-dir', true)}
+            onChange={(event) => edit({ playlistM3uDir: event.target.value })}
           />
         </SettingRow>
 
@@ -276,14 +334,12 @@ export function SettingsPage() {
           label="Album folder pattern"
           description="Available fields: {album_artist}, {album}, {artist}, {date}."
           htmlFor="album-folder"
+          error={errors.albumFolderTemplate}
           stacked
         >
           <Input
-            id="album-folder"
-            value={settings.albumFolderTemplate}
-            onChange={(event) => update('albumFolderTemplate', event.target.value)}
-            className="font-mono"
-            spellCheck={false}
+            {...pathProps('albumFolderTemplate', 'album-folder', true)}
+            onChange={(event) => edit({ albumFolderTemplate: event.target.value })}
           />
         </SettingRow>
 
@@ -291,14 +347,12 @@ export function SettingsPage() {
           label="Track file pattern"
           description="Available fields: {track}, {title}, {artist}, {disc}."
           htmlFor="track-file"
+          error={errors.singleDiscFileTemplate}
           stacked
         >
           <Input
-            id="track-file"
-            value={settings.singleDiscFileTemplate}
-            onChange={(event) => update('singleDiscFileTemplate', event.target.value)}
-            className="font-mono"
-            spellCheck={false}
+            {...pathProps('singleDiscFileTemplate', 'track-file', true)}
+            onChange={(event) => edit({ singleDiscFileTemplate: event.target.value })}
           />
         </SettingRow>
 
@@ -338,7 +392,6 @@ export function SettingsPage() {
             />
             <SettingRow label="Check for updates every">
               <SegmentedControl
-                label="Check for updates every"
                 value={String(settings.autoUpdateInterval)}
                 options={intervalOptions(UPDATE_INTERVALS, settings.autoUpdateInterval)}
                 onChange={(value) => update('autoUpdateInterval', Number(value))}
@@ -347,27 +400,6 @@ export function SettingsPage() {
           </>
         ) : null}
       </SettingGroup>
-
-      {/*
-        The save bar follows you down the page, so a change made near the top
-        never needs a scroll to save. On a phone it sits above the tab bar.
-      */}
-      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t bg-background px-4 py-3 md:bottom-0 lg:-mx-8 lg:px-8">
-        <div className="flex items-center justify-between gap-3">
-          <p aria-live="polite" className="text-footnote text-muted-foreground">
-            {dirty ? 'You have unsaved changes' : 'No unsaved changes'}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" onClick={() => void load()} disabled={!dirty || saving}>
-              Discard changes
-            </Button>
-            <Button onClick={save} disabled={!dirty || saving}>
-              {saving ? <Spinner /> : null}
-              Save changes
-            </Button>
-          </div>
-        </div>
-      </div>
     </div>
   )
 }

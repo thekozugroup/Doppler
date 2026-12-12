@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { SegmentedControl } from '@/components/setting-row'
 import {
   Select,
   SelectContent,
@@ -47,18 +48,26 @@ function Choice<T extends string>({
   title: string
   children: React.ReactNode
 }) {
+  const id = React.useId()
   return (
     <label className={`choice ${current === value ? 'choice-selected' : ''}`}>
+      {/* Named by the title and described by the rest, not one run-on name. */}
       <input
         type="radio"
         name={name}
         checked={current === value}
         onChange={() => onChange(value)}
-        className="mt-1 accent-[hsl(var(--primary))]"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-help`}
+        className="mt-1"
       />
       <span>
-        <span className="block font-medium">{title}</span>
-        <span className="form-help mt-0.5 block">{children}</span>
+        <span id={`${id}-title`} className="block font-medium">
+          {title}
+        </span>
+        <span id={`${id}-help`} className="form-help mt-0.5 block">
+          {children}
+        </span>
       </span>
     </label>
   )
@@ -74,7 +83,8 @@ export function PairForm({
   pair?: Pair
   verifierOn: boolean
   onClose(): void
-  onSaved(notice: string): void
+  /** `createdId` is set when a new pair was made, so its first check can start. */
+  onSaved(notice: string, createdId?: string): void
 }) {
   const [source, setSource] = React.useState<Provider>(pair?.source || 'apple')
   const [playlists, setPlaylists] = React.useState<Record<Provider, Playlist[]>>({ apple: [], youtube: [] })
@@ -116,10 +126,10 @@ export function PairForm({
     try {
       if (pair) {
         await action('update', { id: pair.id, ...options })
-        onSaved(`Options saved for ${pair.name}. Check it again to see the effect.`)
+        onSaved(`Options saved for “${pair.name}”. They apply from the next check.`)
       } else {
-        await action('create', { source, sourceId, destinationId, ...options })
-        onSaved('Pair created. Check it now to build the first preview.')
+        const created = await action<{ id?: string }>('create', { source, sourceId, destinationId, ...options })
+        onSaved('Pair created. Checking it now.', created.id)
       }
     } catch (err) {
       setError(message(err, 'Could not save the pair. Try again.'))
@@ -134,9 +144,9 @@ export function PairForm({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{pair ? `Options for ${pair.name}` : 'New playlist pair'}</DialogTitle>
+          <DialogTitle>{pair ? `Options for “${pair.name}”` : 'Create a playlist pair'}</DialogTitle>
           <DialogDescription>
             {pair ? (
               <>
@@ -154,23 +164,20 @@ export function PairForm({
             <>
               <fieldset>
                 <legend className="form-legend">Leading service</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['apple', 'youtube'] as const).map((service) => (
-                    <button
-                      type="button"
-                      key={service}
-                      aria-pressed={source === service}
-                      className={`choice justify-center font-medium ${source === service ? 'choice-selected' : ''}`}
-                      onClick={() => {
-                        setSource(service)
-                        setSourceId('')
-                        setDestinationId('')
-                      }}
-                    >
-                      <span translate="no">{providerName(service)}</span>
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl<Provider>
+                  label="Leading service"
+                  value={source}
+                  options={[
+                    { value: 'apple', label: providerName('apple') },
+                    { value: 'youtube', label: providerName('youtube') },
+                  ]}
+                  onChange={(service) => {
+                    if (service === source) return
+                    setSource(service)
+                    setSourceId('')
+                    setDestinationId('')
+                  }}
+                />
               </fieldset>
               {loading ? (
                 <div className="space-y-4" aria-busy="true" aria-label="Loading playlists">
@@ -187,7 +194,7 @@ export function PairForm({
                   ).map(([role, service, value, setValue, options], index) => (
                     <React.Fragment key={role}>
                       {index === 1 && (
-                        <ArrowRight className="mb-2.5 hidden size-4 text-muted-foreground sm:block" />
+                        <ArrowRight className="mb-3 hidden size-4 text-muted-foreground sm:block" aria-hidden="true" />
                       )}
                       <div className="min-w-0 space-y-2">
                         <Label htmlFor={`${role}-playlist`}>
@@ -230,14 +237,14 @@ export function PairForm({
             {appleRemoval && (
               <p className="inline-note">
                 Apple’s API cannot remove playlist tracks. Removals are listed for you to make in
-                Apple Music, and the rest of the preview waits until you have.
+                Apple Music, and the other changes wait until you have.
               </p>
             )}
           </fieldset>
           <fieldset className="space-y-2">
             <legend className="form-legend">Applying changes</legend>
             <Choice<Auto> name="auto" value="off" current={auto} onChange={setAuto} title="Review everything">
-              Hourly checks build a preview. Nothing is written until you apply it.
+              Hourly checks list the changes. Nothing is written until you apply them.
             </Choice>
             <Choice<Auto> name="auto" value="additions" current={auto} onChange={setAuto} title="Add verified tracks automatically">
               Tracks with a confident match that pass the original-release check are added
@@ -250,8 +257,8 @@ export function PairForm({
               </Choice>
             )}
           </fieldset>
-          <div className="divide-y rounded-lg border">
-            <div className="option-row p-4">
+          <div className="option-list">
+            <div className="option-row">
               <div>
                 <Label htmlFor="era-check">Original releases only</Label>
                 <p className="form-help">
@@ -261,7 +268,7 @@ export function PairForm({
               </div>
               <Switch id="era-check" checked={eraCheck} onCheckedChange={setEraCheck} />
             </div>
-            <div className="option-row p-4">
+            <div className="option-row">
               <div>
                 <Label htmlFor="download">Download the Apple Music playlist</Label>
                 <p className="form-help">
@@ -278,13 +285,13 @@ export function PairForm({
               {count(kept, 'decision')} remembered for this pair (tracks skipped or kept as they are).{' '}
               <button
                 type="button"
-                className="text-link"
+                className="text-link text-foreground"
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true)
                   try {
                     await action('update', { id: pair.id, clearSkipped: true, clearAccepted: true })
-                    onSaved(`Remembered decisions cleared for ${pair.name}.`)
+                    onSaved(`Remembered decisions cleared for “${pair.name}”.`)
                   } catch (err) {
                     setError(message(err, 'Could not clear the decisions. Try again.'))
                   } finally {
@@ -300,9 +307,9 @@ export function PairForm({
             <p role="alert" className="form-error">
               {error}{' '}
               {!pair && !playlists.apple.length && (
-                <button type="button" className="text-link" onClick={() => void load()}>
+                <Button type="button" variant="link" onClick={() => void load()}>
                   Reload playlists
-                </button>
+                </Button>
               )}
             </p>
           )}

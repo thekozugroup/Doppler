@@ -28,10 +28,10 @@ Sample output:
 ## Nothing downloads
 
 **"No cookie file" / the UI says Not signed in.** Upload a `cookies.txt` export
-under **Account**. See the on-page instructions for how to produce one.
+under **Apple Music sign-in**. See the on-page instructions for how to produce one.
 
 **Downloads worked for weeks and then stopped.** Apple Music cookies expire.
-The Account page shows the expiry and the UI warns a week ahead. Re-export and
+The Apple Music sign-in page shows the expiry and the UI warns a week ahead. Re-export and
 upload.
 
 **"Apple refused the request (403)".** Either the account has no active Apple

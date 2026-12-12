@@ -10,18 +10,53 @@ const Dialog = DialogPrimitive.Root
 const DialogTrigger = DialogPrimitive.Trigger
 const DialogClose = DialogPrimitive.Close
 
+/**
+ * The control to return focus to. A menu item is gone by the time the dialog
+ * closes, so its menu's trigger is used.
+ */
+function findOpener(): HTMLElement | null {
+  if (typeof document === 'undefined') return null
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement) || active === document.body) return null
+  const menu = active.closest('[role="menu"]')
+  const trigger = menu?.getAttribute('aria-labelledby')
+  return (trigger && document.getElementById(trigger)) || active
+}
+
 function DialogContent({
   className,
   children,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  // Dialogs opened from state have no trigger for focus to return to, so the
+  // control that had focus when this one opened is remembered instead.
+  const [opener] = React.useState(() => findOpener())
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
       <DialogPrimitive.Content
+        ref={ref}
+        // Focus lands on the dialog itself, not its first control: a ring on
+        // the close button or the first option reads as a selection.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          ref.current?.focus()
+        }}
+        onCloseAutoFocus={(event) => {
+          if (opener?.isConnected) {
+            event.preventDefault()
+            opener.focus()
+          }
+        }}
+        // Escape closes one layer at a time. With a list or menu open inside
+        // the dialog, it closes that and leaves the dialog alone.
+        onEscapeKeyDown={(event) => {
+          if (document.querySelector('[role="listbox"], [role="menu"]')) event.preventDefault()
+        }}
         className={cn(
           'fixed top-1/2 left-1/2 z-50 grid max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-5',
-          'overflow-y-auto overscroll-contain rounded-2xl border bg-popover p-5 text-popover-foreground sm:p-6',
+          'overflow-y-auto overscroll-contain rounded-3xl border outline-none bg-popover p-5 text-popover-foreground sm:p-6',
           'duration-200 ease-standard data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.98]',
           'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98]',
           className,
@@ -33,7 +68,7 @@ function DialogContent({
           aria-label="Close"
           className="absolute top-3 right-3 grid size-9 place-items-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground pointer-coarse:size-11"
         >
-          <Xmark className="size-4.5" />
+          <Xmark className="size-4.5" aria-hidden="true" />
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

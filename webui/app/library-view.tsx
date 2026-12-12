@@ -9,6 +9,7 @@ import { PlaylistRow } from '@/components/playlist-row'
 import { SetupChecklist } from '@/components/setup-checklist'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useStatus } from '@/hooks/use-status'
 import { api, ApiError } from '@/lib/api'
@@ -41,8 +42,8 @@ export function LibraryPage() {
         // a sync started when it did not is how someone ends up waiting an hour
         // wondering why nothing happened.
         description: result.syncRequested
-          ? 'Starting a sync now.'
-          : result.detail || 'It will sync on the next scheduled cycle.',
+          ? 'The download is starting now.'
+          : 'It will be downloaded at the next scheduled check.',
       })
       await refresh()
     } catch (err) {
@@ -73,7 +74,7 @@ export function LibraryPage() {
       await refresh()
     } catch (err) {
       if (previous) mutate(() => previous)
-      toast.error('Could not remove that playlist', {
+      toast.error('The playlist was not removed', {
         description: err instanceof ApiError ? err.message : undefined,
       })
     } finally {
@@ -84,10 +85,11 @@ export function LibraryPage() {
   const syncOne = async (target: string) => {
     try {
       await api.sync([target])
-      toast.success('Sync started for that playlist')
+      const name = playlists.find((p) => p.url === target)?.name
+      toast.success(name ? `Checking “${name}” now` : 'Checking that playlist now')
       setTimeout(() => void refresh(), 1500)
     } catch (err) {
-      toast.error('Could not start a sync', {
+      toast.error('The check was not started', {
         description: err instanceof ApiError ? err.message : undefined,
       })
     }
@@ -97,10 +99,10 @@ export function LibraryPage() {
     setSyncing(true)
     try {
       await api.sync()
-      toast.success('Sync started')
+      toast.success('Checking all playlists now')
       setTimeout(() => void refresh(), 1500)
     } catch (err) {
-      toast.error('Could not start a sync', {
+      toast.error('The check was not started', {
         description: err instanceof ApiError ? err.message : undefined,
       })
     } finally {
@@ -123,9 +125,9 @@ export function LibraryPage() {
           void addPlaylist()
         }}
       >
-        <label htmlFor="playlist-url" className="mb-2 block text-subhead font-medium">
+        <Label htmlFor="playlist-url" className="mb-2 block">
           Add an Apple Music playlist
-        </label>
+        </Label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input
             id="playlist-url"
@@ -142,7 +144,7 @@ export function LibraryPage() {
             aria-describedby={urlError ? 'playlist-url-error' : 'playlist-url-help'}
             className="min-w-0 sm:flex-1"
           />
-          <Button type="submit" size="lg" disabled={adding} className="sm:h-10">
+          <Button type="submit" size="field" disabled={adding}>
             {adding ? <Spinner /> : <Plus />}
             Add playlist
           </Button>
@@ -174,7 +176,7 @@ export function LibraryPage() {
           {playlists.length > 0 ? (
             <Button variant="secondary" onClick={syncAll} disabled={syncing}>
               {syncing ? <Spinner /> : <Refresh />}
-              Sync all now
+              Check all now
             </Button>
           ) : null}
         </div>

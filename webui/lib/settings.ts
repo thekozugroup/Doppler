@@ -317,11 +317,11 @@ export function validateSettingsInput(input: unknown): string[] {
   const data = input as Record<string, unknown>
 
   if ('lyricsFormat' in data && String(data.lyricsFormat).trim().toLowerCase() === 'txt') {
-    errors.push("lyricsFormat 'txt' is not supported by gamdl — use lrc, srt or ttml")
+    errors.push("lyricsFormat 'txt' is not supported by gamdl. Use lrc, srt or ttml")
   }
   const fileFormat = 'fileFormat' in data ? String(data.fileFormat).trim().toLowerCase() : ''
   if (fileFormat === 'mp3' || fileFormat === 'flac') {
-    errors.push(`fileFormat '${fileFormat}' cannot be produced from Apple Music — gamdl outputs m4a (choose a songCodec instead)`)
+    errors.push(`fileFormat '${fileFormat}' cannot be produced from Apple Music. gamdl outputs m4a (choose a songCodec instead)`)
   }
   if ('songCodec' in data && data.songCodec !== '' && data.songCodec !== null) {
     const codec = String(data.songCodec).trim().toLowerCase()

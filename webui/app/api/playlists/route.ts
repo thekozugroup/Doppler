@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     return jsonWithEtag(request, { playlists })
   } catch (error) {
     return NextResponse.json(
-      { error: 'Failed to read playlists', detail: errorDetail(error) },
+      { error: 'The playlist list could not be read. Check that the config folder is readable, then try again.', detail: errorDetail(error) },
       { status: 500 }
     )
   }
@@ -48,8 +48,8 @@ export async function POST(request: Request) {
   if (!isPlaylistUrl(url)) {
     return NextResponse.json(
       {
-        error: 'Not an Apple Music playlist URL',
-        detail: 'Expected https://music.apple.com/<storefront>/playlist/<name>/pl.<id> — album, song and artist links cannot be synced.',
+        error: 'That is not a playlist link. Album, song and artist links cannot be added. In Apple Music, open the playlist and choose Share, then Copy Link.',
+        detail: 'Expected https://music.apple.com/<storefront>/playlist/<name>/pl.<id>',
       },
       { status: 400 }
     )
@@ -59,13 +59,13 @@ export async function POST(request: Request) {
     const result = await addPlaylistUrl(url)
     if (!result.added) {
       return NextResponse.json(
-        { error: 'Playlist already exists', detail: `Already configured as ${result.duplicate}`, key: canonicalKey(url) },
+        { error: 'That playlist is already in your library.', detail: `Already configured as ${result.duplicate}`, key: canonicalKey(url) },
         { status: 409 }
       )
     }
   } catch (error) {
     return NextResponse.json(
-      { error: 'Failed to write playlists.txt', detail: errorDetail(error) },
+      { error: 'The playlist was not added because the server could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
       { status: 500 }
     )
   }
@@ -115,7 +115,7 @@ export async function DELETE(request: Request) {
     const { removed } = await removePlaylistUrl(url)
     if (!removed.length) {
       return NextResponse.json(
-        { error: 'Playlist not found', detail: `${url} is not in playlists.txt` },
+        { error: 'That playlist is no longer in your library. Reload the page.', detail: `${url} is not in playlists.txt` },
         { status: 404 }
       )
     }
@@ -125,7 +125,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ removed })
   } catch (error) {
     return NextResponse.json(
-      { error: 'Failed to remove playlist', detail: errorDetail(error) },
+      { error: 'The playlist was not removed because the server could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
       { status: 500 }
     )
   }

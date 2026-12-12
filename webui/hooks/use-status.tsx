@@ -4,12 +4,13 @@ import * as React from 'react'
 import { api, ApiError, type StatusSnapshot } from '@/lib/api'
 
 /*
- * One polling loop for the whole app.
+ * One polling loop for the whole app, however many components read it.
  *
- * v1 ran two independent intervals that kept ticking on tabs where their data
- * was never rendered, and neither paused when the tab went to the background.
- * This hook polls a single ETag'd endpoint, backs off when the page is hidden,
- * and speeds up while something is actually syncing — which is the only time
+ * The state lives in this module, outside React. The first component to
+ * subscribe starts the loop and the last to leave stops it, so the top bar and
+ * the library page share one request and one copy of the data: an optimistic
+ * change made on one shows on the other. The loop slows down when the tab is
+ * hidden and speeds up while something is downloading, which is the only time
  * fresh data matters.
  */
 
@@ -17,74 +18,80 @@ const ACTIVE_MS = 3_000
 const IDLE_MS = 15_000
 const HIDDEN_MS = 60_000
 
-export interface StatusState {
+interface Snapshot {
   data: StatusSnapshot | null
   error: string | null
-  /** True only before the first successful load, so skeletons show once. */
+  /** True only before the first answer, so skeletons show once. */
   loading: boolean
+}
+
+export interface StatusState extends Snapshot {
   refresh: () => Promise<void>
   mutate: (update: (previous: StatusSnapshot) => StatusSnapshot) => void
 }
 
-export function useStatus(): StatusState {
-  const [data, setData] = React.useState<StatusSnapshot | null>(null)
-  const [error, setError] = React.useState<string | null>(null)
-  const [loading, setLoading] = React.useState(true)
+const INITIAL: Snapshot = { data: null, error: null, loading: true }
+let state: Snapshot = INITIAL
+const listeners = new Set<() => void>()
+let timer: ReturnType<typeof setTimeout> | undefined
 
-  // Held in a ref so the polling effect does not restart on every tick.
-  const dataRef = React.useRef<StatusSnapshot | null>(null)
-  dataRef.current = data
+function set(next: Snapshot) {
+  state = next
+  for (const listener of listeners) listener()
+}
 
-  const refresh = React.useCallback(async () => {
-    try {
-      const snapshot = await api.status()
-      setData(snapshot)
-      setError(null)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not load status')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+async function refresh() {
+  try {
+    set({ data: await api.status(), error: null, loading: false })
+  } catch (err) {
+    set({
+      ...state,
+      error: err instanceof ApiError ? err.message : 'The server did not answer.',
+      loading: false,
+    })
+  }
+}
 
-  const mutate = React.useCallback((update: (previous: StatusSnapshot) => StatusSnapshot) => {
-    setData((previous) => (previous ? update(previous) : previous))
-  }, [])
+function mutate(update: (previous: StatusSnapshot) => StatusSnapshot) {
+  if (state.data) set({ ...state, data: update(state.data) })
+}
 
-  React.useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let cancelled = false
+function interval() {
+  if (document.hidden) return HIDDEN_MS
+  return state.data && state.data.summary.running > 0 ? ACTIVE_MS : IDLE_MS
+}
 
-    const interval = () => {
-      if (document.hidden) return HIDDEN_MS
-      const snapshot = dataRef.current
-      return snapshot && snapshot.summary.running > 0 ? ACTIVE_MS : IDLE_MS
-    }
+async function tick() {
+  clearTimeout(timer)
+  await refresh()
+  if (listeners.size > 0) timer = setTimeout(tick, interval())
+}
 
-    const tick = async () => {
-      if (cancelled) return
-      await refresh()
-      if (cancelled) return
-      timer = setTimeout(tick, interval())
-    }
+// Coming back to the tab shows current data at once, not after a full minute
+// of the background cadence.
+function onVisible() {
+  if (!document.hidden) void tick()
+}
 
-    void tick()
-
-    // Coming back to the tab should show current data immediately, not after a
-    // full minute of the background cadence.
-    const onVisible = () => {
-      if (document.hidden) return
-      clearTimeout(timer)
-      void tick()
-    }
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  if (listeners.size === 1) {
     document.addEventListener('visibilitychange', onVisible)
-
-    return () => {
-      cancelled = true
+    void tick()
+  }
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [refresh])
+  }
+}
 
-  return { data, error, loading, refresh, mutate }
+const read = () => state
+const readOnServer = () => INITIAL
+
+export function useStatus(): StatusState {
+  const snapshot = React.useSyncExternalStore(subscribe, read, readOnServer)
+  return { ...snapshot, refresh, mutate }
 }

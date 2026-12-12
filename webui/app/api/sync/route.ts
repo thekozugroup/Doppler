@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ requested: true, scope: urls.length ? urls : 'all' }, { status: 202 })
   } catch (error) {
     return NextResponse.json(
-      { error: 'Failed to write the sync-now control file', detail: error instanceof Error ? error.message : String(error) },
+      { error: 'The check was not started because the server could not write to its config folder. Check that the folder is writable, then try again.', detail: error instanceof Error ? error.message : String(error) },
       { status: 500 }
     )
   }

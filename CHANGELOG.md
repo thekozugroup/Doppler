@@ -50,8 +50,21 @@
 - Playlist sync: pairs come first once both services are connected;
   connections come first until then.
 - Settings: intervals are chosen from presets instead of typed in seconds.
-- Account: the status, the upload action and the export steps are one column
-  with no nested boxes.
+  Each change is saved as it is made (a text field when focus leaves it), so
+  there is no Save button and nothing is lost by moving to another page.
+- The Account page is now called Apple Music sign-in. The status, the upload
+  action and the export steps are one column with no nested boxes; an upload
+  error is shown under the button.
+- "Sync" now means playlist sync only. The downloader's actions and states say
+  download or check: "Check all now", "Downloading", "Last download failed".
+- A failed playlist links to its fix: the sign-in page when cookies are the
+  cause, otherwise its lines in the activity log.
+- A new pair is checked as soon as it is created. The navigation marks
+  Playlist sync when a pair has changes waiting or a failed check.
+- Messages from the server are written as sentences that say what to do next.
+- Keyboard: a list opened inside a dialog can be operated with the arrow keys,
+  Escape closes one layer at a time, and focus returns to the control that
+  opened a dialog.
 - Controls are at least 44 px tall on touch screens.
 - Next.js 16, React 19, Tailwind CSS 4, TypeScript 7 and current Radix
   packages. `middleware.ts` became `proxy.ts`. `lucide-react`,

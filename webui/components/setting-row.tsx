@@ -2,14 +2,18 @@
 
 import * as React from 'react'
 
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 
 /*
  * The settings vocabulary. Three shapes cover every control on the page, which
- * keeps label placement, description tone and spacing identical throughout —
- * the thing HIG cares about most in a form.
+ * keeps label placement, description wording and spacing the same throughout.
  */
+
+/** The ids of the row a control sits in, so a group control can name itself. */
+const RowIds = React.createContext<{ labelledBy?: string; describedBy?: string }>({})
 
 export function SettingGroup({
   title,
@@ -38,23 +42,31 @@ export function SettingRow({
   htmlFor,
   children,
   stacked,
+  error,
 }: {
   label: string
   description?: React.ReactNode
   htmlFor?: string
-  /**
-   * Either a node, or a function given the generated ids. Callers that render
-   * their own control take the function form so the label and description
-   * actually attach to it — a bare `htmlFor` that no field claims produced a
-   * label pointing at nothing and an input with no accessible name.
-   */
-  children: React.ReactNode | ((ids: { id: string; describedBy?: string }) => React.ReactNode)
+  /** Why the current value was not saved. Shown under the control. */
+  error?: string
+  children: React.ReactNode
   /** Put the control on its own line — for wide inputs like file paths. */
   stacked?: boolean
 }) {
   const generatedId = React.useId()
-  const descriptionId = React.useId()
   const id = htmlFor ?? generatedId
+  // Derived from the control id, so a caller that renders its own input can
+  // point aria-describedby at them.
+  const descriptionId = `${id}-description`
+  const errorId = `${id}-error`
+  const labelId = `${id}-label`
+  const ids = React.useMemo(
+    () => ({
+      labelledBy: htmlFor ? undefined : labelId,
+      describedBy: description ? descriptionId : undefined,
+    }),
+    [htmlFor, labelId, description, descriptionId],
+  )
   return (
     <div
       className={cn(
@@ -63,9 +75,16 @@ export function SettingRow({
       )}
     >
       <div className="min-w-0 space-y-0.5">
-        <label htmlFor={id} className="block text-subhead font-medium">
-          {label}
-        </label>
+        {/* A label needs a field to point at. A group of options is named by id instead. */}
+        {htmlFor ? (
+          <Label htmlFor={id} className="block">
+            {label}
+          </Label>
+        ) : (
+          <p id={labelId} className="text-subhead font-medium">
+            {label}
+          </p>
+        )}
         {description ? (
           <p id={descriptionId} className="form-help max-w-[56ch]">
             {description}
@@ -73,9 +92,12 @@ export function SettingRow({
         ) : null}
       </div>
       <div className={cn('shrink-0', stacked && 'w-full')}>
-        {typeof children === 'function'
-          ? children({ id, describedBy: description ? descriptionId : undefined })
-          : children}
+        <RowIds.Provider value={ids}>{children}</RowIds.Provider>
+        {error ? (
+          <p id={errorId} className="form-error mt-1.5">
+            {error}
+          </p>
+        ) : null}
       </div>
     </div>
   )
@@ -101,9 +123,9 @@ export function SettingSwitch({
 }
 
 /*
- * A segmented picker. v1 built these from plain buttons whose only selected-state
- * signal was a background colour — invisible to a screen reader and to anyone
- * who cannot distinguish the two shades. This is a real radiogroup.
+ * A segmented picker, built as a radiogroup so the selected option is
+ * announced and not only shown by its fill. Inside a SettingRow it takes its
+ * name and description from the row; elsewhere pass `label`.
  */
 export function SegmentedControl<T extends string>({
   label,
@@ -113,7 +135,7 @@ export function SegmentedControl<T extends string>({
   columns,
   describedBy,
 }: {
-  label: string
+  label?: string
   value: T
   options: { value: T; label: string; hint?: string }[]
   onChange: (value: T) => void
@@ -121,18 +143,15 @@ export function SegmentedControl<T extends string>({
   describedBy?: string
 }) {
   const groupId = React.useId()
+  const row = React.useContext(RowIds)
   const refs = React.useRef<(HTMLButtonElement | null)[]>([])
   const selectedIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
   )
 
-  /*
-   * The APG radiogroup contract: one tab stop for the whole group, arrows to
-   * move between options. Declaring role="radiogroup" without it was worse than
-   * using plain buttons — it promised a keyboard model that did not exist, and
-   * every option was its own tab stop.
-   */
+  // The radiogroup keyboard contract: one tab stop for the group, arrows to
+  // move between options.
   const onKeyDown = (event: React.KeyboardEvent, index: number) => {
     const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End']
     if (!keys.includes(event.key)) return
@@ -151,11 +170,17 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       role="radiogroup"
-      aria-label={label}
-      aria-describedby={describedBy}
+      aria-label={row.labelledBy ? undefined : label}
+      aria-labelledby={row.labelledBy}
+      aria-describedby={describedBy ?? row.describedBy}
       className={cn(
-        'inline-flex gap-1 rounded-3xl bg-muted p-1',
-        columns ? 'flex w-full flex-col' : 'flex-wrap',
+        'gap-1 rounded-3xl bg-muted p-1',
+        // More than four options do not fit one row on a phone: three even columns there.
+        columns
+          ? 'flex w-full flex-col'
+          : options.length > 4
+            ? 'grid grid-cols-3 sm:inline-flex'
+            : 'inline-flex',
       )}
     >
       {options.map((option, index) => {
@@ -176,7 +201,7 @@ export function SegmentedControl<T extends string>({
               onKeyDown={(event) => onKeyDown(event, index)}
               onClick={() => onChange(option.value)}
               className={cn(
-                'min-h-8 rounded-full px-3 text-footnote transition-colors duration-150 pointer-coarse:min-h-10',
+                'min-h-8 rounded-full px-3 text-footnote whitespace-nowrap transition-colors pointer-coarse:min-h-11',
                 selected
                   ? 'bg-foreground text-background'
                   : 'text-muted-foreground hover:text-foreground',
@@ -198,14 +223,12 @@ export function SegmentedControl<T extends string>({
 }
 
 /**
- * A number field that tolerates an empty box.
- *
- * v1 used `Number(e.target.value) || 3600`, so clearing the field to type a new
- * value snapped it back to the default mid-keystroke. Here the raw text is held
- * while editing and only committed on blur.
+ * A number field that tolerates an empty box: the raw text is held while
+ * editing and only committed, clamped to its range, when focus leaves.
  */
 export function NumberField({
   id,
+  describedBy,
   value,
   onCommit,
   min,
@@ -214,6 +237,7 @@ export function NumberField({
   className,
 }: {
   id?: string
+  describedBy?: string
   value: number
   onCommit: (value: number) => void
   min?: number
@@ -239,15 +263,16 @@ export function NumberField({
     if (min !== undefined) next = Math.max(min, next)
     if (max !== undefined) next = Math.min(max, next)
     setDraft(String(next))
-    onCommit(next)
+    if (next !== value) onCommit(next)
   }
 
   return (
     <div className="flex items-center gap-2">
-      <input
+      <Input
         id={id}
         type="number"
         inputMode="numeric"
+        aria-describedby={describedBy}
         value={draft}
         min={min}
         max={max}
@@ -257,11 +282,7 @@ export function NumberField({
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()
         }}
-        className={cn(
-          'tnum h-10 w-20 rounded-lg border border-input bg-transparent px-3 text-base md:text-subhead',
-          'hover:border-foreground focus-visible:border-foreground',
-          className,
-        )}
+        className={cn('tnum w-20', className)}
       />
       {suffix ? <span className="text-footnote text-muted-foreground">{suffix}</span> : null}
     </div>

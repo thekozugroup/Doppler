@@ -27,15 +27,15 @@ const buttonVariants = cva(
       variant: {
         default: 'bg-primary text-primary-foreground hover:bg-primary-hover',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary-hover',
-        outline: 'border border-input bg-transparent text-foreground hover:bg-accent',
         ghost: 'text-foreground hover:bg-accent',
-        destructive: 'bg-destructive text-destructive-foreground hover:opacity-90',
+        destructive: 'bg-destructive-fill text-destructive-foreground hover:opacity-90',
         link: 'h-auto min-h-0 rounded-none p-0 text-[length:inherit] font-normal tracking-normal normal-case underline underline-offset-4 active:scale-100 pointer-coarse:min-h-0',
       },
       size: {
         default: 'h-9 px-4',
         sm: 'h-8 px-3.5',
-        lg: 'h-11 px-6',
+        // The height of a text field, for a button that sits beside one.
+        field: 'h-10 px-5 pointer-coarse:h-11',
         icon: 'size-9 pointer-coarse:size-11',
       },
     },
@@ -61,4 +61,4 @@ function Button({ className, variant, size, asChild = false, type, ...props }: B
   )
 }
 
-export { Button, buttonVariants }
+export { Button }

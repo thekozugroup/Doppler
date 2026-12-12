@@ -67,7 +67,7 @@ export function VerifierPanel({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Verifier model</DialogTitle>
           <DialogDescription>
@@ -124,7 +124,7 @@ export function VerifierPanel({
                 setBaseUrl(event.target.value)
                 setPreset('custom')
               }}
-              placeholder="https://example.com/v1…"
+              placeholder="https://api.example.com/v1"
               autoComplete="off"
               spellCheck={false}
               required
@@ -137,7 +137,7 @@ export function VerifierPanel({
               type="password"
               value={apiKey}
               onChange={(event) => setApiKey(event.target.value)}
-              placeholder={keySaved ? 'Saved. Leave blank to keep it…' : 'sk-…'}
+              placeholder={keySaved ? 'Saved. Leave blank to keep it' : 'sk-…'}
               autoComplete="off"
               spellCheck={false}
               aria-describedby="ai-key-help"
@@ -155,7 +155,7 @@ export function VerifierPanel({
                 value={model}
                 onChange={(event) => setModel(event.target.value)}
                 list="ai-models"
-                placeholder="Model name…"
+                placeholder="gpt-4o-mini"
                 autoComplete="off"
                 spellCheck={false}
                 required

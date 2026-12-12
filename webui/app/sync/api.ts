@@ -1,4 +1,5 @@
 // Browser-side helpers for the sync screens.
+import { formatRelativeInline } from '@/lib/format'
 import type { AiPreset, AiStatus } from '@/lib/bridge/ai'
 import type { BridgeState, Plan, Provider } from '@/lib/bridge/types'
 
@@ -33,15 +34,8 @@ export async function action<T = Record<string, unknown>>(
     'The request failed. Try again.',
   )
 }
-const relativeFormat = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'narrow' })
-export function relative(value?: string): string {
-  if (!value) return 'never'
-  const minutes = Math.round((Date.parse(value) - Date.now()) / 60_000)
-  if (Math.abs(minutes) < 1) return 'just now'
-  if (Math.abs(minutes) < 60) return relativeFormat.format(minutes, 'minute')
-  if (Math.abs(minutes) < 60 * 24) return relativeFormat.format(Math.round(minutes / 60), 'hour')
-  return relativeFormat.format(Math.round(minutes / 1440), 'day')
-}
+/** The same wording as the rest of the app: "5 minutes ago", "on Mar 11, 2027". */
+export const relative = (value?: string) => formatRelativeInline(value)
 export const count = (n: number, one: string, many = `${one}s`) =>
   `${new Intl.NumberFormat().format(n)} ${n === 1 ? one : many}`
 export const changeCount = (plan?: Plan) =>

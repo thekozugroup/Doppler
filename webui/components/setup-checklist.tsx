@@ -5,16 +5,16 @@ import Link from 'next/link'
 import { WarningCircle, WarningTriangle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import type { StatusSnapshot } from '@/lib/api'
-import { formatCount, formatRelative } from '@/lib/format'
+import { formatCount, formatRelativeInline } from '@/lib/format'
 
 /*
  * The "why isn't it downloading?" banner.
  *
  * Almost every support question for this stack has one of three answers: no
- * cookies, expired cookies, or the downloader container is not running. Rather
- * than making people find that in a log, the one blocking problem is stated at
- * the top of the page with the fix one click away. Nothing renders when there is
- * nothing wrong.
+ * cookies, expired cookies, or the downloader container is not running. The
+ * one problem that blocks everything is stated at the top of the page with the
+ * fix one click away. A single playlist failing is reported on its own row,
+ * not here. Nothing renders when there is nothing wrong.
  */
 export function SetupChecklist({ snapshot }: { snapshot: StatusSnapshot }) {
   const issue = firstIssue(snapshot)
@@ -58,14 +58,14 @@ interface Issue {
 }
 
 function firstIssue(snapshot: StatusSnapshot): Issue | null {
-  const { downloader, cookies, playlists } = snapshot
+  const { downloader, cookies } = snapshot
 
   if (!downloader.alive) {
     return {
       title: 'The downloader is not responding',
       detail: downloader.lastHeartbeat
-        ? `Last heartbeat ${formatRelative(downloader.lastHeartbeat)}. The gamdl-downloader container has probably stopped.`
-        : 'No heartbeat yet. The gamdl-downloader container may still be starting, or it may have failed.',
+        ? `Last seen ${formatRelativeInline(downloader.lastHeartbeat)}. Start it with "docker compose up -d gamdl-downloader". The activity log shows why it stopped.`
+        : 'It has not reported in yet. It may still be starting. If this stays, start it with "docker compose up -d gamdl-downloader".',
       severity: 'blocking',
       href: '/activity',
       action: 'Open activity log',
@@ -78,17 +78,17 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
       detail: 'Downloads cannot start until you upload a cookies.txt export from your browser.',
       severity: 'blocking',
       href: '/account',
-      action: 'Sign in to Apple Music',
+      action: 'Upload cookies.txt',
     }
   }
 
   if (cookies.expired) {
     return {
       title: 'Your Apple Music cookies expired',
-      detail: `They lapsed ${formatRelative(cookies.soonestExpiry)}. Export a fresh cookies.txt to resume downloads.`,
+      detail: `They expired ${formatRelativeInline(cookies.soonestExpiry)}. Export a fresh cookies.txt to resume downloads.`,
       severity: 'blocking',
       href: '/account',
-      action: 'Replace cookies',
+      action: 'Replace cookies.txt',
     }
   }
 
@@ -98,22 +98,7 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
       detail: `About ${formatCount(Math.max(0, cookies.daysUntilExpiry), 'day')} left. Replacing them now avoids a gap in syncing.`,
       severity: 'warning',
       href: '/account',
-      action: 'Replace cookies',
-    }
-  }
-
-  const failed = playlists.filter((p) => p.status === 'failed')
-  if (failed.length > 0) {
-    return {
-      title:
-        failed.length === 1
-          ? `“${failed[0].name}” failed to sync`
-          : `${failed.length} playlists failed to sync`,
-      // The reason is printed on each playlist below; here is where to dig further.
-      detail: 'The reason is shown on the playlist below. The activity log has the full output.',
-      severity: 'warning',
-      href: '/activity',
-      action: 'Open activity log',
+      action: 'Replace cookies.txt',
     }
   }
 

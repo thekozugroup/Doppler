@@ -25,7 +25,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         logs: '',
         missing: true,
-        message: `No log file at ${DOWNLOADER_LOG} yet — the downloader has not started, or the containers do not share the /config volume.`,
+        message: `No log file at ${DOWNLOADER_LOG} yet. The downloader has not started, or the two containers do not share the /config volume.`,
         updatedAt: new Date().toISOString(),
       })
     }
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     return NextResponse.json(
-      { error: 'Failed to read the log file', detail: error instanceof Error ? error.message : String(error) },
+      { error: 'The log file could not be read. Check that the config folder is readable, then try again.', detail: error instanceof Error ? error.message : String(error) },
       { status: 500 }
     )
   }

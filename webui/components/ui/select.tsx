@@ -17,8 +17,8 @@ function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        'flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-3 text-base md:text-subhead',
-        'transition-colors duration-150 hover:border-foreground data-[placeholder]:text-muted-foreground',
+        'flex h-10 w-full pointer-coarse:h-11 items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-3 text-base md:text-subhead',
+        'transition-colors hover:border-foreground data-[placeholder]:text-muted-foreground',
         'disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate',
         className,
       )}
@@ -65,7 +65,7 @@ function SelectItem({
     <SelectPrimitive.Item
       className={cn(
         'relative flex min-h-9 w-full cursor-default items-center rounded-lg pr-8 pl-2.5 text-subhead outline-none select-none',
-        'data-[highlighted]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11',
+        'data-[highlighted]:bg-foreground data-[highlighted]:text-background data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11',
         className,
       )}
       {...props}

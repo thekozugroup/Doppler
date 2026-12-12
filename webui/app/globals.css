@@ -28,29 +28,26 @@
   /* Field outlines need 3:1 against the page to be found (WCAG 1.4.11). */
   --input: #8c8c8c;
   --ring: #000000;
+  --overlay: rgb(0 0 0 / 0.6);
 
-  --primary: #262626;
+  --primary: #333333;
   --primary-hover: #000000;
   --primary-foreground: #ffffff;
   --secondary: #ededed;
   --secondary-hover: #d9d9d9;
   --secondary-foreground: #000000;
   --accent: #ededed;
-  --accent-foreground: #000000;
 
-  --card: #ffffff;
-  --card-foreground: #000000;
   --popover: #ffffff;
   --popover-foreground: #000000;
 
   /* The one accent. As a fill it is a mark, never a text background. */
   --brand: #fc4c02;
   --warning: #ad3400;
-  --warning-foreground: #ffffff;
   --destructive: #c0150b;
+  --destructive-fill: #c0150b;
   --destructive-foreground: #ffffff;
   --success: #14702c;
-  --success-foreground: #ffffff;
 
   color-scheme: light;
 }
@@ -63,28 +60,26 @@
   --border: #303030;
   --input: #7a7a7a;
   --ring: #ffffff;
+  --overlay: rgb(0 0 0 / 0.7);
 
-  --primary: #e0e0e0;
+  --primary: #cccccc;
   --primary-hover: #ffffff;
   --primary-foreground: #000000;
-  --secondary: #242424;
-  --secondary-hover: #3d3d3d;
+  --secondary: #202020;
+  --secondary-hover: #404040;
   --secondary-foreground: #ffffff;
-  --accent: #242424;
-  --accent-foreground: #ffffff;
+  --accent: #202020;
 
-  --card: #000000;
-  --card-foreground: #ffffff;
   --popover: #141414;
   --popover-foreground: #ffffff;
 
   --brand: #fc4c02;
   --warning: #ff8a52;
-  --warning-foreground: #000000;
   --destructive: #ff7369;
-  --destructive-foreground: #000000;
+  /* A filled destructive button keeps the light theme's red: the text tint is too pale to read as danger. */
+  --destructive-fill: #c0150b;
+  --destructive-foreground: #ffffff;
   --success: #45d168;
-  --success-foreground: #000000;
 
   color-scheme: dark;
 }
@@ -96,7 +91,6 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
-  --color-ring: var(--ring);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
@@ -104,18 +98,15 @@
   --color-secondary-hover: var(--secondary-hover);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-brand: var(--brand);
   --color-warning: var(--warning);
-  --color-warning-foreground: var(--warning-foreground);
   --color-destructive: var(--destructive);
+  --color-overlay: var(--overlay);
+  --color-destructive-fill: var(--destructive-fill);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
-  --color-success-foreground: var(--success-foreground);
 
   /*
    * Bundled with the app (the geist package), so the build and the page never
@@ -164,6 +155,8 @@
 
   /* One curve for everything that moves: quick to start, soft to settle. */
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-duration: 150ms;
 }
 
 @layer base {
@@ -181,6 +174,9 @@
     padding-right: env(safe-area-inset-right);
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
+    /* A focused control scrolls clear of the top bar and the phone tab bar. */
+    scroll-padding-top: 4.5rem;
+    scroll-padding-bottom: 5rem;
   }
 
   body {
@@ -229,9 +225,12 @@
   /* Numeric readouts should not jitter as digits change. */
   .tnum { font-variant-numeric: tabular-nums; }
 
-  /* Page frame: reading width for forms, wider for lists. */
-  .page { @apply mx-auto flex w-full max-w-[52rem] flex-col gap-10; }
-  .page-wide { @apply max-w-[64rem]; }
+  /*
+   * Page frame. Every page starts at the same left edge as the top bar. Forms
+   * and reading text stay near 44rem; lists take the full frame.
+   */
+  .page { @apply flex w-full max-w-[44rem] flex-col gap-10; }
+  .page-wide { @apply max-w-none; }
   .page-header { @apply flex flex-wrap items-end justify-between gap-x-6 gap-y-3; }
   .page-title { @apply text-title1; }
   .page-lede { @apply mt-2 max-w-[60ch] text-subhead text-muted-foreground; text-wrap: pretty; }
@@ -244,14 +243,17 @@
   /* A bordered list: the one grouping surface. */
   .group-list { @apply divide-y rounded-xl border; }
 
-  /* Status: a dot and a word. */
+  /*
+   * Status: a dot and a word. Only the dot is coloured; the word is always
+   * readable text, full strength when it needs attention.
+   */
   .status { @apply inline-flex items-center gap-1.5 text-footnote text-muted-foreground; }
-  .status::before { content: ""; @apply size-1.5 shrink-0 rounded-full bg-current; }
-  .status-ok { @apply text-success; }
-  .status-warn { @apply text-warning; }
-  .status-bad { @apply text-destructive; }
+  .status::before { content: ""; @apply size-1.5 shrink-0 rounded-full bg-muted-foreground; }
+  .status-ok::before { @apply bg-success; }
+  .status-warn, .status-bad, .status-busy { @apply text-foreground; }
+  .status-warn::before { @apply bg-warning; }
+  .status-bad::before { @apply bg-destructive; }
   .status-busy::before { @apply bg-brand; animation: pulse-dot 1.4s var(--ease-standard) infinite; }
-  .status-busy { @apply text-foreground; }
 
   .tab-count { @apply ml-1.5 text-caption text-muted-foreground; font-variant-numeric: tabular-nums; }
   .text-link { @apply underline underline-offset-4 decoration-muted-foreground/60 hover:decoration-foreground; }
@@ -266,12 +268,10 @@
   .banner { @apply mb-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-subhead; }
   .banner > svg { @apply mt-0.5 size-4; }
   .banner-error { @apply border-destructive/50 text-destructive; }
-  .banner-close { @apply -m-1.5 grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground; }
+  .banner-close { @apply -my-1.5 -mr-2 text-muted-foreground; }
 
   .connection-list { @apply grid divide-y rounded-xl border md:grid-cols-3 md:divide-x md:divide-y-0; }
   .connection { @apply flex min-w-0 items-center gap-3 px-4 py-3.5; }
-  .connection-state { @apply mt-0.5 flex min-w-0 items-center gap-1.5 text-footnote text-muted-foreground; }
-  .connection-on { @apply text-success; }
 
   .empty-state { @apply flex flex-col items-start gap-4 rounded-xl border border-dashed px-5 py-6; }
   .empty-state p { @apply max-w-[60ch] text-subhead text-muted-foreground; text-wrap: pretty; }
@@ -282,8 +282,9 @@
   .pair-route { @apply mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-subhead text-muted-foreground; }
   .pair-route > [translate] { @apply whitespace-nowrap; }
   .pair-facts { @apply mt-1 text-footnote text-muted-foreground; }
-  .pair-actions { @apply flex shrink-0 items-center gap-2; }
-  .pair-problems { @apply flex items-center gap-1.5 text-footnote text-warning; font-variant-numeric: tabular-nums; }
+  .pair-actions { @apply flex shrink-0 flex-wrap items-center gap-2; }
+  .pair-problems { @apply flex items-center gap-1.5 text-footnote; font-variant-numeric: tabular-nums; }
+  .pair-problems svg { @apply text-warning; }
 
   .event-list { @apply divide-y rounded-xl border text-subhead; }
   .event-list li { @apply flex items-start gap-3 px-4 py-3; }
@@ -300,6 +301,8 @@
   .choice-selected { @apply border-foreground; }
   .choice:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
   .choice input { accent-color: var(--foreground); }
+  .option-list { @apply divide-y border-y; }
+  .option-list > .option-row { @apply py-4; }
 
   .track-title { @apply text-subhead font-medium break-words; }
   .track-meta { @apply text-footnote break-words text-muted-foreground; }
@@ -309,7 +312,8 @@
   .verdict-suspect { @apply text-warning; }
   .verdict-kept { @apply text-muted-foreground; }
 
-  .review-scroll { @apply mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1; }
+  /* The side padding leaves room for a focus ring inside the scroll box. */
+  .review-scroll { @apply -mx-1 mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1; }
   .review-heading { @apply sticky top-0 z-10 flex items-center gap-1 bg-popover py-2 text-subhead font-medium; }
   .review-row { @apply grid gap-x-6 gap-y-2 border-t py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]; content-visibility: auto; contain-intrinsic-size: auto 4.5rem; }
   .review-target { @apply min-w-0; }
@@ -318,9 +322,8 @@
   .review-footer { @apply flex flex-wrap items-center justify-end gap-2 border-t pt-4; }
 
   .compare-summary { @apply flex flex-wrap items-end justify-between gap-4 border-y py-3; }
-  .compare-summary dl { @apply flex flex-wrap gap-x-8 gap-y-2; }
-  .compare-summary dt { @apply text-caption text-muted-foreground; }
-  .compare-summary dd { @apply text-subhead font-medium; font-variant-numeric: tabular-nums; }
+  .compare-summary p { @apply text-footnote text-muted-foreground; font-variant-numeric: tabular-nums; }
+  .compare-service { @apply text-caption text-muted-foreground sm:hidden; }
   .compare-table { @apply w-full border-collapse text-left; }
   .compare-table th { @apply sticky top-0 z-10 bg-popover px-2 py-2 text-caption font-medium text-muted-foreground; }
   .compare-table td { @apply border-t px-2 py-2 align-top text-footnote; }
@@ -335,10 +338,15 @@
 }
 
 @media (max-width: 639px) {
-  /* Two track columns do not fit a phone; the positions and status carry it. */
-  .compare-table th:nth-child(1), .compare-table td:nth-child(1),
-  .compare-table th:nth-child(3), .compare-table td:nth-child(3) { display: none; }
-  .compare-table th:last-child { width: 6.5rem; }
+  /*
+   * Two track columns do not fit a phone. Each row stacks instead: position
+   * and track for one service, then the other, then the status. Each track
+   * cell carries its service name, since the header row is hidden.
+   */
+  .compare-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .compare-table tbody tr { display: grid; grid-template-columns: 2rem minmax(0, 1fr); border-top: 1px solid var(--border); padding-block: 0.5rem; }
+  .compare-table td { border-top: 0; padding-block: 0.25rem; }
+  .compare-table td:last-child { grid-column: 2; }
 }
 
 /*

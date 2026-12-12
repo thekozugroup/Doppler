@@ -39,7 +39,7 @@ docker compose up -d --build
 
 Open <http://localhost:3000>, then:
 
-1. **Account** → upload a `cookies.txt` export from a browser signed in to Apple Music.
+1. **Apple Music sign-in** → upload a `cookies.txt` export from a browser signed in to Apple Music.
 2. **Library** → paste a playlist link and press Add.
 
 That is the whole setup. The first sync starts immediately; after that it runs
@@ -185,7 +185,7 @@ docker compose exec gamdl-downloader gamdl-sync doctor
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Nothing downloads, UI shows "Not signed in" | No cookie file | Upload `cookies.txt` under **Account** |
+| Nothing downloads, UI shows "Not signed in" | No cookie file | Upload `cookies.txt` under **Apple Music sign-in** |
 | Downloads stopped after working for weeks | Cookies expired | Re-export and upload. The UI warns a week ahead |
 | "Apple refused the request (403)" | Wrong storefront, or no active subscription | Check the account has Apple Music, and that the playlist is visible to it |
 | Files owned by `root` on the host | Container runs as root by default | Set `PUID`/`PGID` in `.env` and recreate |

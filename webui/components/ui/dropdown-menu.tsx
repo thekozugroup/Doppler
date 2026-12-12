@@ -38,7 +38,7 @@ function DropdownMenuItem({
     <DropdownMenuPrimitive.Item
       className={cn(
         'relative flex min-h-9 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-subhead outline-none select-none',
-        'data-[highlighted]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+        'data-[highlighted]:bg-foreground data-[highlighted]:text-background data-[highlighted]:[&_svg]:text-background data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         '[&_svg]:size-4 [&_svg]:text-muted-foreground pointer-coarse:min-h-11',
         className,
       )}

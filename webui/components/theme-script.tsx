@@ -1,10 +1,9 @@
 /*
  * Resolves the theme before the browser paints.
  *
- * v1 hard-coded class="dark" on <html> and then corrected it from localStorage
- * inside a useEffect, so anyone on the light theme saw a dark flash on every
- * load. A blocking inline script in <head> is the only way to get this right;
- * it is small, has no dependencies, and runs before first paint.
+ * A blocking inline script in <head> sets the theme class before first paint,
+ * so nobody sees the wrong theme flash on load. It is small and has no
+ * dependencies.
  */
 
 const SCRIPT = `

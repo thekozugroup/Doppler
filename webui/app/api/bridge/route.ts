@@ -152,8 +152,9 @@ export async function POST(request: Request) {
           !body.sourceId ||
           !body.destinationId
         )
-          throw new Error('Choose a source and destination playlist.')
+          throw new Error('Choose a playlist for each service.')
         const source = body.source
+        const createdId = randomUUID()
         await locked(async () => {
           const state = await readState()
           const [sources, destinations] = await Promise.all([
@@ -166,7 +167,7 @@ export async function POST(request: Request) {
           )
           if (!from || !to)
             throw new Error(
-              'Choose playlists from your connected accounts. The destination must be editable.',
+              'One of those playlists is no longer in your account, or cannot be edited. Reload the playlists and choose again.',
             )
           // One writer per destination prevents ping-pong and conflicting mirrors.
           if (
@@ -178,10 +179,10 @@ export async function POST(request: Request) {
             )
           )
             throw new Error(
-              'This playlist already participates in a conflicting pair. Remove that pair before changing its source.',
+              'One of these playlists is already in another pair that would conflict with this one. Remove that pair first.',
             )
           const pair: Pair = {
-            id: randomUUID(),
+            id: createdId,
             name: from.name,
             source,
             sourceId: from.id,
@@ -202,7 +203,8 @@ export async function POST(request: Request) {
           state.pairs.push(pair)
           await saveState(state)
         })
-        return json({ created: true }, 201)
+        // The id lets the page start the first check straight away.
+        return json({ created: true, id: createdId }, 201)
       }
       case 'remove':
       case 'toggle':

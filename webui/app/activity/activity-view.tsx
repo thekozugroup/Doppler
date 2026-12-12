@@ -6,6 +6,7 @@ import { Download, Pause, Play } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -15,15 +16,14 @@ const MAX_LINES = 2000
  * The log view.
  *
  * The daemon writes to /config/logs/downloader.log, which both containers share,
- * so this reads a file rather than shelling out to `docker logs` — that was the
- * only reason the web container ever needed the docker socket. Streaming comes
+ * so this reads a file and the web container needs no docker socket. Streaming comes
  * from Server-Sent Events, with a polling fallback if the stream cannot open.
  */
 export function ActivityPage() {
   const [lines, setLines] = React.useState<string[]>([])
   const [seeded, setSeeded] = React.useState(false)
-  // The route explains WHY there is no log — usually that the downloader has
-  // not started. Dropping that left a bare spinner where an answer belonged.
+  // The route explains why there is no log, usually that the downloader has
+  // not started.
   const [emptyReason, setEmptyReason] = React.useState<string | null>(null)
   const [connected, setConnected] = React.useState(false)
   const [paused, setPaused] = React.useState(false)
@@ -31,8 +31,17 @@ export function ActivityPage() {
   const [follow, setFollow] = React.useState(true)
 
   const viewport = React.useRef<HTMLPreElement>(null)
+  // Read by the stream handlers, which are set up once.
   const pausedRef = React.useRef(paused)
-  pausedRef.current = paused
+  React.useEffect(() => {
+    pausedRef.current = paused
+  }, [paused])
+
+  // A failed playlist on the library page links here with its name as the filter.
+  React.useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('filter')
+    if (wanted) setFilter(wanted)
+  }, [])
 
   // Seed with history, then attach the live stream.
   React.useEffect(() => {
@@ -86,9 +95,8 @@ export function ActivityPage() {
         })
       }
 
-      // The route emits named frames (`event: log`), and `onmessage` fires only
-      // for unnamed ones — so binding it alone meant the stream connected,
-      // reported "Live", and then delivered nothing for the rest of the session.
+      // The route emits named frames (`event: log`). `onmessage` fires only
+      // for unnamed ones, so the named events are bound as well.
       source.addEventListener('log', append)
       source.addEventListener('info', append)
       source.onmessage = append
@@ -135,15 +143,16 @@ export function ActivityPage() {
     <div className="mx-auto flex h-[calc(100dvh-12.5rem)] min-h-96 w-full max-w-[64rem] flex-col gap-4 md:h-[calc(100dvh-10.5rem)]">
       <PageHeader title="Activity">
         <p role="status" className={cn('status', !paused && connected && 'status-ok')}>
-          <span className="text-foreground">{state}</span>
+          {state}
         </p>
       </PageHeader>
 
       <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-0 flex-1 sm:max-w-xs">
-          <label htmlFor="log-filter" className="mb-1.5 block text-footnote text-muted-foreground">
+        {/* On a phone the field takes the full row and the buttons sit below it. */}
+        <div className="min-w-0 basis-full sm:max-w-xs sm:flex-1 sm:basis-auto">
+          <Label htmlFor="log-filter" className="mb-2 block">
             Show lines containing
-          </label>
+          </Label>
           <Input
             id="log-filter"
             type="search"
@@ -155,14 +164,13 @@ export function ActivityPage() {
         </div>
         <Button
           variant="secondary"
-          className="h-10"
+          size="field"
           onClick={() => setPaused((value) => !value)}
-          aria-pressed={paused}
         >
           {paused ? <Play /> : <Pause />}
           {paused ? 'Resume updates' : 'Pause updates'}
         </Button>
-        <Button variant="secondary" className="h-10" onClick={download} disabled={lines.length === 0}>
+        <Button variant="secondary" size="field" onClick={download} disabled={lines.length === 0}>
           <Download />
           Download log
         </Button>

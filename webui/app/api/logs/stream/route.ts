@@ -37,7 +37,7 @@ export async function GET(request: Request) {
 
       const initial = await readTextTail(DOWNLOADER_LOG, INITIAL_LINES)
       if (initial === null) {
-        send('info', `No log file at ${DOWNLOADER_LOG} yet — waiting for the downloader to start.`)
+        send('info', `No log file at ${DOWNLOADER_LOG} yet. Waiting for the downloader to start.`)
       } else {
         send('log', initial)
         offset = (await fsp.stat(DOWNLOADER_LOG).catch(() => null))?.size ?? 0

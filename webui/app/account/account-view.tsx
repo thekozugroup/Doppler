@@ -1,9 +1,10 @@
 'use client'
 
 import * as React from 'react'
+import Link from 'next/link'
 import { toast } from 'sonner'
 
-import { Spinner, Upload } from '@/components/icons'
+import { Check, Spinner, Upload } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import {
@@ -18,22 +19,25 @@ import {
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, ApiError, type CookieState } from '@/lib/api'
-import { formatRelative } from '@/lib/format'
+import { formatRelativeInline } from '@/lib/format'
 import { cn } from '@/lib/utils'
-
-/** formatRelative starts with a capital for standalone use; mid-sentence it should not. */
-const inSentence = (text: string) => (/^\d|^[A-Z][a-z]{2} \d/.test(text) ? `on ${text}` : text.toLowerCase())
 
 export function AccountPage() {
   const [state, setState] = React.useState<CookieState | null>(null)
+  const [loadError, setLoadError] = React.useState('')
   const [uploading, setUploading] = React.useState(false)
+  // The result of the last upload, shown under the button that caused it.
+  const [uploadError, setUploadError] = React.useState('')
+  const [uploaded, setUploaded] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement>(null)
 
   const load = React.useCallback(async () => {
     try {
       setState(await api.cookies())
-    } catch {
-      setState({ exists: false, activeFile: null, updatedAt: null, soonestExpiry: null, daysUntilExpiry: null, expired: false })
+      setLoadError('')
+    } catch (err) {
+      // Not knowing is different from "not signed in", so it is not shown as that.
+      setLoadError(err instanceof ApiError ? err.message : 'The server did not answer.')
     }
   }, [])
 
@@ -43,17 +47,18 @@ export function AccountPage() {
 
   const upload = async (file: File) => {
     setUploading(true)
+    setUploadError('')
+    setUploaded(false)
     try {
       await api.uploadCookies(file)
-      toast.success('Signed in to Apple Music', { description: 'Downloads start on the next sync.' })
+      setUploaded(true)
       await load()
     } catch (err) {
-      toast.error('That file was not accepted', {
-        description:
-          err instanceof ApiError
-            ? err.message
-            : 'It should be a Netscape-format cookies.txt export.',
-      })
+      setUploadError(
+        err instanceof ApiError
+          ? err.message
+          : 'That file was not accepted. It should be a cookies.txt export in Netscape format.',
+      )
     } finally {
       setUploading(false)
       if (inputRef.current) inputRef.current.value = ''
@@ -63,10 +68,11 @@ export function AccountPage() {
   const remove = async () => {
     try {
       await api.deleteCookies()
+      setUploaded(false)
       toast.success('Sign-in removed')
       await load()
     } catch (err) {
-      toast.error('Could not remove the cookie file', {
+      toast.error('The sign-in was not removed', {
         description: err instanceof ApiError ? err.message : undefined,
       })
     }
@@ -89,30 +95,38 @@ export function AccountPage() {
     <div className="page">
       <PageHeader
         title="Apple Music sign-in"
-        lede="The downloader signs in with cookies exported from your browser. They last a few months, then need replacing."
+        lede="The downloader signs in with cookies exported from your browser. They last a few months, then need replacing. Playlist sync uses a separate connection, set up on the Playlist sync page."
       />
 
       <section aria-label="Sign-in status" className="flex flex-col gap-4">
-        {!state ? (
+        {loadError && !state ? (
+          <div role="alert">
+            <p className="status status-bad text-callout font-medium">Sign-in status could not be loaded</p>
+            <p className="form-help mt-1">{loadError}</p>
+            <Button variant="secondary" className="mt-3" onClick={() => void load()}>
+              Try again
+            </Button>
+          </div>
+        ) : !state ? (
           <Skeleton className="h-12" />
         ) : (
           <div role="status">
             <p
               className={cn(
-                'status text-callout',
+                'status text-callout font-medium',
                 healthy && !expiring ? 'status-ok' : expiring ? 'status-warn' : 'status-bad',
               )}
             >
-              <span className="font-medium text-foreground">{title}</span>
+              {title}
             </p>
             <p className="form-help mt-1">
               {!state.exists ? (
                 'Downloads cannot start until you upload a cookies.txt file.'
               ) : (
                 <>
-                  Uploaded {inSentence(formatRelative(state.updatedAt))}.
+                  Uploaded {formatRelativeInline(state.updatedAt)}.
                   {state.soonestExpiry
-                    ? ` ${expired ? 'Expired' : 'Expires'} ${inSentence(formatRelative(state.soonestExpiry))}.`
+                    ? ` ${expired ? 'Expired' : 'Expires'} ${formatRelativeInline(state.soonestExpiry)}.`
                     : ''}
                 </>
               )}
@@ -134,7 +148,10 @@ export function AccountPage() {
               if (file) void upload(file)
             }}
           />
-          <Button onClick={() => inputRef.current?.click()} disabled={uploading}>
+          <Button
+            onClick={() => inputRef.current?.click()}
+            disabled={uploading || (Boolean(loadError) && !state)}
+          >
             {uploading ? <Spinner /> : <Upload />}
             {uploading ? 'Uploading…' : state?.exists ? 'Replace cookies.txt' : 'Upload cookies.txt'}
           </Button>
@@ -164,6 +181,23 @@ export function AccountPage() {
                 </DialogFooter>
               </DialogContent>
             </Dialog>
+          ) : null}
+        </div>
+        <div aria-live="polite" className="empty:hidden">
+          {uploadError ? (
+            <p role="alert" className="form-error">
+              {uploadError}
+            </p>
+          ) : uploaded ? (
+            <p className="form-result">
+              <Check className="mt-0.5 size-4 shrink-0" />
+              <span>
+                Signed in. Downloads start at the next scheduled check.{' '}
+                <Link href="/" className="text-link text-foreground">
+                  Go to Library
+                </Link>
+              </span>
+            </p>
           ) : null}
         </div>
       </section>
