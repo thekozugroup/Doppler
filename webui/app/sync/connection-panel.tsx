@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { describedBy, Field } from '@/components/ui/field'
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -80,6 +81,7 @@ export function ConnectionPanel({
   const connect = () => {
     if (provider === 'apple' && !developerToken.trim()) {
       setTokenError('Paste your MusicKit developer token first.')
+      document.getElementById('developer-token')?.focus()
       return
     }
     return run(async () => {
@@ -127,66 +129,72 @@ export function ConnectionPanel({
               ? 'Disconnecting removes the saved sign-in from the config folder. Playlists and pairs are not changed. To revoke access completely, also remove Gamdl in your account’s connected-apps settings.'
               : provider === 'apple'
                 ? 'Playlist access uses MusicKit and is separate from the downloader’s cookies. You need an Apple Developer account and an Apple Music subscription.'
-                : 'Sign in with Google to read your YouTube playlists and apply the changes you approve.'}
+                : 'Sign in with Google to read your YouTube Music playlists and apply the changes you approve.'}
           </DialogDescription>
         </DialogHeader>
-        {!connected && provider === 'apple' ? (
-          <Field
-            label="MusicKit developer token"
-            htmlFor="developer-token"
-            error={tokenError}
-            help={
-              <>
-                A signed token you generate from your MusicKit key. It is stored in the config
-                folder, readable only by its owner. The signing key itself is never needed here.{' '}
-                <a
-                  href="https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-link text-foreground"
-                >
-                  How to generate one
-                  <ArrowUpRight className="ml-0.5 inline size-3" />
-                  <span className="sr-only"> (opens in a new tab)</span>
-                </a>
-              </>
-            }
-          >
-            <Input
-              id="developer-token"
-              type="password"
-              value={developerToken}
-              onChange={(event) => {
-                setDeveloperToken(event.target.value)
-                setTokenError('')
-              }}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="eyJhbGciOi…"
-              aria-invalid={tokenError ? true : undefined}
-              aria-describedby={describedBy('developer-token', {
-                help: true,
-                error: Boolean(tokenError),
-              })}
-            />
-          </Field>
-        ) : null}
-        {!connected && needsSetup ? (
-          <div className="inline-note">
-            <p className="font-medium">Google sign-in is not set up yet</p>
-            <p className="mt-1 text-muted-foreground">
-              Create a Google OAuth web client with the YouTube Data API enabled, then set{' '}
-              <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code> and{' '}
-              <code>WEBUI_BASE_URL</code> in <code>.env</code>, then restart the web UI container.
-              Full steps are in <code>docs/CROSS_PLATFORM_SYNC.md</code>.
+        <DialogBody className="space-y-5">
+          {!connected && provider === 'apple' ? (
+            <Field
+              label="MusicKit developer token"
+              htmlFor="developer-token"
+              error={tokenError}
+              help={
+                <>
+                  A signed token you generate from your MusicKit key. It is stored in the config
+                  folder, readable only by its owner. The signing key itself is never needed here.{' '}
+                  <a
+                    href="https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-link text-foreground"
+                  >
+                    How to generate one
+                    <ArrowUpRight className="ml-0.5 inline size-3" />
+                    <span className="sr-only"> (opens in a new tab)</span>
+                  </a>
+                </>
+              }
+            >
+              <Input
+                id="developer-token"
+                type="password"
+                value={developerToken}
+                onChange={(event) => {
+                  setDeveloperToken(event.target.value)
+                  setTokenError('')
+                }}
+                // The field is not in a form, so Enter is given its usual meaning here.
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !busy) void connect()
+                }}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="eyJhbGciOi…"
+                aria-invalid={tokenError ? true : undefined}
+                aria-describedby={describedBy('developer-token', {
+                  help: true,
+                  error: Boolean(tokenError),
+                })}
+              />
+            </Field>
+          ) : null}
+          {!connected && needsSetup ? (
+            <div className="inline-note">
+              <p className="font-medium">Google sign-in is not set up yet</p>
+              <p className="mt-1 text-muted-foreground">
+                Create a Google OAuth web client with the YouTube Data API enabled, then set{' '}
+                <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code> and{' '}
+                <code>WEBUI_BASE_URL</code> in <code>.env</code>, then restart the web UI container.
+                Full steps are in <code>docs/CROSS_PLATFORM_SYNC.md</code>.
+              </p>
+            </div>
+          ) : null}
+          {error ? (
+            <p role="alert" className="form-error">
+              {error}
             </p>
-          </div>
-        ) : null}
-        {error ? (
-          <p role="alert" className="form-error">
-            {error}
-          </p>
-        ) : null}
+          ) : null}
+        </DialogBody>
         <DialogFooter>
           <Button variant="secondary" busy={busy} onClick={onClose}>
             {connected ? 'Keep connected' : 'Cancel'}

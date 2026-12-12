@@ -41,8 +41,10 @@ export function AccountPage() {
 
   const load = React.useCallback(async () => {
     try {
-      setState(await api.cookies())
+      const loaded = await api.cookies()
+      setState(loaded)
       setLoadError('')
+      return loaded
     } catch (err) {
       // Not knowing is different from "not signed in", so it is not shown as that.
       setLoadError(err instanceof ApiError ? err.message : 'The web UI did not answer.')
@@ -65,9 +67,16 @@ export function AccountPage() {
         (result) => result.requested,
         () => false,
       )
-      setUploaded(started ? 'checking' : 'saved')
       // The top bar and Library read the sign-in state from the shared status.
-      await Promise.all([load(), refreshStatus()])
+      // Both are read before the result is shown, so it is said once and correctly.
+      const [saved] = await Promise.all([load(), refreshStatus()])
+      if (saved?.expired) {
+        setUploadError(
+          'That file was saved, but its cookies have already expired. Sign in at music.apple.com again, then export and upload a fresh file.',
+        )
+        return
+      }
+      setUploaded(started ? 'checking' : 'saved')
     } catch (err) {
       setUploadError(
         err instanceof ApiError

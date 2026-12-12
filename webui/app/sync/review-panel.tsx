@@ -14,6 +14,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -116,9 +117,9 @@ function Addition({
               </label>
               <Select
                 value={match.target?.id || ''}
-                onValueChange={(target) => {
-                  if (!working) handlers.onChoose(match, index, target)
-                }}
+                // Held while another action runs, as the buttons beside it are.
+                disabled={working}
+                onValueChange={(target) => handlers.onChoose(match, index, target)}
               >
                 <SelectTrigger id={selectId} className="review-select">
                   <SelectValue placeholder="Choose a recording" />
@@ -214,6 +215,7 @@ function Problem({
                 </label>
                 <Select
                   value={choice}
+                  disabled={working}
                   onValueChange={(value) => {
                     setChoice(value)
                     setUnchosen(false)
@@ -353,7 +355,7 @@ export function ReviewPanel({
         if (!open && !working) handlers.onClose()
       }}
     >
-      <DialogContent className="flex flex-col sm:max-w-3xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Review “{pair.name}”</DialogTitle>
           <DialogDescription>
@@ -379,13 +381,15 @@ export function ReviewPanel({
           ) : null}
           {note ? <p className="inline-note">{note}</p> : null}
         </div>
-        {plan.error || error ? (
+        {/* What just failed comes first; an older stored error must not hide it. */}
+        {error ? (
           <p role="alert" className="form-error">
-            {plan.error || error}
+            {error}
           </p>
         ) : null}
+        {plan.error && plan.error !== error ? <p className="form-error">{plan.error}</p> : null}
         <Tabs value={tab} onValueChange={setTab} className="review-body">
-          <TabsList>
+          <TabsList aria-label="What to review">
             <TabsTrigger value="changes">
               Changes <span className="tab-count">{changes}</span>
             </TabsTrigger>
@@ -474,7 +478,7 @@ export function ReviewPanel({
             })}
           </TabsContent>
         </Tabs>
-        <div className="review-footer">
+        <DialogFooter>
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" className="track-meta mr-auto tnum">
             {undecided > 0
@@ -504,7 +508,7 @@ export function ReviewPanel({
               {busy === 'apply' ? 'Applying…' : `Apply ${formatCount(changes, 'change')}`}
             </Button>
           ) : null}
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

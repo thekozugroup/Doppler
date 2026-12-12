@@ -53,6 +53,10 @@ const PATH_FIELDS = {
   singleDiscFileTemplate: 'Enter a file pattern, for example {track} {title}.',
 } as const
 type PathField = keyof typeof PATH_FIELDS
+/** Settings that are typed. After a failed save they keep what was typed, to correct or send again. */
+const TYPED = new Set<keyof Settings>([...(Object.keys(PATH_FIELDS) as PathField[]), 'concurrency'])
+/** Where the playlist folder is while it follows the music folder. */
+const playlistsIn = (musicFolder: string) => `${musicFolder.replace(/\/$/, '')}/playlists`
 
 /*
  * Settings save as they are changed: a switch or a choice at once, a text
@@ -61,7 +65,7 @@ type PathField = keyof typeof PATH_FIELDS
  */
 export function SettingsPage() {
   const [settings, setSettings] = React.useState<Settings | null>(null)
-  const [loadFailed, setLoadFailed] = React.useState(false)
+  const [loadError, setLoadError] = React.useState('')
   // Saves sent and not yet answered, and whether any has been answered.
   const [pending, setPending] = React.useState(0)
   const [savedOnce, setSavedOnce] = React.useState(false)
@@ -77,11 +81,11 @@ export function SettingsPage() {
       const loaded = await api.settings()
       stored.current = loaded
       setSettings(loaded)
-      setLoadFailed(false)
-    } catch {
+      setLoadError('')
+    } catch (err) {
       // `settings` stays null, so nothing can be saved over a configuration
       // that was never read.
-      setLoadFailed(true)
+      setLoadError(err instanceof ApiError ? err.message : 'The web UI did not answer.')
     }
   }, [])
 
@@ -105,7 +109,7 @@ export function SettingsPage() {
         setErrors((current) => {
           const next = { ...current }
           for (const key of Object.keys(next) as (keyof Settings)[])
-            if (key in changes || !(key in PATH_FIELDS)) delete next[key]
+            if (key in changes || !TYPED.has(key)) delete next[key]
           return next
         })
         setSavedOnce(true)
@@ -141,6 +145,22 @@ export function SettingsPage() {
   const edit = (changes: Partial<Settings>) =>
     setSettings((previous) => (previous ? { ...previous, ...changes } : previous))
 
+  /**
+   * Whether the playlist folder follows the music folder: it does while it is
+   * the "playlists" folder inside it, in what is typed or in what is stored.
+   * The stored pair is checked too, so the link survives the music folder
+   * being emptied and typed again.
+   */
+  const follows = () => {
+    const saved = stored.current
+    if (!settings || !saved) return false
+    return (
+      settings.playlistM3uDir === playlistsIn(settings.outputLocation) ||
+      (settings.playlistM3uDir === saved.playlistM3uDir &&
+        saved.playlistM3uDir === playlistsIn(saved.outputLocation))
+    )
+  }
+
   /** A text field when focus leaves it: saved if it changed and is not empty. */
   const commitPaths = () => {
     if (!settings || !stored.current) return
@@ -149,7 +169,7 @@ export function SettingsPage() {
     // The playlist folder follows the music folder while that is typed. With
     // the music folder emptied, what followed is not a folder anyone chose, so
     // it goes back to the stored one and is not saved.
-    const followed = !settings.outputLocation.trim() && settings.playlistM3uDir === '/playlists'
+    const followed = follows() && !settings.outputLocation.trim()
     const current = followed
       ? { ...settings, playlistM3uDir: stored.current.playlistM3uDir }
       : settings
@@ -195,13 +215,13 @@ export function SettingsPage() {
     autoComplete: 'off',
   })
 
-  if (loadFailed) {
+  if (loadError) {
     return (
       <div className="page">
         <PageHeader title="Settings" />
         <div className="empty-state" role="alert">
           <p className="empty-title">Settings could not be loaded</p>
-          <p>Nothing has been changed. Check that the web UI is running, then try again.</p>
+          <p>{loadError} Nothing has been changed.</p>
           <Button variant="secondary" onClick={() => void load()}>
             Try again
           </Button>
@@ -265,7 +285,10 @@ export function SettingsPage() {
             value={settings.concurrency}
             min={1}
             max={8}
-            onCommit={(value) => update('concurrency', value)}
+            onCommit={(value) => {
+              edit({ concurrency: value })
+              persist({ concurrency: value }, true)
+            }}
           />
         </SettingRow>
       </SettingGroup>
@@ -357,14 +380,9 @@ export function SettingsPage() {
               const next = event.target.value
               // The playlist folder normally lives inside the library. Keep it
               // following along unless it has been pointed somewhere else.
-              const wasDefault =
-                settings.playlistM3uDir ===
-                `${settings.outputLocation.replace(/\/$/, '')}/playlists`
               edit({
                 outputLocation: next,
-                playlistM3uDir: wasDefault
-                  ? `${next.replace(/\/$/, '')}/playlists`
-                  : settings.playlistM3uDir,
+                playlistM3uDir: follows() ? playlistsIn(next) : settings.playlistM3uDir,
               })
             }}
           />

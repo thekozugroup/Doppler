@@ -35,18 +35,15 @@ export function PlaylistRow({
   playlist,
   onRemove,
   onCheck,
-  removing,
   checking,
   checkBusy,
   offline,
   signInNoticed,
-  removeError,
+  actionError,
 }: {
   playlist: Playlist
   onRemove: (url: string) => void
   onCheck: (url: string) => void
-  /** The row is being removed. */
-  removing?: boolean
   /** A check of this playlist was asked for and has not started yet. */
   checking?: boolean
   /** Another playlist's check is being asked for, so this one has to wait. */
@@ -55,8 +52,8 @@ export function PlaylistRow({
   offline?: boolean
   /** The page already says the sign-in needs replacing, with a button to do it. */
   signInNoticed?: boolean
-  /** Why the last attempt to remove this playlist failed. */
-  removeError?: string
+  /** Why the last check or removal asked for on this row failed. */
+  actionError?: string
 }) {
   const downloading = playlist.status === 'running' && !offline
   const status =
@@ -74,10 +71,7 @@ export function PlaylistRow({
   return (
     <li
       data-playlist={playlist.url}
-      className={cn(
-        'flex flex-wrap items-center gap-x-2 py-3.5 pr-2 pl-4',
-        removing && 'pointer-events-none opacity-50',
-      )}
+      className="flex flex-wrap items-center gap-x-2 py-3.5 pr-2 pl-4"
     >
       <div className="min-w-0 flex-1">
         <p className="text-callout font-medium wrap-anywhere">{playlist.name}</p>
@@ -166,18 +160,20 @@ export function PlaylistRow({
 
       {/* Below the name and the buttons, at the full width of the row. */}
       {showProgress ? (
-        <div
-          className="mt-2 h-1 max-w-sm basis-full overflow-hidden rounded-full bg-muted"
-          role="progressbar"
-          aria-valuenow={progress.current}
-          aria-valuemin={0}
-          aria-valuemax={progress.total}
-          aria-label={`${playlist.name} download progress`}
-        >
+        <div className="basis-full pt-2">
           <div
-            className="h-full rounded-full bg-brand transition-[width] duration-200 ease-standard"
-            style={{ width: `${percent}%` }}
-          />
+            className="h-1 max-w-sm overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-valuenow={progress.current}
+            aria-valuemin={0}
+            aria-valuemax={progress.total}
+            aria-label={`${playlist.name} download progress`}
+          >
+            <div
+              className="h-full rounded-full bg-brand transition-[width] duration-200 ease-standard"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
         </div>
       ) : playlist.lastError ? (
         <p
@@ -208,9 +204,9 @@ export function PlaylistRow({
           )}
         </p>
       ) : null}
-      {removeError ? (
+      {actionError ? (
         <p role="alert" className="row-error basis-full pr-2">
-          {removeError}
+          {actionError}
         </p>
       ) : null}
     </li>

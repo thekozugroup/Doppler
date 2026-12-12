@@ -13,7 +13,12 @@ import { cn } from '@/lib/utils'
  */
 
 /** The ids of the row a control sits in, so a group control can name itself. */
-const RowIds = React.createContext<{ labelledBy?: string; describedBy?: string }>({})
+const RowIds = React.createContext<{
+  labelledBy?: string
+  describedBy?: string
+  /** The row is showing why its value was not saved. */
+  invalid?: boolean
+}>({})
 
 export function SettingGroup({
   title,
@@ -71,6 +76,7 @@ export function SettingRow({
       describedBy:
         [description ? descriptionId : '', error ? errorId : ''].filter(Boolean).join(' ') ||
         undefined,
+      invalid: Boolean(error),
     }),
     [htmlFor, labelId, description, descriptionId, error, errorId],
   )
@@ -150,7 +156,7 @@ function RowSwitch({
     <Switch
       id={id}
       aria-describedby={row.describedBy}
-      aria-invalid={row.describedBy?.includes('-error') || undefined}
+      aria-invalid={row.invalid || undefined}
       checked={checked}
       onCheckedChange={onChange}
     />
@@ -208,6 +214,7 @@ export function SegmentedControl<T extends string>({
       role="radiogroup"
       aria-labelledby={labelledBy ?? row.labelledBy}
       aria-describedby={row.describedBy}
+      aria-invalid={row.invalid || undefined}
       className={cn(
         'max-w-full gap-1 rounded-3xl bg-muted p-1',
         // A row of many options does not fit a phone: even columns there.
@@ -285,7 +292,9 @@ export function NumberField({
   const commit = () => {
     setEditing(false)
     const parsed = Number(draft)
-    if (!Number.isFinite(parsed)) {
+    // An emptied box is not an answer: Number('') is 0, which would be saved
+    // as the lowest value allowed.
+    if (!draft.trim() || !Number.isFinite(parsed)) {
       setDraft(String(value))
       return
     }
@@ -302,6 +311,7 @@ export function NumberField({
       type="number"
       inputMode="numeric"
       aria-describedby={row.describedBy}
+      aria-invalid={row.invalid || undefined}
       value={draft}
       min={min}
       max={max}

@@ -182,6 +182,11 @@ export function SyncPage() {
   const [panel, setPanel] = React.useState<Panel | null>(null)
   // Shown inside the review dialog, where a page banner would be covered.
   const [reviewNote, setReviewNote] = React.useState('')
+  // Why a pair was not removed, shown in its own confirmation.
+  const [removeError, setRemoveError] = React.useState('')
+  // Read by an action that finishes later, to see what is open by then.
+  const panelRef = React.useRef<Panel | null>(null)
+  panelRef.current = panel
   React.useEffect(() => {
     const query = new URLSearchParams(window.location.search)
     if (query.get('connected')) setNotice('YouTube Music is connected.')
@@ -219,6 +224,9 @@ export function SyncPage() {
   const close = () => {
     setPanel(null)
     setReviewNote('')
+    // What a dialog reported is not repeated on the page once it is closed.
+    setError('')
+    setRemoveError('')
   }
   /** Opens a dialog. An error from an earlier action is not about what it shows. */
   const open = (next: Panel) => {
@@ -239,14 +247,32 @@ export function SyncPage() {
         const plan = await action<Plan>('preview', { id: pair.id })
         const problems = plan.issues?.length || 0
         if (plan.additions.length + plan.removals.length + problems) {
-          setNotice('')
-          setPanel({ kind: 'review', pairId: pair.id })
+          // Another dialog opened meanwhile is left alone. The row then
+          // offers the review.
+          setNotice(panelRef.current ? `“${pair.name}” has changes to review.` : '')
+          if (!panelRef.current) setPanel({ kind: 'review', pairId: pair.id })
         } else
           setNotice(`“${pair.name}” is the same on both services. Nothing to add, remove or fix.`)
       },
       starting,
       pair.name,
     )
+  const remove = async (pair: Pair) => {
+    setRemoveError('')
+    setBusy('remove')
+    try {
+      await action('remove', { id: pair.id })
+      // The list is read again first. The row that opened the dialog is then
+      // gone, so closing sends focus to the page content.
+      await refreshBridge()
+      close()
+      setNotice(`“${pair.name}” removed.`)
+    } catch (err) {
+      setRemoveError(message(err, 'The pair was not removed. Try again.'))
+    } finally {
+      setBusy('')
+    }
+  }
   const toggle = (pair: Pair) =>
     run(
       `toggle:${pair.id}`,
@@ -503,7 +529,13 @@ export function SyncPage() {
           status={snapshot.ai}
           presets={snapshot.presets}
           onClose={close}
-          onSaved={() => saved('Verifier model saved. It is used from the next check.')}
+          onSaved={(enabled) =>
+            saved(
+              enabled
+                ? 'Verifier model saved. It is used from the next check.'
+                : 'Verifier model saved. It is off, so checks use the built-in rules only.',
+            )
+          }
         />
       ) : null}
       {panel?.kind === 'compare' && active ? (
@@ -533,9 +565,9 @@ export function SyncPage() {
                 changed.
               </DialogDescription>
             </DialogHeader>
-            {error ? (
+            {removeError ? (
               <p role="alert" className="form-error">
-                {error}
+                {removeError}
               </p>
             ) : null}
             <DialogFooter>
@@ -545,16 +577,7 @@ export function SyncPage() {
               <Button
                 variant="destructive"
                 pending={busy === 'remove'}
-                onClick={() =>
-                  void run('remove', async () => {
-                    await action('remove', { id: active.id })
-                    // The list is read again first. The row that opened this
-                    // dialog is then gone, so closing sends focus to the page content.
-                    await refreshBridge()
-                    close()
-                    setNotice(`“${active.name}” removed.`)
-                  })
-                }
+                onClick={() => void remove(active)}
               >
                 {busy === 'remove' ? 'Removing…' : 'Remove pair'}
               </Button>

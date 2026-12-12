@@ -52,7 +52,8 @@ export interface Memory {
   searches?: Record<string, { at: string; candidates: Track[] }>
 }
 const memoryFile = (pairId: string) => {
-  if (!/^[A-Za-z0-9_-]{1,80}$/.test(pairId)) throw new Error('Playlist pair not found.')
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(pairId))
+    throw new Error('That pair no longer exists. Reload the page.')
   return path.join(BRIDGE_DIR, 'pairs', `${pairId}.json`)
 }
 export async function readMemory(pairId: string): Promise<Memory> {

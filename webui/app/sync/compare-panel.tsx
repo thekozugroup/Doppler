@@ -81,7 +81,7 @@ export function ComparePanel({
   const absent = <span className="track-meta">Not in this playlist</span>
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex flex-col sm:max-w-4xl">
+      <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Compare “{pair.name}”</DialogTitle>
           <DialogDescription>

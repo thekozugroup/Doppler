@@ -22,12 +22,12 @@ export function LibraryPage() {
   const [url, setUrl] = React.useState('')
   const [adding, setAdding] = React.useState(false)
   const [urlError, setUrlError] = React.useState<string | null>(null)
-  const [removing, setRemoving] = React.useState<string | null>(null)
   const [checking, setChecking] = React.useState(false)
   // The playlist whose own check was asked for, until the downloader picks it up.
   const [checkingUrl, setCheckingUrl] = React.useState<string | null>(null)
-  // Why a playlist was not removed, shown on its row until the next attempt.
-  const [removeErrors, setRemoveErrors] = React.useState<Record<string, string>>({})
+  // Why a row's own action (check or remove) failed, shown on the row until the next attempt.
+  const [rowErrors, setRowErrors] = React.useState<Record<string, string>>({})
+  const clearRowError = (target: string) => setRowErrors(({ [target]: _cleared, ...rest }) => rest)
 
   const playlists = data?.playlists ?? []
   // What stands between a request and a download, if anything.
@@ -69,8 +69,7 @@ export function LibraryPage() {
   }
 
   const removePlaylist = async (target: string) => {
-    setRemoving(target)
-    setRemoveErrors(({ [target]: _cleared, ...rest }) => rest)
+    clearRowError(target)
     // Optimistic: the row disappears immediately and comes back if the server
     // disagrees, so the UI never feels like it ignored the click.
     const previous = data
@@ -88,15 +87,14 @@ export function LibraryPage() {
     } catch (err) {
       if (previous) mutate(() => previous)
       // The reason stays on the row, which is back in the list.
-      setRemoveErrors((current) => ({
+      setRowErrors((current) => ({
         ...current,
         [target]:
           err instanceof ApiError
-            ? `Not removed. ${err.message}`
-            : 'Not removed, because the web UI did not answer. Try again.',
+            ? err.message
+            : 'The playlist was not removed, because the web UI did not answer. Try again.',
       }))
     } finally {
-      setRemoving(null)
       // Focus returns to the button that was used, once its row is back.
       requestAnimationFrame(() =>
         document
@@ -108,6 +106,7 @@ export function LibraryPage() {
 
   const checkOne = async (target: string) => {
     if (checkingUrl) return
+    clearRowError(target)
     setCheckingUrl(target)
     try {
       await api.sync([target])
@@ -118,9 +117,14 @@ export function LibraryPage() {
       await new Promise((resolve) => setTimeout(resolve, 1500))
       await refresh()
     } catch (err) {
-      toast.error('The check was not started', {
-        description: err instanceof ApiError ? err.message : undefined,
-      })
+      // On the row, like every other failure of a row's own action.
+      setRowErrors((current) => ({
+        ...current,
+        [target]:
+          err instanceof ApiError
+            ? err.message
+            : 'The check was not started, because the web UI did not answer. Try again.',
+      }))
     } finally {
       setCheckingUrl(null)
     }
@@ -209,7 +213,12 @@ export function LibraryPage() {
             ) : null}
           </div>
           {playlists.length > 0 ? (
-            <Button variant="secondary" onClick={checkAll} pending={checking}>
+            <Button
+              variant="secondary"
+              onClick={checkAll}
+              busy={Boolean(checkingUrl)}
+              pending={checking}
+            >
               {checking ? null : <Refresh />}
               Check all now
             </Button>
@@ -221,6 +230,13 @@ export function LibraryPage() {
           {loading ? 'Loading playlists' : error ? '' : formatCount(playlists.length, 'playlist')}
         </div>
 
+        {/* The list stays, marked as possibly out of date, when a later refresh fails. */}
+        {error && data ? (
+          <p role="alert" className="row-error mb-3">
+            This list is not updating. {error}
+          </p>
+        ) : null}
+
         {loading ? (
           <ul className="group-list" aria-hidden="true">
             {Array.from({ length: 3 }, (_, i) => (
@@ -230,7 +246,7 @@ export function LibraryPage() {
               </li>
             ))}
           </ul>
-        ) : error ? (
+        ) : error && !data ? (
           <div className="empty-state" role="alert">
             <p className="empty-title">The playlist list could not be loaded</p>
             <p>{error}</p>
@@ -257,14 +273,13 @@ export function LibraryPage() {
                   playlist={playlist}
                   onRemove={(target) => void removePlaylist(target)}
                   onCheck={(target) => void checkOne(target)}
-                  removing={removing === playlist.url}
                   checking={checkingUrl === playlist.url}
                   checkBusy={Boolean(checkingUrl) || checking}
                   offline={!data?.downloader.alive}
                   signInNoticed={Boolean(
                     data?.downloader.alive && (!data.cookies.exists || data.cookies.expired),
                   )}
-                  removeError={removeErrors[playlist.url]}
+                  actionError={rowErrors[playlist.url]}
                 />
               ))}
           </ul>

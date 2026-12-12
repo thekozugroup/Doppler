@@ -1,4 +1,5 @@
 // Browser-side helpers for the sync screens.
+import { sessionEnded, UNREACHABLE } from '@/lib/api'
 import type { AiPreset, AiStatus } from '@/lib/bridge/ai'
 import type { BridgeState, Plan, Provider } from '@/lib/bridge/types'
 
@@ -8,7 +9,6 @@ export interface Snapshot extends BridgeState {
   ai: AiStatus
   presets: AiPreset[]
 }
-const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, then try again.'
 
 /** A request that never got an answer is reported in words, not as "Failed to fetch". */
 async function send(input: string, init: RequestInit): Promise<Response> {
@@ -19,13 +19,7 @@ async function send(input: string, init: RequestInit): Promise<Response> {
   }
 }
 async function read<T>(response: Response, fallback: string): Promise<T> {
-  // The session ended while the page was open: go back to sign-in.
-  if (response.status === 401) {
-    window.location.assign(
-      `/sign-in?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
-    )
-    throw new Error('Your session ended. Sign in again.')
-  }
+  if (response.status === 401) throw new Error(sessionEnded())
   const body = await response.json().catch(() => null)
   if (!response.ok || body === null) throw new Error((body && body.error) || fallback)
   return body as T

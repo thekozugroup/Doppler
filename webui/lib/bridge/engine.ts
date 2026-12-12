@@ -444,7 +444,7 @@ export async function previewPair(
   return locked(async () => {
     const state = await readState()
     const pair = state.pairs.find((p) => p.id === id)
-    if (!pair) throw new Error('Playlist pair not found.')
+    if (!pair) throw new Error('That pair no longer exists. Reload the page.')
     return check(state, pair, factory)
   })
 }

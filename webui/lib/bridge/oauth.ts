@@ -13,7 +13,7 @@ export function oauthConfig(): {
   const base = process.env.WEBUI_BASE_URL
   if (!clientId || !clientSecret || !base)
     throw new Error(
-      'Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and WEBUI_BASE_URL to enable YouTube sign-in. See docs/CROSS_PLATFORM_SYNC.md.',
+      'Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and WEBUI_BASE_URL to enable YouTube Music sign-in. See docs/CROSS_PLATFORM_SYNC.md.',
     )
   const url = new URL(base)
   if (

@@ -95,6 +95,13 @@
 
 ### Fixed
 
+- Emptying "Playlists at a time" in Settings no longer saves 1.
+- A check that finishes on one pair no longer replaces a dialog that is open
+  for another pair.
+- Uploading a cookies.txt whose cookies have already expired is reported as
+  such instead of "Signed in".
+- The top bar no longer keeps showing the last status after the web UI stops
+  answering.
 - Clearing the Music folder in Settings no longer saves `/playlists` as the
   Playlist folder.
 

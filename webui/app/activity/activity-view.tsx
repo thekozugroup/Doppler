@@ -25,6 +25,8 @@ export function ActivityPage() {
   // The route explains why there is no log, usually that the downloader has
   // not started.
   const [emptyReason, setEmptyReason] = React.useState<string | null>(null)
+  // The last fallback request for the log failed, so what is shown is not current.
+  const [stalled, setStalled] = React.useState(false)
   const [connected, setConnected] = React.useState(false)
   const [paused, setPaused] = React.useState(false)
   const [filter, setFilter] = React.useState('')
@@ -74,8 +76,11 @@ export function ActivityPage() {
         if (pausedRef.current || document.hidden) return
         void api
           .logs(600)
-          .then((result) => setLines(result.logs ? result.logs.split('\n') : []))
-          .catch(() => undefined)
+          .then((result) => {
+            setLines(result.logs ? result.logs.split('\n') : [])
+            setStalled(false)
+          })
+          .catch(() => setStalled(true))
       }, 10_000)
     }
 
@@ -135,12 +140,25 @@ export function ActivityPage() {
     URL.revokeObjectURL(href)
   }
 
-  const state = paused ? 'Paused' : connected ? 'Live' : 'Updating every 10 seconds'
+  const state = paused
+    ? 'Paused'
+    : connected
+      ? 'Live'
+      : stalled
+        ? 'Not updating. The web UI cannot be reached.'
+        : 'Updating every 10 seconds'
 
   return (
     <div className="page page-wide page-fill">
       <PageHeader title="Activity">
-        <p role="status" className={cn('status', !paused && connected && 'status-ok')}>
+        <p
+          role="status"
+          className={cn(
+            'status',
+            !paused && connected && 'status-ok',
+            !paused && !connected && stalled && 'status-bad',
+          )}
+        >
           {state}
         </p>
       </PageHeader>
@@ -188,8 +206,10 @@ export function ActivityPage() {
         <pre
           ref={viewport}
           tabIndex={0}
-          // A <pre> needs a role for its label to be announced.
-          role="log"
+          // A named region, and deliberately not a live one: the log is one
+          // block of text, so each new line would have the whole of it read
+          // again. The status in the page header says whether it is updating.
+          role="region"
           aria-label="Downloader log output"
           onScroll={(event) => {
             const element = event.currentTarget
@@ -202,7 +222,10 @@ export function ActivityPage() {
         >
           {visible.length === 0 ? (
             <span className="font-sans text-subhead text-muted-foreground">
-              {filter ? (
+              {lines.length === 0 && emptyReason ? (
+                // Nothing to filter: the reason there is no log comes first.
+                emptyReason
+              ) : filter ? (
                 // A filter matching nothing is a settled state, not a loading one.
                 <>
                   No lines contain “{filter}”.{' '}
@@ -217,8 +240,6 @@ export function ActivityPage() {
                     Show all lines
                   </Button>
                 </>
-              ) : emptyReason ? (
-                emptyReason
               ) : seeded ? (
                 'Nothing logged yet. Lines appear here as the downloader works.'
               ) : (

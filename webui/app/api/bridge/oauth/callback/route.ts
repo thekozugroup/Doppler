@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
     // There is no known address to send the browser back to, so this is a
     // plain page of text.
     return new NextResponse(
-      'YouTube Music sign-in is not set up on this server. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and WEBUI_BASE_URL in .env, restart, then connect again from the Playlist sync page.',
+      'YouTube Music sign-in is not set up on this server. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and WEBUI_BASE_URL in .env, restart the web UI container, then connect again from the Playlist sync page.',
       { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } },
     )
   }

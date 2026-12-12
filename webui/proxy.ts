@@ -8,7 +8,7 @@ import type { NextRequest } from 'next/server'
 
 // Comparisons go through a SHA-256 digest first: equal-length buffers compared
 // byte-by-byte in full, so neither length nor prefix leaks through timing.
-async function timingSafeEqual(a: string, b: string): Promise<boolean> {
+export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
   const encoder = new TextEncoder()
   const [da, db] = await Promise.all([
     crypto.subtle.digest('SHA-256', encoder.encode(a)),

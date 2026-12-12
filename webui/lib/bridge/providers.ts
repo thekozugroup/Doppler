@@ -373,7 +373,7 @@ export class YoutubeProvider implements MusicProvider {
     do {
       if (seen.has(token))
         throw new Error(
-          'YouTube sent the same page of results twice, so the list could not be read. Select Check now again later.',
+          'YouTube Music sent the same page of results twice, so the list could not be read. Select Check now again later.',
         )
       seen.add(token)
       const page = await this.call<YouTubePage>(resource, {
@@ -383,7 +383,7 @@ export class YoutubeProvider implements MusicProvider {
       })
       if (!Array.isArray(page.items))
         throw new Error(
-          'YouTube sent an incomplete playlist. No changes were sent. Select Check now again later.',
+          'YouTube Music sent an incomplete playlist. No changes were sent. Select Check now again later.',
         )
       items.push(...page.items)
       token = page.nextPageToken || ''
@@ -459,7 +459,7 @@ export class YoutubeProvider implements MusicProvider {
   async remove(_playlistId: string, track: Track): Promise<void> {
     if (!track.entryId)
       throw new Error(
-        'That entry is no longer in the YouTube playlist. Select Check now to see the current list.',
+        'That entry is no longer in the YouTube Music playlist. Select Check now to see the current list.',
       )
     await this.call('playlistItems', { id: track.entryId }, { method: 'DELETE' })
   }

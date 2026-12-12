@@ -178,7 +178,12 @@ function DownloaderStatus() {
   // Where the next question gets answered: the log, or the sign-in page.
   let target = { href: '/activity', name: 'the activity log' }
 
-  if (data) {
+  if (error) {
+    // Checked first: an earlier answer still held must not be shown as current.
+    tone = 'status-bad'
+    // An error answer means the web UI is there, so it is not called unreachable.
+    label = unreachable ? 'Web UI unreachable' : 'Status unavailable'
+  } else if (data) {
     const running = data.summary.running
     if (!data.downloader.alive) {
       tone = 'status-bad'
@@ -195,10 +200,6 @@ function DownloaderStatus() {
       tone = 'status-ok'
       label = 'Downloader ready'
     }
-  } else if (error) {
-    tone = 'status-bad'
-    // An error answer means the web UI is there, so it is not called unreachable.
-    label = unreachable ? 'Web UI unreachable' : 'Status unavailable'
   }
 
   return (

@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/select'
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -34,7 +35,8 @@ export function VerifierPanel({
   status: AiStatus
   presets: AiPreset[]
   onClose(): void
-  onSaved(): void
+  /** `enabled` says whether the saved model is switched on for checks. */
+  onSaved(enabled: boolean): void
 }) {
   const [preset, setPreset] = React.useState(
     status.baseUrl ? status.preset : presets[0]?.id || 'custom',
@@ -101,146 +103,134 @@ export function VerifierPanel({
           </DialogDescription>
         </DialogHeader>
         <form
-          className="space-y-4"
+          className="dialog-form"
           noValidate
           onSubmit={(event) => {
             event.preventDefault()
             void run('save', true, async () => {
               await action('ai-save', { ...form, enabled })
-              onSaved()
+              onSaved(enabled)
             })
           }}
         >
-          <Field label="Provider" htmlFor="ai-preset" help={current?.note}>
-            <Select
-              value={preset}
-              onValueChange={(id) => {
-                const next = presets.find((item) => item.id === id)
-                setPreset(id)
-                setModels([])
-                if (next && id !== 'custom') {
-                  setBaseUrl(next.baseUrl)
-                  setModel(next.model)
-                  setMissing({})
-                }
-              }}
-            >
-              <SelectTrigger
-                id="ai-preset"
-                aria-describedby={describedBy('ai-preset', { help: Boolean(current?.note) })}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {presets.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    {item.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Base URL" htmlFor="ai-url" error={missing.url}>
-            <Input
-              id="ai-url"
-              type="url"
-              inputMode="url"
-              value={baseUrl}
-              onChange={(event) => {
-                setBaseUrl(event.target.value)
-                setPreset('custom')
-                setMissing((current) => ({ ...current, url: undefined }))
-              }}
-              placeholder="https://api.example.com/v1"
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={missing.url ? true : undefined}
-              aria-describedby={describedBy('ai-url', { error: Boolean(missing.url) })}
-            />
-          </Field>
-          <Field
-            label={`API key${current?.keyless ? ' (optional)' : ''}`}
-            htmlFor="ai-key"
-            help="Stored in the config folder, readable only by its owner, and never sent back to the browser. Changing the base URL discards a saved key."
-          >
-            <Input
-              id="ai-key"
-              type="password"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              placeholder={keySaved ? 'Saved. Leave blank to keep it' : 'sk-…'}
-              autoComplete="off"
-              spellCheck={false}
-              aria-describedby={describedBy('ai-key', { help: true })}
-            />
-          </Field>
-          <Field label="Model" htmlFor="ai-model" error={missing.model}>
-            <div className="flex gap-2">
-              <Input
-                id="ai-model"
-                value={model}
-                onChange={(event) => {
-                  setModel(event.target.value)
-                  setMissing((current) => ({ ...current, model: undefined }))
+          <DialogBody className="space-y-4">
+            <Field label="Provider" htmlFor="ai-preset" help={current?.note}>
+              <Select
+                value={preset}
+                onValueChange={(id) => {
+                  const next = presets.find((item) => item.id === id)
+                  setPreset(id)
+                  setModels([])
+                  if (next && id !== 'custom') {
+                    setBaseUrl(next.baseUrl)
+                    setModel(next.model)
+                    setMissing({})
+                  }
                 }}
-                list="ai-models"
-                placeholder="gpt-4o-mini"
+              >
+                <SelectTrigger
+                  id="ai-preset"
+                  aria-describedby={describedBy('ai-preset', { help: Boolean(current?.note) })}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {presets.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Base URL" htmlFor="ai-url" error={missing.url}>
+              <Input
+                id="ai-url"
+                type="url"
+                inputMode="url"
+                value={baseUrl}
+                onChange={(event) => {
+                  setBaseUrl(event.target.value)
+                  setPreset('custom')
+                  setMissing((current) => ({ ...current, url: undefined }))
+                }}
+                placeholder="https://api.example.com/v1"
                 autoComplete="off"
                 spellCheck={false}
-                aria-invalid={missing.model ? true : undefined}
-                aria-describedby={describedBy('ai-model', { error: Boolean(missing.model) })}
+                aria-invalid={missing.url ? true : undefined}
+                aria-describedby={describedBy('ai-url', { error: Boolean(missing.url) })}
               />
-              <datalist id="ai-models">
-                {models.map((id) => (
-                  <option key={id} value={id} />
-                ))}
-              </datalist>
-              <Button
-                variant="secondary"
-                size="field"
-                busy={working}
-                pending={busy === 'models'}
-                onClick={() =>
-                  void run('models', false, async () => {
-                    const body = await action<{ models: string[] }>('ai-models', form)
-                    setModels(body.models)
-                    setResult(
-                      body.models.length
-                        ? `${formatCount(body.models.length, 'model')} available. Start typing in the Model field to pick one.`
-                        : 'The endpoint listed no models. Type the model name.',
-                    )
-                  })
-                }
-              >
-                List models
-              </Button>
+            </Field>
+            <Field
+              label={`API key${current?.keyless ? ' (optional)' : ''}`}
+              htmlFor="ai-key"
+              help="Stored in the config folder, readable only by its owner, and never sent back to the browser. Changing the base URL discards a saved key."
+            >
+              <Input
+                id="ai-key"
+                type="password"
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value)}
+                placeholder={keySaved ? 'Saved. Leave blank to keep it' : 'sk-…'}
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={describedBy('ai-key', { help: true })}
+              />
+            </Field>
+            <Field label="Model" htmlFor="ai-model" error={missing.model}>
+              <div className="flex gap-2">
+                <Input
+                  id="ai-model"
+                  value={model}
+                  onChange={(event) => {
+                    setModel(event.target.value)
+                    setMissing((current) => ({ ...current, model: undefined }))
+                  }}
+                  list="ai-models"
+                  placeholder="gpt-4o-mini"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={missing.model ? true : undefined}
+                  aria-describedby={describedBy('ai-model', { error: Boolean(missing.model) })}
+                />
+                <datalist id="ai-models">
+                  {models.map((id) => (
+                    <option key={id} value={id} />
+                  ))}
+                </datalist>
+                <Button
+                  variant="secondary"
+                  size="field"
+                  busy={working}
+                  pending={busy === 'models'}
+                  onClick={() =>
+                    void run('models', false, async () => {
+                      const body = await action<{ models: string[] }>('ai-models', form)
+                      setModels(body.models)
+                      setResult(
+                        body.models.length
+                          ? `${formatCount(body.models.length, 'model')} available. Start typing in the Model field to pick one.`
+                          : 'The endpoint listed no models. Type the model name.',
+                      )
+                    })
+                  }
+                >
+                  List models
+                </Button>
+              </div>
+            </Field>
+            <div className="option-list">
+              <SettingSwitch
+                label="Use the verifier model during checks"
+                description="When off, only the built-in rules run. Each recording is sent once: its title, artist, album and year go to the endpoint above."
+                checked={enabled}
+                onChange={setEnabled}
+              />
             </div>
-          </Field>
-          <div className="option-list">
-            <SettingSwitch
-              label="Use the verifier model during checks"
-              description="When off, only the built-in rules run. Each recording is sent once: its title, artist, album and year go to the endpoint above."
-              checked={enabled}
-              onChange={setEnabled}
-            />
-          </div>
-          {error ? (
-            <p role="alert" className="form-error">
-              {error}
-            </p>
-          ) : null}
-          {/* Always in the dialog, so a result that appears later is announced. */}
-          <div role="status" className="empty:hidden">
-            {result ? (
-              <p className="form-result">
-                <Check className="mt-0.5 size-4" />
-                {result}
-              </p>
-            ) : null}
-          </div>
-          <DialogFooter className="sm:justify-between">
+            {/* Beside what it tests, so the footer holds only the two ways to finish. */}
             <Button
               variant="secondary"
+              size="sm"
               busy={working}
               pending={busy === 'test'}
               onClick={() =>
@@ -252,14 +242,28 @@ export function VerifierPanel({
             >
               {busy === 'test' ? 'Testing…' : 'Test connection'}
             </Button>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button variant="secondary" busy={working} onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" busy={working} pending={busy === 'save'}>
-                Save verifier model
-              </Button>
+            {error ? (
+              <p role="alert" className="form-error">
+                {error}
+              </p>
+            ) : null}
+            {/* Always in the dialog, so a result that appears later is announced. */}
+            <div role="status" className="empty:hidden">
+              {result ? (
+                <p className="form-result">
+                  <Check className="mt-0.5 size-4" />
+                  {result}
+                </p>
+              ) : null}
             </div>
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="secondary" busy={working} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" busy={working} pending={busy === 'save'}>
+              Save verifier model
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

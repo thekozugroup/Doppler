@@ -7,7 +7,6 @@ import { atomicWriteJson } from './fsx.ts'
 
 const SYNC_NOW = 'sync-now'
 const RELOAD = 'reload'
-const CANCEL = 'cancel'
 
 async function emit(name: string, payload: Record<string, unknown> = {}): Promise<void> {
   await atomicWriteJson(path.join(CONTROL_DIR, name), payload)
@@ -20,8 +19,4 @@ export async function requestSync(urls?: string[]): Promise<void> {
 
 export async function requestReload(): Promise<void> {
   await emit(RELOAD)
-}
-
-export async function requestCancel(): Promise<void> {
-  await emit(CANCEL)
 }

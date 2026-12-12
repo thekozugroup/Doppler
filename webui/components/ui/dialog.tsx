@@ -61,6 +61,13 @@ function DialogContent({
           if (opener.current?.isConnected) opener.current.focus()
           else focusContent()
         }}
+        // Focus that wraps from the last control back to the first is moved
+        // without scrolling, which can leave the focused control outside the
+        // part of the dialog that is in view.
+        onFocus={(event) => {
+          if (event.target !== event.currentTarget)
+            event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }}
         // Escape closes one layer at a time. With a list or menu open inside
         // the dialog, it closes that and leaves the dialog alone.
         onEscapeKeyDown={(event) => {
@@ -73,8 +80,10 @@ function DialogContent({
             event.preventDefault()
         }}
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 grid max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-5',
-          'overflow-y-auto overscroll-contain rounded-3xl border outline-none bg-popover p-5 text-popover-foreground sm:p-6',
+          // A column: the header and the footer keep their place, and only a
+          // DialogBody between them scrolls.
+          'dialog fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-5',
+          'overflow-hidden rounded-3xl border outline-none bg-popover p-5 text-popover-foreground sm:p-6',
           'duration-200 ease-standard data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.98]',
           'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98]',
           className,
@@ -98,18 +107,18 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return <div className={cn('flex flex-col gap-1.5', className)} {...props} />
 }
 
+/**
+ * The part of a dialog that scrolls when it is taller than the window. The
+ * footer sits outside it, so the way to finish is always in view and never
+ * covers a control. The padding leaves room for focus rings at the edges.
+ */
+function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
+  return <div className={cn('dialog-body', className)} {...props} />
+}
+
+/** The dialog's actions, in a row that wraps. A `<p>` inside it is a note for them. */
 function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
-  return (
-    <div
-      // Stays in view while a long dialog scrolls under it, so the way to
-      // finish is never below the fold. The margins cancel the dialog's padding.
-      className={cn(
-        'sticky bottom-0 z-10 -mx-5 -mb-5 flex flex-col-reverse gap-2 border-t bg-popover px-5 py-4 sm:-mx-6 sm:-mb-6 sm:flex-row sm:justify-end sm:px-6',
-        className,
-      )}
-      {...props}
-    />
-  )
+  return <div className={cn('dialog-footer', className)} {...props} />
 }
 
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
@@ -135,6 +144,7 @@ export {
   DialogClose,
   DialogContent,
   DialogHeader,
+  DialogBody,
   DialogFooter,
   DialogTitle,
   DialogDescription,

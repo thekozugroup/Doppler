@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/select'
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -137,8 +138,11 @@ export function PairForm({
     setError('')
     if (!pair && (!sourceId || !destinationId)) {
       setUnchosen({ source: !sourceId, destination: !destinationId })
-      // Focus goes to the first list that still needs a choice.
-      document.getElementById(sourceId ? 'destination-playlist' : 'source-playlist')?.focus()
+      // Focus goes to the first list that still needs a choice, or, when a
+      // list is empty and so cannot be used, to the button that reloads it.
+      const first = sourceId ? 'destination-playlist' : 'source-playlist'
+      const list = document.getElementById(first)
+      ;(list?.matches(':disabled') ? document.getElementById('reload-playlists') : list)?.focus()
       return
     }
     setBusy(true)
@@ -190,217 +194,237 @@ export function PairForm({
             )}
           </DialogDescription>
         </DialogHeader>
-        <form className="space-y-6" noValidate onSubmit={submit}>
-          {!pair ? (
-            <>
-              <div>
-                <p id="leading-service" className="form-legend">
-                  Leading service
-                </p>
-                <SegmentedControl<Provider>
-                  labelledBy="leading-service"
-                  value={source}
-                  options={[
-                    { value: 'apple', label: providerName('apple') },
-                    { value: 'youtube', label: providerName('youtube') },
-                  ]}
-                  onChange={(service) => {
-                    setSource(service)
-                    setSourceId('')
-                    setDestinationId('')
-                    setUnchosen({})
-                  }}
-                />
-              </div>
-              {loading ? (
-                <div className="space-y-4" aria-busy="true" aria-label="Loading playlists">
-                  <Skeleton className="h-16" />
-                  <Skeleton className="h-16" />
-                </div>
-              ) : loadError ? (
-                <div role="alert" className="space-y-3">
-                  <p className="form-error">{loadError}</p>
-                  <Button variant="secondary" size="sm" onClick={() => void load()}>
-                    Reload playlists
-                  </Button>
-                </div>
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-start">
-                  {(
-                    [
-                      ['source', source, sourceId, setSourceId, playlists[source]],
-                      [
-                        'destination',
-                        destination,
-                        destinationId,
-                        setDestinationId,
-                        playlists[destination].filter((p) => p.editable),
-                      ],
-                    ] as const
-                  ).map(([role, service, value, setValue, options], index) => (
-                    <React.Fragment key={role}>
-                      {index === 1 ? (
-                        // Below a label and as tall as a field, so the arrow sits level with the two lists.
-                        <span className="mt-7 hidden h-10 place-items-center text-muted-foreground sm:grid">
-                          <ArrowRight className="size-4" />
-                        </span>
-                      ) : null}
-                      <Field
-                        htmlFor={`${role}-playlist`}
-                        error={unchosen[role] ? 'Choose a playlist.' : undefined}
-                        label={
-                          <>
-                            {role === 'source' ? 'Leads' : 'Follows'} ·{' '}
-                            <span translate="no">{providerName(service)}</span>
-                          </>
-                        }
-                      >
-                        <Select
-                          value={value}
-                          onValueChange={(id) => {
-                            setValue(id)
-                            setUnchosen((current) => ({ ...current, [role]: false }))
-                          }}
-                          disabled={!options.length}
-                        >
-                          <SelectTrigger
-                            id={`${role}-playlist`}
-                            aria-invalid={unchosen[role] ? true : undefined}
-                            aria-describedby={describedBy(`${role}-playlist`, {
-                              error: Boolean(unchosen[role]),
-                            })}
-                          >
-                            <SelectValue
-                              placeholder={
-                                options.length ? 'Choose a playlist…' : 'No playlists found'
-                              }
-                            />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {options.map((playlist) => (
-                              <SelectItem key={playlist.id} value={playlist.id}>
-                                {playlist.name}
-                                {playlist.count !== undefined ? (
-                                  <span className="text-muted-foreground">
-                                    {' '}
-                                    · {formatCount(playlist.count, 'track')}
-                                  </span>
-                                ) : null}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                    </React.Fragment>
-                  ))}
-                  <p className="form-help sm:col-span-3">
-                    Both playlists must already exist. The following playlist must be one you can
-                    edit.
+        <form className="dialog-form" noValidate onSubmit={submit}>
+          <DialogBody className="space-y-6">
+            {!pair ? (
+              <>
+                <div>
+                  <p id="leading-service" className="form-legend">
+                    Leading service
                   </p>
+                  <SegmentedControl<Provider>
+                    labelledBy="leading-service"
+                    value={source}
+                    options={[
+                      { value: 'apple', label: providerName('apple') },
+                      { value: 'youtube', label: providerName('youtube') },
+                    ]}
+                    onChange={(service) => {
+                      setSource(service)
+                      setSourceId('')
+                      setDestinationId('')
+                      setUnchosen({})
+                    }}
+                  />
                 </div>
-              )}
-            </>
-          ) : null}
-          <fieldset className="space-y-2">
-            <legend className="form-legend">What to sync</legend>
-            <Choice<'add' | 'mirror'>
-              name="mode"
-              value="mirror"
-              current={mode}
-              onChange={setMode}
-              title="Additions and removals"
-            >
-              The following playlist ends up with the same tracks as the leading one.
-            </Choice>
-            <Choice<'add' | 'mirror'>
-              name="mode"
-              value="add"
-              current={mode}
-              onChange={setMode}
-              title="Additions only"
-            >
-              New tracks are copied over. Nothing is ever removed.
-            </Choice>
-            {appleRemoval ? (
-              <p className="inline-note">
-                Apple Music does not let apps remove playlist tracks. Removals are listed for you to
-                make in Apple Music, and the other changes wait until you have.
-              </p>
+                {loading ? (
+                  <div className="space-y-4" aria-busy="true" aria-label="Loading playlists">
+                    <Skeleton className="h-16" />
+                    <Skeleton className="h-16" />
+                  </div>
+                ) : loadError ? (
+                  <div role="alert" className="space-y-3">
+                    <p className="form-error">{loadError}</p>
+                    <Button variant="secondary" size="sm" onClick={() => void load()}>
+                      Reload playlists
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-start">
+                    {(
+                      [
+                        ['source', source, sourceId, setSourceId, playlists[source]],
+                        [
+                          'destination',
+                          destination,
+                          destinationId,
+                          setDestinationId,
+                          playlists[destination].filter((p) => p.editable),
+                        ],
+                      ] as const
+                    ).map(([role, service, value, setValue, options], index) => (
+                      <React.Fragment key={role}>
+                        {index === 1 ? (
+                          // Below a label and as tall as a field, so the arrow sits level with the two lists.
+                          <span className="mt-7 hidden h-10 place-items-center text-muted-foreground sm:grid">
+                            <ArrowRight className="size-4" />
+                          </span>
+                        ) : null}
+                        <Field
+                          htmlFor={`${role}-playlist`}
+                          error={
+                            options.length
+                              ? unchosen[role]
+                                ? 'Choose a playlist.'
+                                : undefined
+                              : `No playlists ${role === 'destination' ? 'you can edit ' : ''}were found on ${providerName(service)}. Create one there, then select Reload playlists.`
+                          }
+                          label={
+                            <>
+                              {role === 'source' ? 'Leads' : 'Follows'} ·{' '}
+                              <span translate="no">{providerName(service)}</span>
+                            </>
+                          }
+                        >
+                          <Select
+                            value={value}
+                            onValueChange={(id) => {
+                              setValue(id)
+                              setUnchosen((current) => ({ ...current, [role]: false }))
+                            }}
+                            disabled={!options.length}
+                          >
+                            <SelectTrigger
+                              id={`${role}-playlist`}
+                              aria-invalid={unchosen[role] ? true : undefined}
+                              aria-describedby={describedBy(`${role}-playlist`, {
+                                error: Boolean(unchosen[role]) || !options.length,
+                              })}
+                            >
+                              <SelectValue
+                                placeholder={
+                                  options.length ? 'Choose a playlist…' : 'No playlists found'
+                                }
+                              />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {options.map((playlist) => (
+                                <SelectItem key={playlist.id} value={playlist.id}>
+                                  {playlist.name}
+                                  {playlist.count !== undefined ? (
+                                    <span className="text-muted-foreground">
+                                      {' '}
+                                      · {formatCount(playlist.count, 'track')}
+                                    </span>
+                                  ) : null}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </Field>
+                      </React.Fragment>
+                    ))}
+                    <p className="form-help sm:col-span-3">
+                      Both playlists must already exist. The following playlist must be one you can
+                      edit.
+                    </p>
+                    {playlists[source].length &&
+                    playlists[destination].some((p) => p.editable) ? null : (
+                      <Button
+                        id="reload-playlists"
+                        variant="secondary"
+                        size="sm"
+                        className="justify-self-start sm:col-span-3"
+                        onClick={() => void load()}
+                      >
+                        Reload playlists
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </>
             ) : null}
-          </fieldset>
-          <fieldset className="space-y-2">
-            <legend className="form-legend">Applying changes</legend>
-            <Choice<Auto>
-              name="auto"
-              value="off"
-              current={applying}
-              onChange={setAuto}
-              title="Review everything"
-            >
-              Hourly checks list the changes. Nothing is written until you apply them.
-            </Choice>
-            <Choice<Auto>
-              name="auto"
-              value="additions"
-              current={applying}
-              onChange={setAuto}
-              title="Add verified tracks automatically"
-            >
-              Tracks with a confident match that pass the original-release check are added as they
-              appear. Anything uncertain, and every removal, waits for you.
-            </Choice>
-            {canAutoRemove ? (
+            <fieldset className="space-y-2">
+              <legend className="form-legend">What to sync</legend>
+              <Choice<'add' | 'mirror'>
+                name="mode"
+                value="mirror"
+                current={mode}
+                onChange={setMode}
+                title="Additions and removals"
+              >
+                The following playlist ends up with the same tracks as the leading one.
+              </Choice>
+              <Choice<'add' | 'mirror'>
+                name="mode"
+                value="add"
+                current={mode}
+                onChange={setMode}
+                title="Additions only"
+              >
+                New tracks are copied over. Nothing is ever removed.
+              </Choice>
+              {appleRemoval ? (
+                <p className="inline-note">
+                  Apple Music does not let apps remove playlist tracks. Removals are listed for you
+                  to make in Apple Music, and the other changes wait until you have.
+                </p>
+              ) : null}
+            </fieldset>
+            <fieldset className="space-y-2">
+              <legend className="form-legend">Applying changes</legend>
               <Choice<Auto>
                 name="auto"
-                value="all"
+                value="off"
                 current={applying}
                 onChange={setAuto}
-                title="Add and remove automatically"
+                title="Review everything"
               >
-                As above, and removals are applied too, unless a single check would remove more than
-                a quarter of the playlist.
+                Hourly checks list the changes. Nothing is written until you apply them.
               </Choice>
-            ) : null}
-          </fieldset>
-          <div className="option-list">
-            <SettingSwitch
-              label="Original releases only"
-              description={`Flags compilations, best-ofs, remixes, live versions, covers and re-recordings, ${
-                verifierOn
-                  ? 'using the built-in rules and the verifier model.'
-                  : 'using the built-in rules. Set up a verifier model to catch the cases rules miss.'
-              }`}
-              checked={eraCheck}
-              onChange={setEraCheck}
-            />
-            <SettingSwitch
-              label="Download the Apple Music playlist"
-              description={
-                <>
-                  Adds it to Library, so its tracks are downloaded and its <code>.m3u8</code> file
-                  is rewritten whenever the playlist changes.
-                  {pair?.downloadUrl
-                    ? ' Turning this off stops playlist sync from starting downloads. To stop downloading the playlist, remove it in Library.'
-                    : null}
-                </>
-              }
-              checked={download}
-              onChange={setDownload}
-            />
-            {pair && kept > 0 ? (
+              <Choice<Auto>
+                name="auto"
+                value="additions"
+                current={applying}
+                onChange={setAuto}
+                title="Add verified tracks automatically"
+              >
+                Tracks with a confident match that pass the original-release check are added as they
+                appear. Anything uncertain, and every removal, waits for you.
+              </Choice>
+              {canAutoRemove ? (
+                <Choice<Auto>
+                  name="auto"
+                  value="all"
+                  current={applying}
+                  onChange={setAuto}
+                  title="Add and remove automatically"
+                >
+                  As above, and removals are applied too, unless a single check would remove more
+                  than a quarter of the playlist.
+                </Choice>
+              ) : null}
+            </fieldset>
+            <div className="option-list">
               <SettingSwitch
-                label={`Forget ${formatCount(kept, 'remembered decision')}`}
-                description="Tracks you skipped or kept as they are will be offered again at the next check. Applies when you save."
-                checked={forget}
-                onChange={setForget}
+                label="Original releases only"
+                description={`Flags compilations, best-ofs, remixes, live versions, covers and re-recordings, ${
+                  verifierOn
+                    ? 'using the built-in rules and the verifier model.'
+                    : 'using the built-in rules. Set up a verifier model to catch the cases rules miss.'
+                }`}
+                checked={eraCheck}
+                onChange={setEraCheck}
               />
+              <SettingSwitch
+                label="Download the Apple Music playlist"
+                description={
+                  <>
+                    Adds it to Library, so its tracks are downloaded and its <code>.m3u8</code> file
+                    is rewritten whenever the playlist changes.
+                    {pair?.downloadUrl
+                      ? ' Turning this off stops playlist sync from starting downloads. To stop downloading the playlist, remove it in Library.'
+                      : null}
+                  </>
+                }
+                checked={download}
+                onChange={setDownload}
+              />
+              {pair && kept > 0 ? (
+                <SettingSwitch
+                  label={`Forget ${formatCount(kept, 'remembered decision')}`}
+                  description="Tracks you skipped or kept as they are will be offered again at the next check. Applies when you save."
+                  checked={forget}
+                  onChange={setForget}
+                />
+              ) : null}
+            </div>
+            {error ? (
+              <p role="alert" className="form-error">
+                {error}
+              </p>
             ) : null}
-          </div>
-          {error ? (
-            <p role="alert" className="form-error">
-              {error}
-            </p>
-          ) : null}
+          </DialogBody>
           <DialogFooter>
             <Button variant="secondary" onClick={onClose} busy={busy}>
               Cancel

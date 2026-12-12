@@ -286,7 +286,9 @@
   .pair-problems { @apply flex items-center gap-1.5 text-footnote; @apply tabular-nums; }
   .pair-problems svg { @apply text-warning; }
 
-  .event-row { @apply flex items-start gap-3 px-4 py-3 text-subhead; }
+  /* On a phone the time goes under the message, which then has the full width. */
+  .event-row { @apply flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3 text-subhead sm:flex-nowrap; }
+  .event-row > time { @apply basis-full pl-7 sm:basis-auto sm:pl-0; }
 
   .form-legend { @apply mb-2 text-subhead font-medium; }
   .form-help { @apply text-footnote text-muted-foreground; @apply text-pretty; }
@@ -323,8 +325,11 @@
   .review-target { @apply min-w-0; }
   .review-actions { @apply mt-2 flex flex-wrap items-center gap-2; }
   .review-empty { @apply py-10 text-center text-subhead text-muted-foreground; @apply text-balance; }
-  .review-footer { @apply flex flex-wrap items-center justify-end gap-2 border-t pt-4; }
-  .review-footer > p { @apply mr-auto basis-full sm:basis-auto; }
+  .dialog-body { @apply -mx-5 -my-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-1 empty:hidden sm:-mx-6 sm:px-6; }
+  /* A form that fills a dialog: its fields scroll and its buttons do not. */
+  .dialog-form { @apply flex min-h-0 flex-1 flex-col gap-5; }
+  .dialog-footer { @apply flex shrink-0 flex-wrap items-center justify-end gap-2 border-t pt-4; }
+  .dialog-footer > p { @apply mr-auto basis-full sm:basis-auto; }
   .review-label { @apply basis-full text-caption text-muted-foreground; }
 
   .compare-summary { @apply flex flex-wrap items-end justify-between gap-4 border-y py-3; }
@@ -352,10 +357,12 @@
 
 /*
  * A short window (a phone on its side, or a page zoomed to 400%) has no room
- * for a list that scrolls inside a dialog between a fixed header and footer.
- * There the whole dialog scrolls instead.
+ * for a part that scrolls inside a dialog between a fixed header and footer.
+ * There the whole dialog scrolls instead, with its buttons at the end.
  */
-@media (max-height: 40rem) {
+@media (max-height: 30rem) {
+  .dialog { overflow-y: auto; overscroll-behavior: contain; }
+  .dialog-body, .dialog-form { flex: none; overflow: visible; }
   .review-body { flex: none; }
   .review-scroll { flex: none; overflow: visible; }
   .review-heading { position: static; }

@@ -112,14 +112,27 @@ export class ApiError extends Error {
   }
 }
 
+/** Said whenever a request gets no answer at all. */
+export const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, then try again.'
+
+/** The session ended while the page was open: go back to sign-in, and return here after it. */
+export function sessionEnded(): string {
+  window.location.assign(
+    `/sign-in?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+  )
+  return 'Your session ended. Sign in again.'
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
-    response = await fetch(path, { cache: 'no-store', ...init })
+    // `no-cache` asks the server every time and lets it answer "unchanged",
+    // which the polled routes do with an ETag.
+    response = await fetch(path, { cache: 'no-cache', ...init })
   } catch {
     // A rejected fetch means the browser could not reach the server at all,
     // usually because the container is restarting.
-    throw new ApiError('The web UI cannot be reached. Check that it is running, then try again.', 0)
+    throw new ApiError(UNREACHABLE, 0)
   }
 
   const text = await response.text()
@@ -132,12 +145,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
   }
 
-  // The session ended while the page was open: go back to sign-in.
   if (response.status === 401 && typeof window !== 'undefined') {
-    window.location.assign(
-      `/sign-in?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
-    )
-    throw new ApiError('Your session ended. Sign in again.', 401)
+    throw new ApiError(sessionEnded(), 401)
   }
 
   if (!response.ok) {
