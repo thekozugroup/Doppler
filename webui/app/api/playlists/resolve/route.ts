@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { fetchPlaylistMetadata, isPlaylistUrl } from '@/lib/apple-music'
 import { writeNameCacheEntry } from '@/lib/store'
+import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error: 'The web UI could not read that request. Reload the page, then try again.',
-        detail: error instanceof Error ? error.message : String(error),
+        detail: errorDetail(error),
       },
       { status: 400 },
     )
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
       {
         error:
           'The playlist name was found but could not be saved. Check that the config folder is writable, then try again.',
-        detail: error instanceof Error ? error.message : String(error),
+        detail: errorDetail(error),
       },
       { status: 500 },
     )

@@ -1,5 +1,6 @@
 'use client'
 
+import { errorMessage } from '@/lib/api'
 import * as React from 'react'
 import { Check } from '@/components/icons'
 import { SettingSwitch } from '@/components/setting-row'
@@ -24,7 +25,7 @@ import {
 } from '@/components/ui/dialog'
 import type { AiPreset, AiStatus } from '@/lib/bridge/ai'
 import { formatCount } from '@/lib/format'
-import { action, message } from './api'
+import { action } from './api'
 
 export function VerifierPanel({
   status,
@@ -80,12 +81,18 @@ export function VerifierPanel({
     try {
       await fn()
     } catch (err) {
-      setError(message(err, 'That did not work. Try again.'))
+      setError(errorMessage(err, 'That did not work. Try again.'))
     } finally {
       setBusy('')
     }
   }
   const working = Boolean(busy)
+  // A result or an error can appear below the part of the form that is in
+  // view. It is scrolled to, so pressing a button is seen to do something.
+  const outcome = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    if (error || result) outcome.current?.scrollIntoView({ block: 'nearest' })
+  }, [error, result])
   return (
     <Dialog
       open
@@ -242,19 +249,21 @@ export function VerifierPanel({
             >
               {busy === 'test' ? 'Testing…' : 'Test connection'}
             </Button>
-            {error ? (
-              <p role="alert" className="form-error">
-                {error}
-              </p>
-            ) : null}
-            {/* Always in the dialog, so a result that appears later is announced. */}
-            <div role="status" className="empty:hidden">
-              {result ? (
-                <p className="form-result">
-                  <Check className="mt-0.5 size-4" />
-                  {result}
+            <div ref={outcome} className="space-y-4 empty:hidden">
+              {error ? (
+                <p role="alert" className="form-error">
+                  {error}
                 </p>
               ) : null}
+              {/* Always in the dialog, so a result that appears later is announced. */}
+              <div role="status" className="empty:hidden">
+                {result ? (
+                  <p className="form-result">
+                    <Check className="mt-0.5 size-4" />
+                    {result}
+                  </p>
+                ) : null}
+              </div>
             </div>
           </DialogBody>
           <DialogFooter>

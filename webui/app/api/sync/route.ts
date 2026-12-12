@@ -3,6 +3,7 @@
 // whatever is already in flight.
 import { NextResponse } from 'next/server'
 import { requestSync } from '@/lib/control'
+import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error: 'The web UI could not read that request. Reload the page, then try again.',
-        detail: error instanceof Error ? error.message : String(error),
+        detail: errorDetail(error),
       },
       { status: 400 },
     )
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
       {
         error:
           'The check was not started because the web UI could not write to its config folder. Check that the folder is writable, then try again.',
-        detail: error instanceof Error ? error.message : String(error),
+        detail: errorDetail(error),
       },
       { status: 500 },
     )

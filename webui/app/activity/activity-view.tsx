@@ -7,7 +7,7 @@ import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
-import { api } from '@/lib/api'
+import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 const MAX_LINES = 2000
@@ -26,7 +26,10 @@ export function ActivityPage() {
   // not started.
   const [emptyReason, setEmptyReason] = React.useState<string | null>(null)
   // The last fallback request for the log failed, so what is shown is not current.
-  const [stalled, setStalled] = React.useState(false)
+  // Why the log has stopped updating. Empty while it is updating.
+  const [stalled, setStalled] = React.useState('')
+  // The live stream failed, so the log is read again every 10 seconds.
+  const [polling, setPolling] = React.useState(false)
   const [connected, setConnected] = React.useState(false)
   const [paused, setPaused] = React.useState(false)
   const [filter, setFilter] = React.useState('')
@@ -54,11 +57,14 @@ export function ActivityPage() {
         if (cancelled) return
         setLines(result.logs ? result.logs.split('\n') : [])
         setEmptyReason(result.logs ? null : result.message || null)
+        setStalled('')
         setSeeded(true)
       })
       .catch((error) => {
         if (cancelled) return
-        setEmptyReason(error instanceof Error ? error.message : 'The log file could not be read.')
+        const reason = errorMessage(error, 'The log file could not be read.')
+        setEmptyReason(reason)
+        setStalled(reason)
         setSeeded(true)
       })
     return () => {
@@ -72,21 +78,26 @@ export function ActivityPage() {
 
     const startPolling = () => {
       if (pollTimer) return
+      setPolling(true)
       pollTimer = setInterval(() => {
         if (pausedRef.current || document.hidden) return
         void api
           .logs(600)
           .then((result) => {
             setLines(result.logs ? result.logs.split('\n') : [])
-            setStalled(false)
+            setStalled('')
           })
-          .catch(() => setStalled(true))
+          // The reason is the route's own, or that the web UI gave no answer.
+          .catch((error) => setStalled(errorMessage(error, 'The log could not be read.')))
       }, 10_000)
     }
 
     try {
       source = new EventSource('/api/logs/stream')
-      source.onopen = () => setConnected(true)
+      source.onopen = () => {
+        setConnected(true)
+        setStalled('')
+      }
 
       const append = (event: MessageEvent) => {
         if (pausedRef.current) return
@@ -145,8 +156,10 @@ export function ActivityPage() {
     : connected
       ? 'Live'
       : stalled
-        ? 'Not updating. The web UI cannot be reached.'
-        : 'Updating every 10 seconds'
+        ? `Not updating. ${stalled}`
+        : polling
+          ? 'Updating every 10 seconds'
+          : 'Connecting…'
 
   return (
     <div className="page page-wide page-fill">
@@ -156,7 +169,7 @@ export function ActivityPage() {
           className={cn(
             'status',
             !paused && connected && 'status-ok',
-            !paused && !connected && stalled && 'status-bad',
+            !paused && !connected && Boolean(stalled) && 'status-bad',
           )}
         >
           {state}

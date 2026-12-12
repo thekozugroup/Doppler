@@ -104,6 +104,22 @@
   answering.
 - Clearing the Music folder in Settings no longer saves `/playlists` as the
   Playlist folder.
+- A setting that fails to save shows the reason on its own line under the row,
+  so a long reason no longer squeezes the label or widens the page on a phone.
+- "Playlists at a time" is sent again when its field is left after a failed
+  save, and Enter in a Settings field saves without moving focus away.
+- A "Check now" that fails inside the Review dialog closes it and reports on
+  the page. The Playlist sync page no longer ignores later errors after that.
+- A failure that arrives while another Playlist sync dialog is open is shown
+  once that dialog closes.
+- The Remove pair confirmation can be cancelled while another pair is checked.
+- The Playlist sync page says when it has stopped updating.
+- Choosing a recording in Review keeps keyboard focus on its list.
+- On narrow screens of middling height, sync dialogs scroll as a whole, so
+  their lists are no longer reduced to a few lines above the buttons.
+- The result of "Test connection" and "List models" is scrolled into view.
+- Activity shows the server's reason when the log cannot be read, and no
+  longer says it is updating before it has connected.
 
 ## 2.0.0
 

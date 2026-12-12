@@ -303,10 +303,17 @@ export async function readCookieStatus(): Promise<CookieStatus> {
 // Dashboard snapshot pieces
 // --------------------------------------------------------------------------
 
+export const PLAYLIST_STATUSES = ['idle', 'running', 'complete', 'partial', 'failed'] as const
+export type PlaylistStatus = (typeof PLAYLIST_STATUSES)[number]
+
+/** The status file is written by the downloader, so its value is checked here, once. */
+const asStatus = (value: string | undefined): PlaylistStatus =>
+  PLAYLIST_STATUSES.find((status) => status === value) ?? 'idle'
+
 export interface PlaylistView {
   url: string
   name: string
-  status: string
+  status: PlaylistStatus
   songCount: number
   availableCount: number | null
   missingCount: number | null
@@ -373,7 +380,7 @@ export async function buildPlaylistViews(playlistM3uDir: string): Promise<Playli
     return {
       url,
       name,
-      status: entry.status || 'idle',
+      status: asStatus(entry.status),
       songCount: Number(entry.songCount ?? cache.songCount ?? matched?.songCount ?? 0),
       availableCount: entry.availableCount ?? null,
       missingCount: entry.missingCount ?? null,

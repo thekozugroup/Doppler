@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { api, ApiError, type StatusSnapshot } from '@/lib/api'
+import { api, ApiError, type StatusSnapshot, errorMessage } from '@/lib/api'
 
 /*
  * One polling loop for the whole app, however many components read it.
@@ -49,7 +49,7 @@ export async function refreshStatus() {
   } catch (err) {
     set({
       ...state,
-      error: err instanceof ApiError ? err.message : 'The web UI did not answer.',
+      error: errorMessage(err, 'The web UI did not answer.'),
       // Status 0 is how the request helper marks a failed connection.
       unreachable: !(err instanceof ApiError) || err.status === 0,
       loading: false,

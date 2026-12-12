@@ -10,13 +10,10 @@ import {
   removeStatusEntry,
   writeNameCacheEntry,
 } from '@/lib/store'
+import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-function errorDetail(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 export async function GET(request: Request) {
   try {

@@ -1,5 +1,6 @@
 'use client'
 
+import { errorMessage } from '@/lib/api'
 import * as React from 'react'
 import { ArrowUpRight, LinkXmark } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -15,7 +16,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { providerName, type Provider } from '@/lib/bridge/types'
-import { action, message } from './api'
+import { action } from './api'
 
 interface MusicKitInstance {
   authorize(): Promise<string>
@@ -73,7 +74,7 @@ export function ConnectionPanel({
     try {
       await fn()
     } catch (err) {
-      setError(message(err, fallback))
+      setError(errorMessage(err, fallback))
     } finally {
       setBusy(false)
     }

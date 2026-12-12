@@ -1,5 +1,6 @@
 'use client'
 
+import { errorMessage } from '@/lib/api'
 import * as React from 'react'
 import { Check, Minus, Plus, Sort } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -19,7 +20,7 @@ import {
   type Pair,
 } from '@/lib/bridge/types'
 import { formatCount, formatRelativeInline } from '@/lib/format'
-import { getJson, message } from './api'
+import { getJson } from './api'
 import { TrackText } from './track'
 
 const ICON: Record<CompareRow['state'], typeof Check> = {
@@ -56,7 +57,7 @@ export function ComparePanel({
       if (mine === request.current) setData(result)
     } catch (err) {
       if (mine === request.current)
-        setError(message(err, 'The comparison could not be loaded. Try again.'))
+        setError(errorMessage(err, 'The comparison could not be loaded. Try again.'))
     } finally {
       if (mine === request.current) setLoading(false)
     }
@@ -169,7 +170,7 @@ export function ComparePanel({
                       <th scope="col">
                         <span translate="no">{destination}</span>
                       </th>
-                      <th scope="col" className="w-52">
+                      <th scope="col" className="w-52 sm:w-44">
                         Status
                       </th>
                     </tr>

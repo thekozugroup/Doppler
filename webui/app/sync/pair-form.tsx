@@ -1,5 +1,6 @@
 'use client'
 
+import { errorMessage } from '@/lib/api'
 import * as React from 'react'
 import { ArrowRight } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -31,7 +32,7 @@ import {
 } from '@/lib/bridge/types'
 import { formatCount } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { action, getJson, message } from './api'
+import { action, getJson } from './api'
 
 type Auto = 'off' | 'additions' | 'all'
 
@@ -118,7 +119,7 @@ export function PairForm({
         result[service] = await getJson<Playlist[]>(`?playlists=${service}`)
       setPlaylists(result)
     } catch (err) {
-      setLoadError(message(err, 'Your playlists could not be loaded. Try again.'))
+      setLoadError(errorMessage(err, 'Your playlists could not be loaded. Try again.'))
     } finally {
       setLoading(false)
     }
@@ -165,7 +166,7 @@ export function PairForm({
         onSaved('Pair created. Checking it now.', created.id)
       }
     } catch (err) {
-      setError(message(err, 'The pair was not saved. Try again.'))
+      setError(errorMessage(err, 'The pair was not saved. Try again.'))
     } finally {
       setBusy(false)
     }

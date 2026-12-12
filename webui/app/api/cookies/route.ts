@@ -3,15 +3,12 @@ import fsp from 'fs/promises'
 import { atomicWriteText } from '@/lib/fsx'
 import { APPLE_COOKIES_FILE, COOKIES_FILE } from '@/lib/paths'
 import { readCookieStatus } from '@/lib/store'
+import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const MAX_COOKIE_BYTES = 1024 * 1024
-
-function errorDetail(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 function validateNetscape(content: string): string | null {
   if (!content.trim())

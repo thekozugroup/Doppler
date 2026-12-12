@@ -3,6 +3,7 @@
 import { NextResponse } from 'next/server'
 import { readTextTail } from '@/lib/fsx'
 import { DOWNLOADER_LOG } from '@/lib/paths'
+import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
       {
         error:
           'The log file could not be read. Check that the config folder is readable, then try again.',
-        detail: error instanceof Error ? error.message : String(error),
+        detail: errorDetail(error),
       },
       { status: 500 },
     )

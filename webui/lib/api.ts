@@ -4,30 +4,15 @@
  * The client's whole view of the server.
  *
  * Everything goes through `request` here, so a failure always has a message
- * the caller can show.
+ * the caller can show. The shapes the routes answer with are the server's own
+ * types, imported as types only, so the two cannot drift apart.
  */
+import type { SettingsV2 } from '@/lib/settings'
+import type { CookieStatus, PlaylistView } from '@/lib/store'
 
-export interface PlaylistProgress {
-  current: number
-  total: number
-}
-
-export type PlaylistStatus = 'idle' | 'running' | 'complete' | 'partial' | 'failed'
-
-export interface Playlist {
-  url: string
-  name: string
-  status: PlaylistStatus
-  songCount: number
-  availableCount: number | null
-  missingCount: number | null
-  progress: PlaylistProgress | null
-  lastDownloaded: string | null
-  startedAt: string | null
-  failedAt: string | null
-  lastError: string
-  playlistFile: string | null
-}
+export type Playlist = PlaylistView
+export type CookieState = CookieStatus
+export type Settings = SettingsV2
 
 export interface DownloaderState {
   alive: boolean
@@ -35,16 +20,6 @@ export interface DownloaderState {
   cycle: number | null
   lastHeartbeat: string | null
   detail: string
-}
-
-export interface CookieState {
-  exists: boolean
-  activeFile: string | null
-  updatedAt: string | null
-  /** ISO timestamp of the earliest cookie expiry, or null if none carry one. */
-  soonestExpiry: string | null
-  daysUntilExpiry: number | null
-  expired: boolean
 }
 
 export interface StatusSummary {
@@ -71,35 +46,6 @@ export interface StatusSnapshot {
   }
 }
 
-export interface Settings {
-  schemaVersion: number
-  frequency: number
-  outputLocation: string
-  playlistM3uDir: string
-  albumFolderTemplate: string
-  compilationFolderTemplate: string
-  noAlbumFolderTemplate: string
-  singleDiscFileTemplate: string
-  multiDiscFileTemplate: string
-  noAlbumFileTemplate: string
-  songCodec: string
-  downloadMode: string
-  language: string
-  truncate: number | null
-  overwrite: boolean
-  downloadLyrics: boolean
-  lyricsFormat: string
-  saveCover: boolean
-  coverFormat: string
-  coverSize: number
-  safeFilenames: boolean
-  prunePlaylistEntries: boolean
-  concurrency: number
-  autoUpdate: boolean
-  autoUpdateInterval: number
-  autoUpdateGamdl: boolean
-}
-
 export class ApiError extends Error {
   readonly status: number
   readonly detail?: string
@@ -113,17 +59,22 @@ export class ApiError extends Error {
 }
 
 /** Said whenever a request gets no answer at all. */
-export const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, then try again.'
+const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, then try again.'
 
 /** The session ended while the page was open: go back to sign-in, and return here after it. */
-export function sessionEnded(): string {
+function sessionEnded(): string {
   window.location.assign(
     `/sign-in?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
   )
   return 'Your session ended. Sign in again.'
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** The message of a failed request, or `fallback` for anything else that was thrown. */
+export const errorMessage = (error: unknown, fallback: string) =>
+  error instanceof ApiError ? error.message : fallback
+
+/** `fallback` is said when the server answers with an error and no message of its own. */
+export async function request<T>(path: string, init?: RequestInit, fallback?: string): Promise<T> {
   let response: Response
   try {
     // `no-cache` asks the server every time and lets it answer "unchanged",
@@ -152,7 +103,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = (payload ?? {}) as { error?: string; detail?: string }
     throw new ApiError(
-      body.error || `The web UI answered with an error (${response.status}). Try again.`,
+      body.error ||
+        fallback ||
+        `The web UI answered with an error (${response.status}). Try again.`,
       response.status,
       body.detail,
     )
@@ -163,9 +116,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 /*
  * The type argument to `request` is an assertion, not a check: nothing makes
- * TypeScript compare it against what the route hands back. Every shape below is
- * therefore copied from the route in app/api/**, which is the contract — a
- * declared key the route never sends reads as `undefined` at runtime, silently.
+ * TypeScript compare it against what the route hands back. The route in
+ * app/api/** is the contract.
  */
 export const api = {
   status: () => request<StatusSnapshot>('/api/status'),

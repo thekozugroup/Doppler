@@ -1,5 +1,5 @@
 // Browser-side helpers for the sync screens.
-import { sessionEnded, UNREACHABLE } from '@/lib/api'
+import { request } from '@/lib/api'
 import type { AiPreset, AiStatus } from '@/lib/bridge/ai'
 import type { BridgeState, Plan, Provider } from '@/lib/bridge/types'
 
@@ -10,42 +10,24 @@ export interface Snapshot extends BridgeState {
   presets: AiPreset[]
 }
 
-/** A request that never got an answer is reported in words, not as "Failed to fetch". */
-async function send(input: string, init: RequestInit): Promise<Response> {
-  try {
-    return await fetch(input, init)
-  } catch {
-    throw new Error(UNREACHABLE)
-  }
-}
-async function read<T>(response: Response, fallback: string): Promise<T> {
-  if (response.status === 401) throw new Error(sessionEnded())
-  const body = await response.json().catch(() => null)
-  if (!response.ok || body === null) throw new Error((body && body.error) || fallback)
-  return body as T
-}
-export async function getJson<T>(query = ''): Promise<T> {
-  return read(
-    await send(`/api/bridge${query}`, { cache: 'no-store' }),
-    'Playlist sync could not be loaded. Try again.',
-  )
-}
-export async function action<T = Record<string, unknown>>(
+export const getJson = <T>(query = '') =>
+  request<T>(`/api/bridge${query}`, undefined, 'Playlist sync could not be loaded. Try again.')
+
+export const action = <T = Record<string, unknown>>(
   name: string,
   data: Record<string, unknown> = {},
-): Promise<T> {
-  return read(
-    await send('/api/bridge', {
+) =>
+  request<T>(
+    '/api/bridge',
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: name, ...data }),
-    }),
+    },
     'That did not work. Try again.',
   )
-}
+
 export const changeCount = (plan?: Plan) =>
   plan?.state === 'pending' ? plan.additions.length + plan.removals.length : 0
 export const problemCount = (plan?: Plan) =>
   plan?.state === 'pending' ? plan.issues?.length || 0 : 0
-export const message = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback

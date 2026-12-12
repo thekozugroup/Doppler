@@ -117,11 +117,10 @@ function Addition({
               </label>
               <Select
                 value={match.target?.id || ''}
-                // Held while another action runs, as the buttons beside it are.
-                disabled={working}
                 onValueChange={(target) => handlers.onChoose(match, index, target)}
               >
-                <SelectTrigger id={selectId} className="review-select">
+                {/* Held while another action runs, as the buttons beside it are. */}
+                <SelectTrigger id={selectId} busy={working} className="review-select">
                   <SelectValue placeholder="Choose a recording" />
                 </SelectTrigger>
                 <SelectContent>
@@ -215,7 +214,6 @@ function Problem({
                 </label>
                 <Select
                   value={choice}
-                  disabled={working}
                   onValueChange={(value) => {
                     setChoice(value)
                     setUnchosen(false)
@@ -223,6 +221,7 @@ function Problem({
                 >
                   <SelectTrigger
                     id={selectId}
+                    busy={working}
                     className="review-select"
                     aria-invalid={unchosen ? true : undefined}
                     aria-describedby={unchosen ? `${selectId}-error` : undefined}

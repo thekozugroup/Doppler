@@ -1,7 +1,8 @@
 'use client'
 
+import { errorMessage } from '@/lib/api'
 import * as React from 'react'
-import { changeCount, problemCount, getJson, message, type Snapshot } from '@/app/sync/api'
+import { changeCount, problemCount, getJson, type Snapshot } from '@/app/sync/api'
 
 /*
  * One copy of the playlist-sync state and one polling loop, shared by the
@@ -16,33 +17,45 @@ import { changeCount, problemCount, getJson, message, type Snapshot } from '@/ap
 const PAGE_MS = 15_000
 const BACKGROUND_MS = 60_000
 
-interface BridgeState {
+interface BridgeStore {
   snapshot: Snapshot | null
   /** Why the last read failed. Empty after a successful read. */
   error: string
 }
 
-const INITIAL: BridgeState = { snapshot: null, error: '' }
+const INITIAL: BridgeStore = { snapshot: null, error: '' }
 let state = INITIAL
 const listeners = new Set<() => void>()
 let watchers = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 
-function set(next: BridgeState) {
+function set(next: BridgeStore) {
   state = next
   for (const listener of listeners) listener()
 }
 
-/** Reads the state now. Resolves to the new snapshot, or null if the read failed. */
-export async function refreshBridge(): Promise<Snapshot | null> {
+let reading: Promise<Snapshot | null> | undefined
+
+async function readNow(): Promise<Snapshot | null> {
   try {
     const snapshot = await getJson<Snapshot>()
     set({ snapshot, error: '' })
     return snapshot
   } catch (err) {
-    set({ ...state, error: message(err, 'Playlist sync could not be loaded.') })
+    set({ ...state, error: errorMessage(err, 'Playlist sync could not be loaded.') })
     return null
   }
+}
+
+/** Reads the state now. Resolves to the new snapshot, or null if the read failed. */
+export const refreshBridge = () => readNow()
+
+/** The first read of a page: shared, so two subscribers that mount together ask once. */
+function firstRead() {
+  reading ??= readNow().finally(() => {
+    reading = undefined
+  })
+  return reading
 }
 
 function schedule() {
@@ -59,7 +72,7 @@ function schedule() {
 
 function subscribe(listener: () => void) {
   listeners.add(listener)
-  if (listeners.size === 1) void refreshBridge().then(schedule)
+  if (listeners.size === 1) void firstRead().then(schedule)
   return () => {
     listeners.delete(listener)
     if (listeners.size === 0) clearTimeout(timer)
@@ -70,11 +83,11 @@ const read = () => state
 const readOnServer = () => INITIAL
 
 /** `watch` is set by the page that shows the state, to read it more often. */
-export function useBridge(watch = false): BridgeState {
+export function useBridge(watch = false): BridgeStore {
   React.useEffect(() => {
     if (!watch) return
     watchers += 1
-    void refreshBridge().then(schedule)
+    void firstRead().then(schedule)
     return () => {
       watchers -= 1
       schedule()

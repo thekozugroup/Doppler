@@ -145,7 +145,7 @@ export async function saveAi(input: Partial<AiConfig> & { clearKey?: boolean }):
   // verifier somewhere else must not send that key along.
   if (next.baseUrl !== current.baseUrl && !input.apiKey?.trim()) next.apiKey = ''
   if (next.enabled && (!next.baseUrl || !next.model))
-    throw new Error('Choose an endpoint and a model before turning the verifier on.')
+    throw new Error('Enter a base URL and a model before turning the verifier model on.')
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
   await atomicWriteJson(AI_FILE, next, 0o600)
   return next
@@ -178,7 +178,9 @@ async function post(config: AiConfig, route: string, body?: unknown): Promise<un
   if (response.status === 429)
     throw new Error('The endpoint’s rate limit or credit was reached. Try again later.')
   if (!response.ok) {
-    const error = new Error(`The endpoint returned an error (${response.status}).`) as Error & {
+    const error = new Error(
+      `The endpoint returned an error (${response.status}). Try again later, or check the endpoint’s own status page.`,
+    ) as Error & {
       status?: number
     }
     error.status = response.status

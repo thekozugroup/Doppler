@@ -4,13 +4,10 @@
 import { NextResponse } from 'next/server'
 import { requestReload } from '@/lib/control'
 import { readSettings, validateSettingsInput, writeSettings } from '@/lib/settings'
+import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-function errorDetail(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 export async function GET() {
   try {

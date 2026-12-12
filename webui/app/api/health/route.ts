@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import pkg from '@/package.json'
 import { heartbeatAlive, readHeartbeat } from '@/lib/store'
+import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -19,9 +20,6 @@ export async function GET() {
       },
     })
   } catch (error) {
-    return NextResponse.json(
-      { ok: false, detail: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    )
+    return NextResponse.json({ ok: false, detail: errorDetail(error) }, { status: 500 })
   }
 }

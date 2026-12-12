@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { jsonWithEtag } from '@/lib/etag'
 import { readSettings } from '@/lib/settings'
 import { buildPlaylistViews, heartbeatAlive, readCookieStatus, readHeartbeat } from '@/lib/store'
+import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -57,7 +58,7 @@ export async function GET(request: Request) {
       {
         error:
           'The web UI could not read its status files. Check that the config folder is readable, then try again.',
-        detail: error instanceof Error ? error.message : String(error),
+        detail: errorDetail(error),
       },
       { status: 500 },
     )

@@ -20,7 +20,9 @@ export function oauthConfig(): {
     url.protocol !== 'https:' &&
     !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))
   )
-    throw new Error('WEBUI_BASE_URL must use HTTPS, or HTTP on localhost for development.')
+    throw new Error(
+      'WEBUI_BASE_URL must use HTTPS, or HTTP on localhost for development. Change it in .env, then restart the web UI container.',
+    )
   return {
     clientId,
     clientSecret,

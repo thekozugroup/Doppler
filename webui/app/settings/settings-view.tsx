@@ -12,8 +12,9 @@ import {
   SettingRow,
   SettingSwitch,
 } from '@/components/setting-row'
-import { api, ApiError, type Settings } from '@/lib/api'
+import { api, type Settings, errorMessage } from '@/lib/api'
 import { formatInterval } from '@/lib/format'
+import { restoreLostFocus } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 
 const CODECS = [
@@ -85,7 +86,7 @@ export function SettingsPage() {
     } catch (err) {
       // `settings` stays null, so nothing can be saved over a configuration
       // that was never read.
-      setLoadError(err instanceof ApiError ? err.message : 'The web UI did not answer.')
+      setLoadError(errorMessage(err, 'The web UI did not answer.'))
     }
   }, [])
 
@@ -114,10 +115,10 @@ export function SettingsPage() {
         })
         setSavedOnce(true)
       } catch (err) {
-        const reason =
-          err instanceof ApiError
-            ? err.message
-            : 'Not saved, because the web UI did not answer. Check that it is running, then try again.'
+        const reason = errorMessage(
+          err,
+          'Not saved, because the web UI did not answer. Check that it is running, then try again.',
+        )
         // The reason goes under the control that was changed. What was typed
         // stays in its field, to correct or to send again by leaving the field
         // once more; a switch or a choice goes back to what is stored.
@@ -202,8 +203,9 @@ export function SettingsPage() {
     id,
     value: settings?.[field] ?? '',
     onBlur: commitPaths,
+    // Enter saves and leaves focus in the field.
     onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === 'Enter') event.currentTarget.blur()
+      if (event.key === 'Enter') commitPaths()
     },
     'aria-invalid': errors[field] ? true : undefined,
     'aria-describedby':
@@ -222,7 +224,7 @@ export function SettingsPage() {
         <div className="empty-state" role="alert">
           <p className="empty-title">Settings could not be loaded</p>
           <p>{loadError} Nothing has been changed.</p>
-          <Button variant="secondary" onClick={() => void load()}>
+          <Button variant="secondary" onClick={() => void load().then(restoreLostFocus)}>
             Try again
           </Button>
         </div>
@@ -283,11 +285,16 @@ export function SettingsPage() {
           <NumberField
             id="concurrency-field"
             value={settings.concurrency}
+            saved={stored.current?.concurrency}
             min={1}
             max={8}
             onCommit={(value) => {
               edit({ concurrency: value })
-              persist({ concurrency: value }, true)
+              // Back at the stored number, there is nothing to send and
+              // nothing left unsaved.
+              if (value === stored.current?.concurrency)
+                setErrors(({ concurrency: _cleared, ...rest }) => rest)
+              else persist({ concurrency: value }, true)
             }}
           />
         </SettingRow>
@@ -297,7 +304,12 @@ export function SettingsPage() {
         <SettingRow
           error={errors.songCodec}
           label="Quality"
-          description="Lossless and Atmos need a Widevine device file at /config/device.wvd. Without one, tracks fall back to AAC automatically."
+          description={
+            <>
+              Lossless and Atmos need a Widevine device file at <code>/config/device.wvd</code>.
+              Without one, tracks fall back to AAC automatically.
+            </>
+          }
         >
           <SegmentedControl
             value={settings.songCodec}
@@ -366,7 +378,12 @@ export function SettingsPage() {
 
       <SettingGroup
         title="Files and folders"
-        description="Paths are inside the container. They map to the host through the volumes in compose.yaml."
+        description={
+          <>
+            Paths are inside the container. They map to the host through the volumes in{' '}
+            <code>compose.yaml</code>.
+          </>
+        }
       >
         <SettingRow
           label="Music folder"
@@ -390,7 +407,11 @@ export function SettingsPage() {
 
         <SettingRow
           label="Playlist folder"
-          description="Where the .m3u8 files are written."
+          description={
+            <>
+              Where the <code>.m3u8</code> files are written.
+            </>
+          }
           htmlFor="playlist-dir"
           error={errors.playlistM3uDir}
           stacked
@@ -430,7 +451,12 @@ export function SettingsPage() {
         <SettingSwitch
           error={errors.prunePlaylistEntries}
           label="Remove missing tracks from playlist files"
-          description="Tracks that could not be downloaded are left out of the .m3u8, so players never show dead entries."
+          description={
+            <>
+              Tracks that could not be downloaded are left out of the <code>.m3u8</code>, so players
+              never show dead entries.
+            </>
+          }
           checked={settings.prunePlaylistEntries}
           onChange={(value) => update('prunePlaylistEntries', value)}
         />

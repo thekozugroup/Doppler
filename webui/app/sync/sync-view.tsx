@@ -1,5 +1,6 @@
 'use client'
 
+import { errorMessage } from '@/lib/api'
 import * as React from 'react'
 import {
   ArrowRight,
@@ -36,11 +37,11 @@ import {
   type Plan,
   type Provider,
 } from '@/lib/bridge/types'
-import { focusContent } from '@/lib/focus'
+import { focusContent, restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
-import { action, changeCount, message, problemCount } from './api'
+import { action, changeCount, problemCount } from './api'
 import { ComparePanel } from './compare-panel'
 import { ConnectionPanel } from './connection-panel'
 import { PairForm } from './pair-form'
@@ -182,7 +183,11 @@ export function SyncPage() {
   const [panel, setPanel] = React.useState<Panel | null>(null)
   // Shown inside the review dialog, where a page banner would be covered.
   const [reviewNote, setReviewNote] = React.useState('')
-  // Why a pair was not removed, shown in its own confirmation.
+  // What failed inside the review dialog. Shown there, not on the page behind it.
+  const [reviewError, setReviewError] = React.useState('')
+  // The removal has its own state, so another pair's check does not hold its
+  // confirmation open, and its own error is shown in the confirmation.
+  const [removing, setRemoving] = React.useState(false)
   const [removeError, setRemoveError] = React.useState('')
   // Read by an action that finishes later, to see what is open by then.
   const panelRef = React.useRef<Panel | null>(null)
@@ -200,6 +205,7 @@ export function SyncPage() {
    */
   const run = async (key: string, fn: () => Promise<void>, starting = '', subject = '') => {
     setError('')
+    setReviewError('')
     setNotice(starting)
     setReviewNote('')
     setBusy(key)
@@ -208,8 +214,12 @@ export function SyncPage() {
     } catch (err) {
       // The "starting" notice would otherwise stay, reading as if it had worked.
       setNotice('')
-      const reason = message(err, 'That did not work. Try again.')
-      setError(subject ? `“${subject}”: ${reason}` : reason)
+      const reason = errorMessage(err, 'That did not work. Try again.')
+      // An action taken in the review dialog reports there. Anything else
+      // reports on the page, where it stays until it is dismissed, also when
+      // another dialog was open at the time.
+      if (subject) setError(`“${subject}”: ${reason}`)
+      else setReviewError(reason)
     } finally {
       await refreshBridge()
       setBusy('')
@@ -225,7 +235,7 @@ export function SyncPage() {
     setPanel(null)
     setReviewNote('')
     // What a dialog reported is not repeated on the page once it is closed.
-    setError('')
+    setReviewError('')
     setRemoveError('')
   }
   /** Opens a dialog. An error from an earlier action is not about what it shows. */
@@ -249,6 +259,8 @@ export function SyncPage() {
         if (plan.additions.length + plan.removals.length + problems) {
           // Another dialog opened meanwhile is left alone. The row then
           // offers the review.
+          // The saved changes are read before Review opens, so it has them to show.
+          await refreshBridge()
           setNotice(panelRef.current ? `“${pair.name}” has changes to review.` : '')
           if (!panelRef.current) setPanel({ kind: 'review', pairId: pair.id })
         } else
@@ -257,9 +269,25 @@ export function SyncPage() {
       starting,
       pair.name,
     )
+  // A dialog is about one pair, and Review about its saved changes. If either
+  // is gone after a read (removed elsewhere, or a check that failed and left
+  // nothing to review), the dialog closes and its error moves to the page.
+  const orphaned =
+    Boolean(snapshot) &&
+    panel !== null &&
+    'pairId' in panel &&
+    (!active || (panel.kind === 'review' && !activePlan))
+  React.useEffect(() => {
+    if (!orphaned) return
+    if (reviewError) setError(active ? `“${active.name}”: ${reviewError}` : reviewError)
+    setPanel(null)
+    setReviewNote('')
+    setReviewError('')
+    setRemoveError('')
+  }, [orphaned, reviewError, active])
   const remove = async (pair: Pair) => {
     setRemoveError('')
-    setBusy('remove')
+    setRemoving(true)
     try {
       await action('remove', { id: pair.id })
       // The list is read again first. The row that opened the dialog is then
@@ -268,9 +296,9 @@ export function SyncPage() {
       close()
       setNotice(`“${pair.name}” removed.`)
     } catch (err) {
-      setRemoveError(message(err, 'The pair was not removed. Try again.'))
+      setRemoveError(errorMessage(err, 'The pair was not removed. Try again.'))
     } finally {
-      setBusy('')
+      setRemoving(false)
     }
   }
   const toggle = (pair: Pair) =>
@@ -357,7 +385,7 @@ export function SyncPage() {
         <div className="empty-state" role="alert">
           <p className="empty-title">Playlist sync could not be loaded</p>
           <p>{loadError}</p>
-          <Button variant="secondary" onClick={() => void refreshBridge()}>
+          <Button variant="secondary" onClick={() => void refreshBridge().then(restoreLostFocus)}>
             Try again
           </Button>
         </div>
@@ -382,8 +410,7 @@ export function SyncPage() {
         ) : null}
       </PageHeader>
 
-      {/* An open dialog shows its own errors, so the page does not repeat them behind it. */}
-      {error && !panel ? (
+      {error ? (
         <div role="alert" className="banner banner-error -my-5">
           <WarningCircle />
           <p className="flex-1">{error}</p>
@@ -447,6 +474,12 @@ export function SyncPage() {
           </div>
         ) : (
           <>
+            {/* The pairs stay, marked as possibly out of date, when a later read fails. */}
+            {loadError ? (
+              <p role="alert" className="row-error mb-3">
+                This page is not updating. {loadError}
+              </p>
+            ) : null}
             {ready ? null : (
               <p id="reconnect-note" className="section-note mb-3">
                 Reconnect{' '}
@@ -553,7 +586,7 @@ export function SyncPage() {
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open && !busy) close()
+            if (!open && !removing) close()
           }}
         >
           <DialogContent>
@@ -571,15 +604,11 @@ export function SyncPage() {
               </p>
             ) : null}
             <DialogFooter>
-              <Button variant="secondary" busy={Boolean(busy)} onClick={close}>
+              <Button variant="secondary" busy={removing} onClick={close}>
                 Cancel
               </Button>
-              <Button
-                variant="destructive"
-                pending={busy === 'remove'}
-                onClick={() => void remove(active)}
-              >
-                {busy === 'remove' ? 'Removing…' : 'Remove pair'}
+              <Button variant="destructive" pending={removing} onClick={() => void remove(active)}>
+                {removing ? 'Removing…' : 'Remove pair'}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -589,7 +618,7 @@ export function SyncPage() {
         <ReviewPanel
           plan={activePlan}
           pair={active}
-          error={error}
+          error={reviewError}
           note={reviewNote}
           busy={busy}
           handlers={{

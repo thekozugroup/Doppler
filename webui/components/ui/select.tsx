@@ -12,11 +12,29 @@ const SelectValue = SelectPrimitive.Value
 function SelectTrigger({
   className,
   children,
+  busy,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Trigger>) {
+}: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
+  /**
+   * Held while something else is running. Unlike `disabled`, the trigger keeps
+   * keyboard focus; it does not open until the work is done.
+   */
+  busy?: boolean
+}) {
+  // Radix skips its own handler when the event was already cancelled.
+  const hold = (event: React.SyntheticEvent) => {
+    if (busy) event.preventDefault()
+  }
   return (
     <SelectPrimitive.Trigger
+      aria-disabled={busy || undefined}
+      onClick={hold}
+      onPointerDown={hold}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab' && event.key !== 'Escape') hold(event)
+      }}
       className={cn(
+        'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
         'flex h-10 w-full pointer-coarse:h-11 items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-3 text-base md:text-subhead',
         'transition-colors hover:border-foreground data-[placeholder]:text-muted-foreground',
         'disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate',

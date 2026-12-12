@@ -26,7 +26,7 @@ export function SettingGroup({
   children,
 }: {
   title: string
-  description?: string
+  description?: React.ReactNode
   children: React.ReactNode
 }) {
   const headingId = React.useId()
@@ -83,15 +83,15 @@ export function SettingRow({
   return (
     <div
       className={cn(
-        'gap-3 px-4 py-3.5',
+        'gap-x-6 gap-y-3 px-4 py-3.5',
         stacked
           ? 'flex flex-col'
           : inline
-            ? 'flex items-center justify-between gap-6'
-            : 'flex flex-col sm:flex-row sm:items-center sm:justify-between',
+            ? 'flex flex-wrap items-center justify-between'
+            : 'flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between',
       )}
     >
-      <div className="min-w-0 space-y-0.5">
+      <div className={cn('min-w-0 space-y-0.5', !stacked && 'flex-1')}>
         {/* A label needs a field to point at. A group of options is named by id instead. */}
         {htmlFor ? (
           <Label htmlFor={id} className="block">
@@ -110,12 +110,14 @@ export function SettingRow({
       </div>
       <div className={cn('shrink-0', stacked && 'w-full')}>
         <RowIds.Provider value={ids}>{children}</RowIds.Provider>
-        {error ? (
-          <p id={errorId} role="alert" className="form-error mt-1.5">
-            {error}
-          </p>
-        ) : null}
       </div>
+      {/* On its own line across the row, so a long reason wraps and does not
+          squeeze the label. */}
+      {error ? (
+        <p id={errorId} role="alert" className="form-error -mt-1.5 w-full">
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -271,12 +273,15 @@ export function SegmentedControl<T extends string>({
 export function NumberField({
   id,
   value,
+  saved = value,
   onCommit,
   min,
   max,
 }: {
   id?: string
   value: number
+  /** What is stored, when `value` may hold a number whose save failed. */
+  saved?: number
   onCommit: (value: number) => void
   min?: number
   max?: number
@@ -295,14 +300,17 @@ export function NumberField({
     // An emptied box is not an answer: Number('') is 0, which would be saved
     // as the lowest value allowed.
     if (!draft.trim() || !Number.isFinite(parsed)) {
-      setDraft(String(value))
+      setDraft(String(saved))
+      if (saved !== value) onCommit(saved)
       return
     }
     let next = Math.round(parsed)
     if (min !== undefined) next = Math.max(min, next)
     if (max !== undefined) next = Math.min(max, next)
     setDraft(String(next))
-    if (next !== value) onCommit(next)
+    // Compared with what is stored, so a number whose save failed is sent
+    // again by leaving the field once more.
+    if (next !== saved || next !== value) onCommit(next)
   }
 
   return (
@@ -316,10 +324,14 @@ export function NumberField({
       min={min}
       max={max}
       onFocus={() => setEditing(true)}
-      onChange={(event) => setDraft(event.target.value)}
+      onChange={(event) => {
+        setEditing(true)
+        setDraft(event.target.value)
+      }}
       onBlur={commit}
+      // Enter saves and leaves focus in the field.
       onKeyDown={(event) => {
-        if (event.key === 'Enter') event.currentTarget.blur()
+        if (event.key === 'Enter') commit()
       }}
       className="tnum w-20"
     />

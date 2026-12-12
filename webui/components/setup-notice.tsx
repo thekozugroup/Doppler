@@ -51,7 +51,7 @@ function IssueBanner({ issue }: { issue: Issue }) {
 
 interface Issue {
   title: string
-  detail: string
+  detail: React.ReactNode
   severity: 'blocking' | 'warning'
   href?: string
   action?: string
@@ -63,9 +63,17 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
   if (!downloader.alive) {
     return {
       title: 'The downloader is not responding',
-      detail: downloader.lastHeartbeat
-        ? `Last seen ${formatRelativeInline(downloader.lastHeartbeat)}. Start it with "docker compose up -d gamdl-downloader". The activity log shows why it stopped.`
-        : 'It has not reported in yet. It may still be starting. If this stays, start it with "docker compose up -d gamdl-downloader".',
+      detail: downloader.lastHeartbeat ? (
+        <>
+          Last seen {formatRelativeInline(downloader.lastHeartbeat)}. Start it with{' '}
+          <code>docker compose up -d gamdl-downloader</code>. The activity log shows why it stopped.
+        </>
+      ) : (
+        <>
+          It has not reported in yet. It may still be starting. If this stays, start it with{' '}
+          <code>docker compose up -d gamdl-downloader</code>.
+        </>
+      ),
       severity: 'blocking',
       href: '/activity',
       action: 'Open activity log',

@@ -12,8 +12,8 @@ import { Input } from '@/components/ui/input'
 import { describedBy, Field } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useStatus } from '@/hooks/use-status'
-import { api, ApiError } from '@/lib/api'
-import { focusContent } from '@/lib/focus'
+import { api, errorMessage } from '@/lib/api'
+import { focusContent, restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatEvery } from '@/lib/format'
 import { waitingFor } from '@/lib/readiness'
 
@@ -59,9 +59,10 @@ export function LibraryPage() {
     } catch (err) {
       // The reason goes under the field it is about, and the link stays typed.
       setUrlError(
-        err instanceof ApiError
-          ? err.message
-          : 'That link could not be added. Check that it is an Apple Music playlist link.',
+        errorMessage(
+          err,
+          'That link could not be added. Check that it is an Apple Music playlist link.',
+        ),
       )
     } finally {
       setAdding(false)
@@ -89,10 +90,10 @@ export function LibraryPage() {
       // The reason stays on the row, which is back in the list.
       setRowErrors((current) => ({
         ...current,
-        [target]:
-          err instanceof ApiError
-            ? err.message
-            : 'The playlist was not removed, because the web UI did not answer. Try again.',
+        [target]: errorMessage(
+          err,
+          'The playlist was not removed, because the web UI did not answer. Try again.',
+        ),
       }))
     } finally {
       // Focus returns to the button that was used, once its row is back.
@@ -120,10 +121,10 @@ export function LibraryPage() {
       // On the row, like every other failure of a row's own action.
       setRowErrors((current) => ({
         ...current,
-        [target]:
-          err instanceof ApiError
-            ? err.message
-            : 'The check was not started, because the web UI did not answer. Try again.',
+        [target]: errorMessage(
+          err,
+          'The check was not started, because the web UI did not answer. Try again.',
+        ),
       }))
     } finally {
       setCheckingUrl(null)
@@ -139,9 +140,8 @@ export function LibraryPage() {
       await new Promise((resolve) => setTimeout(resolve, 1500))
       await refresh()
     } catch (err) {
-      toast.error('The check was not started', {
-        description: err instanceof ApiError ? err.message : undefined,
-      })
+      // The route's message already says the check was not started, and why.
+      toast.error(errorMessage(err, 'The check was not started. Try again.'))
     } finally {
       setChecking(false)
     }
@@ -250,7 +250,7 @@ export function LibraryPage() {
           <div className="empty-state" role="alert">
             <p className="empty-title">The playlist list could not be loaded</p>
             <p>{error}</p>
-            <Button variant="secondary" onClick={() => void refresh()}>
+            <Button variant="secondary" onClick={() => void refresh().then(restoreLostFocus)}>
               Try again
             </Button>
           </div>

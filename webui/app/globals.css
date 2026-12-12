@@ -316,9 +316,13 @@
   .verdict-suspect { @apply text-warning; }
   .verdict-kept { @apply text-muted-foreground; }
 
-  /* The side padding leaves room for a focus ring inside the scroll box. */
+  /*
+   * The list of a Review or Compare dialog. It scrolls in place of a
+   * DialogBody, under controls that stay put. The side padding leaves room
+   * for a focus ring inside the scroll box, and the scroll padding keeps a
+   * focused control clear of the sticky group heading.
+   */
   .review-body { @apply flex min-h-0 flex-1 flex-col; }
-  /* The top padding keeps a focused control clear of the sticky group heading. */
   .review-scroll { @apply -mx-1 mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1; scroll-padding-top: 2.75rem; }
   .review-heading { @apply sticky top-0 z-10 flex items-center gap-1 bg-popover py-2 text-subhead font-medium; }
   .review-row { @apply grid gap-x-6 gap-y-2 border-t py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]; content-visibility: auto; contain-intrinsic-size: auto 4.5rem; }
@@ -335,7 +339,8 @@
   .compare-summary { @apply flex flex-wrap items-end justify-between gap-4 border-y py-3; }
   .compare-summary p { @apply text-footnote text-muted-foreground; @apply tabular-nums; }
   .compare-service { @apply block text-caption text-muted-foreground sm:hidden; }
-  .compare-table { @apply w-full border-collapse text-left; }
+  /* Fixed layout gives the two track columns the same width. */
+  .compare-table { @apply w-full border-collapse text-left sm:table-fixed; }
   .compare-table th { @apply sticky top-0 z-10 bg-popover px-2 py-2 text-caption font-medium text-muted-foreground; }
   .compare-table td { @apply border-t px-2 py-2 align-top text-footnote; }
   .compare-table tbody tr { content-visibility: auto; contain-intrinsic-size: auto 3rem; }
@@ -350,6 +355,11 @@
 
 /* Setting rows in a dialog line up with the dialog's edge, not a box's padding. */
 .option-list > * { padding-inline: 0; }
+/* At the end of a dialog's fields the footer's rule follows, so the list does not draw its own. */
+.dialog-body > .option-list:last-child { border-bottom: 0; }
+
+/* A note inside a dialog is tinted from the text colour, so it stands off the surface in both themes. */
+.dialog .inline-note { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 
 /* Sonner draws a shadow under each toast and greys its second line; this interface uses neither. */
 .toast-flat[data-sonner-toast][data-styled='true'] { box-shadow: none; }
@@ -358,9 +368,10 @@
 /*
  * A short window (a phone on its side, or a page zoomed to 400%) has no room
  * for a part that scrolls inside a dialog between a fixed header and footer.
- * There the whole dialog scrolls instead, with its buttons at the end.
+ * Nor has a narrow one of middling height, where the footer wraps to several
+ * lines. There the whole dialog scrolls instead, with its buttons at the end.
  */
-@media (max-height: 30rem) {
+@media (max-height: 30rem), (max-width: 30rem) and (max-height: 44rem) {
   .dialog { overflow-y: auto; overscroll-behavior: contain; }
   .dialog-body, .dialog-form { flex: none; overflow: visible; }
   .review-body { flex: none; }

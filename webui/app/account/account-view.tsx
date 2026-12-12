@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { refreshStatus, useStatus } from '@/hooks/use-status'
-import { api, ApiError, type CookieState } from '@/lib/api'
+import { api, type CookieState, errorMessage } from '@/lib/api'
 import { focusContent } from '@/lib/focus'
 import { formatRelativeInline } from '@/lib/format'
 import { waitingFor } from '@/lib/readiness'
@@ -47,7 +47,7 @@ export function AccountPage() {
       return loaded
     } catch (err) {
       // Not knowing is different from "not signed in", so it is not shown as that.
-      setLoadError(err instanceof ApiError ? err.message : 'The web UI did not answer.')
+      setLoadError(errorMessage(err, 'The web UI did not answer.'))
     }
   }, [])
 
@@ -60,7 +60,11 @@ export function AccountPage() {
     setUploadError('')
     setUploaded('')
     try {
-      await api.uploadCookies(file)
+      const result = await api.uploadCookies(file)
+      // The upload answers with the new sign-in state, so the heading is right
+      // even if the reads below fail.
+      setState(result.status)
+      setLoadError('')
       // Downloads that failed for want of a sign-in are retried now, not at
       // the next scheduled check.
       const started = await api.sync().then(
@@ -69,8 +73,8 @@ export function AccountPage() {
       )
       // The top bar and Library read the sign-in state from the shared status.
       // Both are read before the result is shown, so it is said once and correctly.
-      const [saved] = await Promise.all([load(), refreshStatus()])
-      if (saved?.expired) {
+      const [reread] = await Promise.all([load(), refreshStatus()])
+      if ((reread ?? result.status).expired) {
         setUploadError(
           'That file was saved, but its cookies have already expired. Sign in at music.apple.com again, then export and upload a fresh file.',
         )
@@ -79,9 +83,10 @@ export function AccountPage() {
       setUploaded(started ? 'checking' : 'saved')
     } catch (err) {
       setUploadError(
-        err instanceof ApiError
-          ? err.message
-          : 'That file was not accepted. It should be a cookies.txt export in Netscape format.',
+        errorMessage(
+          err,
+          'That file was not accepted. It should be a cookies.txt export in Netscape format.',
+        ),
       )
     } finally {
       setUploading(false)
@@ -102,9 +107,10 @@ export function AccountPage() {
       focusContent()
     } catch (err) {
       setRemoveError(
-        err instanceof ApiError
-          ? err.message
-          : 'The sign-in was not removed, because the web UI did not answer. Try again.',
+        errorMessage(
+          err,
+          'The sign-in was not removed, because the web UI did not answer. Try again.',
+        ),
       )
     } finally {
       setRemoving(false)

@@ -6,3 +6,13 @@
 export function focusContent() {
   document.getElementById('content')?.focus()
 }
+
+/**
+ * For an action whose button may be gone once it finishes, such as "Try again"
+ * on a page that then loads. If focus was dropped, it goes to the page content.
+ */
+export function restoreLostFocus() {
+  requestAnimationFrame(() => {
+    if (!document.activeElement || document.activeElement === document.body) focusContent()
+  })
+}
