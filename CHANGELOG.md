@@ -51,11 +51,6 @@
 - Dialogs return keyboard focus to the button that opened them, and long
   dialogs keep their buttons in view.
 
-### Fixed
-
-- Clearing the Music folder in Settings no longer saves `/playlists` as the
-  Playlist folder.
-
 - Matching accepts different artist credits ("A & B" and "A") and ignores
   featured-artist and remaster notes in titles. Live, remix and cover versions
   still never match the studio recording.
@@ -97,6 +92,11 @@
   packages. `middleware.ts` became `proxy.ts`. `lucide-react`,
   `tailwindcss-animate`, `autoprefixer` and the unused ESLint packages were
   removed. GitHub Actions were moved to their current major versions.
+
+### Fixed
+
+- Clearing the Music folder in Settings no longer saves `/playlists` as the
+  Playlist folder.
 
 ## 2.0.0
 
