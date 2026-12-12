@@ -138,7 +138,7 @@ test('refresh preserves the refresh token and rejects malformed sessions without
   globalThis.fetch = async () => Response.json({ expires_in: 3600 })
   await assert.rejects(
     locked(async () => refreshYoutube()),
-    /invalid session refresh/,
+    /did not renew the YouTube Music session/,
   )
   assert.equal((await readCredentials()).youtube?.accessToken, 'expired')
 })

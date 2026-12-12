@@ -1,5 +1,4 @@
 // Browser-side helpers for the sync screens.
-import { formatRelativeInline } from '@/lib/format'
 import type { AiPreset, AiStatus } from '@/lib/bridge/ai'
 import type { BridgeState, Plan, Provider } from '@/lib/bridge/types'
 
@@ -9,7 +8,22 @@ export interface Snapshot extends BridgeState {
   ai: AiStatus
   presets: AiPreset[]
 }
+const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, then try again.'
+
+/** A request that never got an answer is reported in words, not as "Failed to fetch". */
+async function send(input: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init)
+  } catch {
+    throw new Error(UNREACHABLE)
+  }
+}
 async function read<T>(response: Response, fallback: string): Promise<T> {
+  // The session ended while the page was open: go back to sign-in.
+  if (response.status === 401) {
+    window.location.assign(`/sign-in?next=${encodeURIComponent(window.location.pathname)}`)
+    throw new Error('Your session ended. Sign in again.')
+  }
   const body = await response.json().catch(() => null)
   if (!response.ok || body === null)
     throw new Error((body && body.error) || fallback)
@@ -17,8 +31,8 @@ async function read<T>(response: Response, fallback: string): Promise<T> {
 }
 export async function getJson<T>(query = ''): Promise<T> {
   return read(
-    await fetch(`/api/bridge${query}`, { cache: 'no-store' }),
-    'Could not load playlist sync. Check that the web UI is running, then reload.',
+    await send(`/api/bridge${query}`, { cache: 'no-store' }),
+    'Playlist sync could not be loaded. Try again.',
   )
 }
 export async function action<T = Record<string, unknown>>(
@@ -26,18 +40,14 @@ export async function action<T = Record<string, unknown>>(
   data: Record<string, unknown> = {},
 ): Promise<T> {
   return read(
-    await fetch('/api/bridge', {
+    await send('/api/bridge', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: name, ...data }),
     }),
-    'The request failed. Try again.',
+    'That did not work. Try again.',
   )
 }
-/** The same wording as the rest of the app: "5 minutes ago", "on Mar 11, 2027". */
-export const relative = (value?: string) => formatRelativeInline(value)
-export const count = (n: number, one: string, many = `${one}s`) =>
-  `${new Intl.NumberFormat().format(n)} ${n === 1 ? one : many}`
 export const changeCount = (plan?: Plan) =>
   plan?.state === 'pending' ? plan.additions.length + plan.removals.length : 0
 export const problemCount = (plan?: Plan) =>

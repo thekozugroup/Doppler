@@ -51,7 +51,7 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The server could not read its status files. Check that the config folder is readable, then try again.', detail: error instanceof Error ? error.message : String(error) },
+      { error: 'The web UI could not read its status files. Check that the config folder is readable, then try again.', detail: error instanceof Error ? error.message : String(error) },
       { status: 500 }
     )
   }

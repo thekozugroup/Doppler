@@ -314,7 +314,7 @@ export async function analyse(
     state: 'pending',
     blocked:
       removals.length && !destination.canRemove
-        ? 'Apple Music’s public API cannot remove playlist tracks. Remove the listed tracks in Apple Music, then check again, or change this pair to additions only.'
+        ? 'Apple Music does not let apps remove playlist tracks. Remove the listed tracks in Apple Music, then select Check now, or change this pair to additions only.'
         : undefined,
   }
   return {
@@ -400,7 +400,7 @@ function pending(state: BridgeState, planId: string): { plan: Plan; pair: Pair }
   const plan = state.plans.find((p) => p.id === planId)
   const pair = state.pairs.find((p) => p.id === plan?.pairId)
   if (!plan || !pair || plan.state !== 'pending')
-    throw new Error('This preview is no longer current. Check for changes again.')
+    throw new Error('These changes are out of date. Select Check now, then try again.')
   return { plan, pair }
 }
 const addition = (plan: Plan, sourceId: string, index?: number) => {
@@ -408,7 +408,7 @@ const addition = (plan: Plan, sourceId: string, index?: number) => {
     index !== undefined && plan.additions[index]?.source.id === sourceId
       ? index
       : plan.additions.findIndex((m) => m.source.id === sourceId)
-  if (at < 0) throw new Error('That track is no longer in this preview. Check for changes again.')
+  if (at < 0) throw new Error('That track is no longer among the changes. Select Check now to see the current list.')
   return at
 }
 
@@ -544,7 +544,7 @@ export async function repairIssue(
     const current = await provider.tracks(playlistId)
     const expected = issue.side === 'source' ? plan.sourceHash : plan.destinationHash
     if (fingerprint(current) !== expected)
-      throw new Error('The playlist changed since this preview. Check for changes again.')
+      throw new Error('The playlist has changed since the last check. Select Check now, then try again.')
     const old = current[issue.position]
     try {
       // Add before removing: a failed add must not cost the playlist a track.
@@ -582,10 +582,10 @@ export async function applyPlan(
     const pair = state.pairs.find((p) => p.id === plan?.pairId)
     if (!plan || !pair || plan.state !== 'pending')
       throw new Error(
-        'This preview is no longer available. Check for changes again.',
+        'These changes are out of date. Select Check now, then try again.',
       )
     if (Date.now() - Date.parse(plan.createdAt) > 30 * 60_000)
-      throw new Error('This preview expired. Check for changes again.')
+      throw new Error('These changes are out of date. Select Check now, then try again.')
     if (!options.auto) {
       if (plan.blocked) throw new Error(plan.blocked)
       if (plan.additions.some((match) => !match.target))
@@ -619,7 +619,7 @@ export async function applyPlan(
     ) {
       plan.state = 'failed'
       plan.error =
-        'A playlist changed since this preview. Check for changes again.'
+        'A playlist has changed since the last check. Select Check now, then try again.'
       await saveState(state)
       throw new Error(plan.error)
     }
@@ -660,13 +660,13 @@ export async function applyPlan(
       log(
         state,
         pair,
-        `${options.auto ? 'Automatic: added' : 'Added'} ${added} · Removed ${removed}${left ? ` · ${left} waiting for review` : ''}`,
+        `${options.auto ? 'Automatically added' : 'Added'} ${added}, removed ${removed}${left ? `. ${left} waiting for review` : ''}`,
         'success',
       )
       return { added, removed, left }
     } catch (error) {
       plan.state = 'failed'
-      plan.error = `Stopped after ${added} additions and ${removed} removals. ${error instanceof Error ? error.message : 'Service unavailable.'} Check again to review the remaining changes.`
+      plan.error = `Stopped after adding ${added} and removing ${removed}. ${error instanceof Error ? error.message : 'The music service did not answer.'} Select Check now to see the remaining changes.`
       pair.error = plan.error
       log(state, pair, plan.error, 'error')
       throw new Error(plan.error)

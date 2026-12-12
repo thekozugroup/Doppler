@@ -6,7 +6,7 @@ import { Download, Pause, Play } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Field } from '@/components/ui/field'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -140,7 +140,7 @@ export function ActivityPage() {
   const state = paused ? 'Paused' : connected ? 'Live' : 'Updating every 10 seconds'
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-12.5rem)] min-h-96 w-full max-w-[64rem] flex-col gap-4 md:h-[calc(100dvh-10.5rem)]">
+    <div className="page page-wide page-fill">
       <PageHeader title="Activity">
         <p role="status" className={cn('status', !paused && connected && 'status-ok')}>
           {state}
@@ -149,10 +149,11 @@ export function ActivityPage() {
 
       <div className="flex flex-wrap items-end gap-2">
         {/* On a phone the field takes the full row and the buttons sit below it. */}
-        <div className="min-w-0 basis-full sm:max-w-xs sm:flex-1 sm:basis-auto">
-          <Label htmlFor="log-filter" className="mb-2 block">
-            Show lines containing
-          </Label>
+        <Field
+          label="Show lines containing"
+          htmlFor="log-filter"
+          className="basis-full sm:max-w-xs sm:flex-1 sm:basis-auto"
+        >
           <Input
             id="log-filter"
             type="search"
@@ -161,7 +162,7 @@ export function ActivityPage() {
             autoComplete="off"
             spellCheck={false}
           />
-        </div>
+        </Field>
         <Button
           variant="secondary"
           size="field"
@@ -197,9 +198,9 @@ export function ActivityPage() {
               // A filter matching nothing is a settled state, not a loading one.
               <>
                 No lines contain “{filter}”.{' '}
-                <button type="button" onClick={() => setFilter('')} className="text-link text-foreground">
+                <Button variant="link" onClick={() => setFilter('')}>
                   Show all lines
-                </button>
+                </Button>
               </>
             ) : emptyReason ? (
               emptyReason

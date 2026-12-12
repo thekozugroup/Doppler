@@ -137,7 +137,7 @@ test('Apple Music removal limitations block applying the plan', async () => {
     new FakeProvider([]),
     apple,
   )
-  assert.match(plan.blocked || '', /cannot remove/)
+  assert.match(plan.blocked || '', /does not let apps remove/)
 })
 test('applying a preview writes only the destination and cannot be repeated', async () => {
   const source = new FakeProvider([track('one')])
@@ -151,7 +151,7 @@ test('applying a preview writes only the destination and cannot be repeated', as
   assert.deepEqual(destination.added, ['yt-one'])
   assert.deepEqual(destination.removed, ['old'])
   assert.equal((await readState()).events.length, 1)
-  await assert.rejects(applyPlan(plan.id, factory), /no longer available/)
+  await assert.rejects(applyPlan(plan.id, factory), /out of date/)
 })
 test('a stale preview refuses all writes', async () => {
   const source = new FakeProvider([track('one')])
@@ -160,7 +160,7 @@ test('a stale preview refuses all writes', async () => {
     provider === 'apple' ? source : destination
   const plan = await previewPair(pair.id, factory)
   source.records.push(track('new'))
-  await assert.rejects(applyPlan(plan.id, factory), /changed since/)
+  await assert.rejects(applyPlan(plan.id, factory), /has changed since/)
   assert.deepEqual(destination.added, [])
 })
 test('unmatched recordings prevent destructive application', async () => {
@@ -181,7 +181,7 @@ test('failed additions stop removals and persist the partial outcome', async () 
   const plan = await previewPair(pair.id, factory)
   await assert.rejects(
     applyPlan(plan.id, factory),
-    /Stopped after 0 additions and 0 removals/,
+    /Stopped after adding 0 and removing 0/,
   )
   assert.deepEqual(destination.removed, [])
   assert.equal((await readState()).plans[0].state, 'failed')

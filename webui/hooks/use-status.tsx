@@ -25,7 +25,7 @@ interface Snapshot {
   loading: boolean
 }
 
-export interface StatusState extends Snapshot {
+interface StatusState extends Snapshot {
   refresh: () => Promise<void>
   mutate: (update: (previous: StatusSnapshot) => StatusSnapshot) => void
 }
@@ -46,7 +46,7 @@ async function refresh() {
   } catch (err) {
     set({
       ...state,
-      error: err instanceof ApiError ? err.message : 'The server did not answer.',
+      error: err instanceof ApiError ? err.message : 'The web UI did not answer.',
       loading: false,
     })
   }

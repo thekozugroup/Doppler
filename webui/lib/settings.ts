@@ -312,21 +312,21 @@ export function normalizeSettings(input: unknown): SettingsV2 {
 export function validateSettingsInput(input: unknown): string[] {
   const errors: string[] = []
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
-    return ['settings payload must be a JSON object']
+    return ['the web UI could not read them. Reload the page, then try again']
   }
   const data = input as Record<string, unknown>
 
   if ('lyricsFormat' in data && String(data.lyricsFormat).trim().toLowerCase() === 'txt') {
-    errors.push("lyricsFormat 'txt' is not supported by gamdl. Use lrc, srt or ttml")
+    errors.push('plain-text lyrics are not available. Choose LRC, SRT or TTML')
   }
   const fileFormat = 'fileFormat' in data ? String(data.fileFormat).trim().toLowerCase() : ''
   if (fileFormat === 'mp3' || fileFormat === 'flac') {
-    errors.push(`fileFormat '${fileFormat}' cannot be produced from Apple Music. gamdl outputs m4a (choose a songCodec instead)`)
+    errors.push(`${fileFormat.toUpperCase()} files cannot be made from Apple Music, which supplies M4A. Choose an audio quality instead`)
   }
   if ('songCodec' in data && data.songCodec !== '' && data.songCodec !== null) {
     const codec = String(data.songCodec).trim().toLowerCase()
     if (!(SONG_CODECS as readonly string[]).includes(codec)) {
-      errors.push(`songCodec '${codec}' is not one of ${SONG_CODECS.join(', ')}`)
+      errors.push(`the audio quality "${codec}" is not available. Choose one of ${SONG_CODECS.join(', ')}`)
     }
   }
   return errors

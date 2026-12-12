@@ -1,0 +1,90 @@
+'use client'
+
+import * as React from 'react'
+import { changeCount, getJson, message, type Snapshot } from '@/app/sync/api'
+
+/*
+ * One copy of the playlist-sync state and one polling loop, shared by the
+ * Playlist sync page and the marker in the navigation. It follows the same
+ * pattern as use-status: the state lives in this module, the first subscriber
+ * starts the loop and the last one stops it.
+ *
+ * With only the navigation subscribed it reads once a minute. While the
+ * Playlist sync page is open it reads every 15 seconds.
+ */
+
+const PAGE_MS = 15_000
+const BACKGROUND_MS = 60_000
+
+interface BridgeState {
+  snapshot: Snapshot | null
+  /** Why the last read failed. Empty after a successful read. */
+  error: string
+}
+
+const INITIAL: BridgeState = { snapshot: null, error: '' }
+let state = INITIAL
+const listeners = new Set<() => void>()
+let watchers = 0
+let timer: ReturnType<typeof setTimeout> | undefined
+
+function set(next: BridgeState) {
+  state = next
+  for (const listener of listeners) listener()
+}
+
+/** Reads the state now. Resolves to the new snapshot, or null if the read failed. */
+export async function refreshBridge(): Promise<Snapshot | null> {
+  try {
+    const snapshot = await getJson<Snapshot>()
+    set({ snapshot, error: '' })
+    return snapshot
+  } catch (err) {
+    set({ ...state, error: message(err, 'Playlist sync could not be loaded.') })
+    return null
+  }
+}
+
+function schedule() {
+  clearTimeout(timer)
+  if (listeners.size === 0) return
+  timer = setTimeout(async () => {
+    if (!document.hidden) await refreshBridge()
+    schedule()
+  }, watchers > 0 ? PAGE_MS : BACKGROUND_MS)
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  if (listeners.size === 1) void refreshBridge().then(schedule)
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) clearTimeout(timer)
+  }
+}
+
+const read = () => state
+const readOnServer = () => INITIAL
+
+/** `watch` is set by the page that shows the state, to read it more often. */
+export function useBridge(watch = false): BridgeState {
+  React.useEffect(() => {
+    if (!watch) return
+    watchers += 1
+    void refreshBridge().then(schedule)
+    return () => {
+      watchers -= 1
+      schedule()
+    }
+  }, [watch])
+  return React.useSyncExternalStore(subscribe, read, readOnServer)
+}
+
+/** Pairs that need a visit: changes waiting to be applied, or a failed check. */
+export function pairsToReview(snapshot: Snapshot | null): number {
+  if (!snapshot) return 0
+  return snapshot.pairs.filter(
+    (pair) =>
+      pair.error || changeCount(snapshot.plans.find((plan) => plan.pairId === pair.id)) > 0,
+  ).length
+}

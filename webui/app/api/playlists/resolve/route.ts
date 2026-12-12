@@ -12,7 +12,7 @@ export async function POST(request: Request) {
     url = typeof body?.url === 'string' ? body.url.trim() : ''
   } catch (error) {
     return NextResponse.json(
-      { error: 'Request body must be JSON', detail: error instanceof Error ? error.message : String(error) },
+      { error: 'The web UI could not read that request. Reload the page, then try again.', detail: error instanceof Error ? error.message : String(error) },
       { status: 400 }
     )
   }
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     await writeNameCacheEntry(url, meta)
   } catch (error) {
     return NextResponse.json(
-      { error: 'Resolved but failed to update the name cache', detail: error instanceof Error ? error.message : String(error) },
+      { error: 'The playlist name was found but could not be saved. Check that the config folder is writable, then try again.', detail: error instanceof Error ? error.message : String(error) },
       { status: 500 }
     )
   }

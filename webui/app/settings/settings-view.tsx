@@ -40,7 +40,7 @@ function pick(saved: Settings, changes: Partial<Settings>): Partial<Settings> {
 type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind: 'failed'; reason: string }
 
 const PATH_FIELDS = {
-  outputLocation: 'Enter the folder the music library is stored in.',
+  outputLocation: 'Enter the folder the music is stored in.',
   playlistM3uDir: 'Enter the folder playlist files are written to.',
   albumFolderTemplate: 'Enter a folder pattern, for example {album_artist}/{album}.',
   singleDiscFileTemplate: 'Enter a file pattern, for example {track} {title}.',
@@ -79,7 +79,7 @@ export function SettingsPage() {
     void load()
   }, [load])
 
-  const persist = (changes: Partial<Settings>) => {
+  const persist = (changes: Partial<Settings>, typed = false) => {
     setSaveState({ kind: 'saving' })
     queue.current = queue.current.then(async () => {
       try {
@@ -90,11 +90,20 @@ export function SettingsPage() {
         setSettings((current) => (current ? { ...current, ...pick(saved, changes) } : saved))
         setSaveState({ kind: 'saved' })
       } catch (err) {
-        if (stored.current) setSettings(stored.current)
-        setSaveState({
-          kind: 'failed',
-          reason: err instanceof ApiError ? err.message : 'The server did not answer.',
-        })
+        const reason = err instanceof ApiError ? err.message : 'The web UI did not answer.'
+        if (typed) {
+          // What was typed stays in the field, marked as not saved, so it can
+          // be corrected or sent again by leaving the field once more.
+          setErrors((current) => ({
+            ...current,
+            ...Object.fromEntries(Object.keys(changes).map((key) => [key, `Not saved. ${reason}`])),
+          }))
+        } else if (stored.current) {
+          // A switch or a choice goes back to what is stored.
+          const back = pick(stored.current, changes)
+          setSettings((current) => (current ? { ...current, ...back } : current))
+        }
+        setSaveState({ kind: 'failed', reason })
       }
     })
   }
@@ -120,7 +129,7 @@ export function SettingsPage() {
       else if (value !== stored.current[field]) changes[field] = value
     }
     setErrors(nextErrors)
-    if (Object.keys(changes).length > 0) persist(changes)
+    if (Object.keys(changes).length > 0) persist(changes, true)
   }
 
   const pathProps = (field: PathField, id: string, described: boolean) => ({
@@ -147,7 +156,7 @@ export function SettingsPage() {
         <div className="empty-state" role="alert">
           <p className="empty-title">Settings could not be loaded</p>
           <p>
-            Nothing has been changed. Check that the web UI container is running, then try again.
+            Nothing has been changed. Check that the web UI is running, then try again.
           </p>
           <Button variant="secondary" onClick={() => void load()}>
             Try again
@@ -255,7 +264,7 @@ export function SettingsPage() {
 
         <SettingSwitch
           label="Download synced lyrics"
-          description="Saves a .lrc file alongside each track."
+          description="Saves a lyrics file alongside each track."
           checked={settings.downloadLyrics}
           onChange={(value) => update('downloadLyrics', value)}
         />
@@ -294,7 +303,7 @@ export function SettingsPage() {
         description="Paths are inside the container. They map to the host through the volumes in compose.yaml."
       >
         <SettingRow
-          label="Music library"
+          label="Music folder"
           htmlFor="output-location"
           error={errors.outputLocation}
           stacked

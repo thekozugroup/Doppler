@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
 
+import { Spinner } from '@/components/icons'
 import { cn } from '@/lib/utils'
 
 /*
@@ -12,6 +13,10 @@ import { cn } from '@/lib/utils'
  * One filled button per screen: `default` is the main action, `secondary` is
  * everything beside it, `ghost` is for actions inside rows and toolbars.
  * On touch screens every button is at least 44px tall.
+ *
+ * While a request is running, use `busy` (or `pending` on the button that
+ * started it) and not `disabled`: a disabled button loses keyboard focus, so
+ * the person who pressed it would be dropped at the top of the page.
  */
 const buttonVariants = cva(
   [
@@ -43,21 +48,47 @@ const buttonVariants = cva(
   },
 )
 
-export interface ButtonProps
+interface ButtonProps
   extends React.ComponentProps<'button'>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean
+  /** Something is in progress: the button cannot be pressed but keeps focus. */
+  busy?: boolean
+  /** This button's own action is in progress. Shows a spinner; implies `busy`. */
+  pending?: boolean
 }
 
-function Button({ className, variant, size, asChild = false, type, ...props }: ButtonProps) {
+function Button({
+  className,
+  variant,
+  size,
+  asChild = false,
+  type,
+  busy,
+  pending,
+  onClick,
+  children,
+  ...props
+}: ButtonProps) {
   const Comp = asChild ? Slot : 'button'
+  const inactive = busy || pending
   return (
     <Comp
       // A bare <button> inside a form submits it. Only buttons that say so do.
       type={asChild ? undefined : (type ?? 'button')}
       className={cn(buttonVariants({ variant, size }), className)}
+      aria-disabled={inactive || undefined}
+      aria-busy={pending || undefined}
+      onClick={
+        inactive
+          ? (event: React.MouseEvent<HTMLButtonElement>) => event.preventDefault()
+          : onClick
+      }
       {...props}
-    />
+    >
+      {pending ? <Spinner /> : null}
+      {children}
+    </Comp>
   )
 }
 

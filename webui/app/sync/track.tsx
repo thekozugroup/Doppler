@@ -24,7 +24,7 @@ export function VerdictNote({ verdict }: { verdict?: Verdict }) {
   if (verdict.status === 'suspect')
     return (
       <p className={`verdict ${verdict.accepted ? 'verdict-kept' : 'verdict-suspect'}`}>
-        <WarningTriangle className="size-3.5 shrink-0" />
+        <WarningTriangle />
         <span>
           {verdict.accepted ? 'Kept anyway: ' : 'Not the original release: '}
           {verdict.issues.join(', ').toLowerCase() || 'flagged'}
@@ -36,9 +36,9 @@ export function VerdictNote({ verdict }: { verdict?: Verdict }) {
   return (
     <p className="verdict verdict-ok">
       {verdict.status === 'verified' ? (
-        <BadgeCheck className="size-3.5 shrink-0" />
+        <BadgeCheck />
       ) : (
-        <Check className="size-3.5 shrink-0" />
+        <Check />
       )}
       <span>
         {verdict.status === 'verified'

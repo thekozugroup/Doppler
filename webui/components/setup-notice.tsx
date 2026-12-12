@@ -8,7 +8,7 @@ import type { StatusSnapshot } from '@/lib/api'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 
 /*
- * The "why isn't it downloading?" banner.
+ * The "why is it not downloading?" notice.
  *
  * Almost every support question for this stack has one of three answers: no
  * cookies, expired cookies, or the downloader container is not running. The
@@ -16,14 +16,14 @@ import { formatCount, formatRelativeInline } from '@/lib/format'
  * fix one click away. A single playlist failing is reported on its own row,
  * not here. Nothing renders when there is nothing wrong.
  */
-export function SetupChecklist({ snapshot }: { snapshot: StatusSnapshot }) {
+export function SetupNotice({ snapshot }: { snapshot: StatusSnapshot }) {
   const issue = firstIssue(snapshot)
 
-  // The wrapper is always present. A live region inserted into the DOM in the
-  // same mutation as its content is not announced — screen readers only report
-  // changes to regions that already existed.
+  // The wrapper is always present, because a live region added together with
+  // its content is not announced. It has no box of its own, so an empty one
+  // takes no space in the page.
   return (
-    <div role="status" aria-live="polite">
+    <div role="status" className="contents">
       {issue ? <IssueBanner issue={issue} /> : null}
     </div>
   )
@@ -84,8 +84,8 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
 
   if (cookies.expired) {
     return {
-      title: 'Your Apple Music cookies expired',
-      detail: `They expired ${formatRelativeInline(cookies.soonestExpiry)}. Export a fresh cookies.txt to resume downloads.`,
+      title: 'Apple Music sign-in expired',
+      detail: `The cookies expired ${formatRelativeInline(cookies.soonestExpiry)}. Export a fresh cookies.txt to resume downloads.`,
       severity: 'blocking',
       href: '/account',
       action: 'Replace cookies.txt',
@@ -94,8 +94,8 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
 
   if (typeof cookies.daysUntilExpiry === 'number' && cookies.daysUntilExpiry < 7) {
     return {
-      title: 'Your Apple Music cookies expire soon',
-      detail: `About ${formatCount(Math.max(0, cookies.daysUntilExpiry), 'day')} left. Replacing them now avoids a gap in syncing.`,
+      title: 'Apple Music sign-in expires soon',
+      detail: `${cookies.daysUntilExpiry <= 0 ? 'The cookies expire today.' : `The cookies expire in about ${formatCount(cookies.daysUntilExpiry, 'day')}.`} Replacing them now avoids a gap in downloads.`,
       severity: 'warning',
       href: '/account',
       action: 'Replace cookies.txt',

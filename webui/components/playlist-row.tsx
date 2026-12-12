@@ -1,6 +1,5 @@
 'use client'
 
-import * as React from 'react'
 import Link from 'next/link'
 
 import { Refresh, Trash } from '@/components/icons'
@@ -32,12 +31,12 @@ const STATUS = {
 export function PlaylistRow({
   playlist,
   onRemove,
-  onSync,
+  onCheck,
   busy,
 }: {
   playlist: Playlist
   onRemove: (url: string) => void
-  onSync: (url: string) => void
+  onCheck: (url: string) => void
   busy?: boolean
 }) {
   const status = STATUS[playlist.status] ?? STATUS.idle
@@ -87,12 +86,7 @@ export function PlaylistRow({
             />
           </div>
         ) : playlist.lastError ? (
-          <p
-            className={cn(
-              'mt-1 text-footnote text-pretty',
-              playlist.status === 'failed' ? 'text-destructive' : 'text-warning',
-            )}
-          >
+          <p className={cn('row-error', playlist.status !== 'failed' && 'text-warning')}>
             {playlist.lastError}{' '}
             {/* The fix is one click from the reason. */}
             {/cookie|sign-in|signed in/i.test(playlist.lastError) ? (
@@ -120,13 +114,13 @@ export function PlaylistRow({
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => onSync(playlist.url)}
+              onClick={() => onCheck(playlist.url)}
               aria-label={`Check ${playlist.name} now`}
             >
               <Refresh />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="left">Check this playlist now</TooltipContent>
+          <TooltipContent side="top">Check this playlist now</TooltipContent>
         </Tooltip>
       )}
 
@@ -140,7 +134,7 @@ export function PlaylistRow({
               </Button>
             </DialogTrigger>
           </TooltipTrigger>
-          <TooltipContent side="left">Remove playlist</TooltipContent>
+          <TooltipContent side="top">Remove playlist</TooltipContent>
         </Tooltip>
 
         <DialogContent className="sm:max-w-md">

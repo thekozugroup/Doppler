@@ -30,7 +30,7 @@ test('Apple pagination reads all pages and rejects external next URLs', async ()
   assert.equal((await provider.listPlaylists()).length, 2)
   globalThis.fetch = async () =>
     Response.json({ data: [], next: 'https://untrusted.example/credentials' })
-  await assert.rejects(provider.listPlaylists(), /Invalid Apple Music route/)
+  await assert.rejects(provider.listPlaylists(), /That Apple Music request is not allowed/)
 })
 test('YouTube follows pagination and uses playlist entry IDs for deletion', async () => {
   const calls: { url: string; method?: string }[] = []
@@ -83,7 +83,7 @@ test('incomplete snapshots fail; unavailable entries are kept and flagged', asyn
   globalThis.fetch = async () => Response.json({})
   await assert.rejects(
     provider.tracks('playlist'),
-    /incomplete playlist snapshot/,
+    /incomplete playlist/,
   )
   globalThis.fetch = async () =>
     Response.json({
@@ -107,7 +107,7 @@ test('provider errors never expose the response body or tokens', async () => {
     new Response('private-token-and-account-data', { status: 403 })
   const provider = new YoutubeProvider('test-access')
   await assert.rejects(provider.listPlaylists(), (error) => {
-    assert.match((error as Error).message, /Reconnect/)
+    assert.match((error as Error).message, /reconnect/)
     assert.doesNotMatch((error as Error).message, /private-token|test-access/)
     return true
   })
@@ -126,7 +126,7 @@ test('YouTube quota exhaustion is reported without asking the user to reconnect'
   await assert.rejects(
     new YoutubeProvider('test-access').listPlaylists(),
     (error) => {
-      assert.match((error as Error).message, /quota or rate limit/)
+      assert.match((error as Error).message, /daily request limit/)
       assert.doesNotMatch((error as Error).message, /private-provider-detail/)
       return true
     },

@@ -90,7 +90,7 @@ export async function GET(request: Request) {
     return json(
       {
         error:
-          error instanceof Error ? error.message : 'Could not load music sync.',
+          error instanceof Error ? error.message : 'Playlist sync could not be loaded. Try again.',
       },
       400,
     )
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
   try {
     const raw = await request.text()
     if (raw.length > 30_000)
-      return json({ error: 'Request is too large.' }, 413)
+      return json({ error: 'That request is too large to accept. Reload the page, then try again.' }, 413)
     const body = JSON.parse(raw) as Record<string, unknown>
     const id = typeof body.id === 'string' ? body.id : ''
     switch (body.action) {
@@ -211,7 +211,7 @@ export async function POST(request: Request) {
         await locked(async () => {
           const state = await readState()
           const pair = state.pairs.find((p) => p.id === id)
-          if (!pair) throw new Error('Playlist pair not found.')
+          if (!pair) throw new Error('That pair no longer exists. Reload the page.')
           if (body.action === 'toggle') pair.enabled = !pair.enabled
           else {
             state.pairs = state.pairs.filter((p) => p.id !== id)
@@ -225,7 +225,7 @@ export async function POST(request: Request) {
         await locked(async () => {
           const state = await readState()
           const pair = state.pairs.find((p) => p.id === id)
-          if (!pair) throw new Error('Playlist pair not found.')
+          if (!pair) throw new Error('That pair no longer exists. Reload the page.')
           if (body.mode === 'add' || body.mode === 'mirror') pair.mode = body.mode
           if ('auto' in body) pair.auto = autoMode(body.auto)
           if (typeof body.eraCheck === 'boolean') pair.eraCheck = body.eraCheck
@@ -315,7 +315,7 @@ export async function POST(request: Request) {
       case 'apply':
         return json({ applied: true, ...(await applyPlan(id)) })
       default:
-        return json({ error: 'Unknown music sync action.' }, 400)
+        return json({ error: 'The web UI did not recognise that request. Reload the page, then try again.' }, 400)
     }
   } catch (error) {
     return json(
@@ -323,7 +323,7 @@ export async function POST(request: Request) {
         error:
           error instanceof Error
             ? error.message
-            : 'The operation failed. Try again.',
+            : 'That did not work. Try again.',
       },
       400,
     )

@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     return NextResponse.json(
-      { error: 'Request body must be JSON', detail: error instanceof Error ? error.message : String(error) },
+      { error: 'The web UI could not read that request. Reload the page, then try again.', detail: error instanceof Error ? error.message : String(error) },
       { status: 400 }
     )
   }
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ requested: true, scope: urls.length ? urls : 'all' }, { status: 202 })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The check was not started because the server could not write to its config folder. Check that the folder is writable, then try again.', detail: error instanceof Error ? error.message : String(error) },
+      { error: 'The check was not started because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: error instanceof Error ? error.message : String(error) },
       { status: 500 }
     )
   }

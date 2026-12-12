@@ -1,10 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowUpRight, LinkXmark, Spinner } from '@/components/icons'
+import { ArrowUpRight, LinkXmark } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { describedBy, Field } from '@/components/ui/field'
 import {
   Dialog,
   DialogContent,
@@ -58,11 +58,13 @@ export function ConnectionPanel({
   connected: boolean
   youtubeConfigured: boolean
   onClose(): void
-  onChanged(): void
+  /** Called after connecting or disconnecting, with a sentence saying what happened. */
+  onChanged(notice: string): void
 }) {
   const [developerToken, setDeveloperToken] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState('')
+  const [tokenError, setTokenError] = React.useState('')
   const name = providerName(provider)
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setBusy(true)
@@ -75,8 +77,12 @@ export function ConnectionPanel({
       setBusy(false)
     }
   }
-  const connect = () =>
-    run(async () => {
+  const connect = () => {
+    if (provider === 'apple' && !developerToken.trim()) {
+      setTokenError('Paste your MusicKit developer token first.')
+      return
+    }
+    return run(async () => {
       if (provider === 'youtube') {
         const result = await action<{ url: string }>('connect-youtube')
         window.location.assign(result.url)
@@ -92,8 +98,9 @@ export function ConnectionPanel({
       const userToken = await music.authorize()
       await action('connect-apple', { developerToken: developerToken.trim(), userToken })
       setDeveloperToken('')
-      onChanged()
-    }, 'Could not connect. Try again.')
+      onChanged(`${name} is connected.`)
+    }, `${name} was not connected. Try again.`)
+  }
   const needsSetup = provider === 'youtube' && !youtubeConfigured
   return (
     <Dialog
@@ -117,43 +124,54 @@ export function ConnectionPanel({
           </DialogTitle>
           <DialogDescription>
             {connected
-              ? 'Disconnecting removes the saved sign-in from this server. Playlists and pairs are not changed. To revoke access completely, also remove Gamdl in your account’s connected-apps settings.'
+              ? 'Disconnecting removes the saved sign-in from the Gamdl server. Playlists and pairs are not changed. To revoke access completely, also remove Gamdl in your account’s connected-apps settings.'
               : provider === 'apple'
                 ? 'Playlist access uses MusicKit and is separate from the downloader’s cookies. You need an Apple Developer account and an Apple Music subscription.'
                 : 'Sign in with Google to read your YouTube playlists and apply the changes you approve.'}
           </DialogDescription>
         </DialogHeader>
         {!connected && provider === 'apple' && (
-          <div className="space-y-2">
-            <Label htmlFor="developer-token">MusicKit developer token</Label>
+          <Field
+            label="MusicKit developer token"
+            htmlFor="developer-token"
+            error={tokenError}
+            help={
+              <>
+                A signed token you generate from your MusicKit key. It is stored on the Gamdl
+                server, readable only by its owner. The signing key itself is never needed
+                here.{' '}
+                <a
+                  href="https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-link text-foreground"
+                >
+                  How to generate one
+                  <ArrowUpRight className="ml-0.5 inline size-3" />
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </>
+            }
+          >
             <Input
               id="developer-token"
               type="password"
               value={developerToken}
-              onChange={(event) => setDeveloperToken(event.target.value)}
+              onChange={(event) => {
+                setDeveloperToken(event.target.value)
+                setTokenError('')
+              }}
               autoComplete="off"
               spellCheck={false}
               placeholder="eyJhbGciOi…"
-              aria-describedby="token-help"
+              aria-invalid={tokenError ? true : undefined}
+              aria-describedby={describedBy('developer-token', { help: true, error: Boolean(tokenError) })}
             />
-            <p id="token-help" className="form-help">
-              A signed token you generate from your MusicKit key. It is stored on this server
-              with owner-only permissions. The signing key itself is never needed here.{' '}
-              <a
-                href="https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens"
-                target="_blank"
-                rel="noreferrer"
-                className="text-link"
-              >
-                How to generate one
-                <ArrowUpRight className="ml-0.5 inline size-3" />
-              </a>
-            </p>
-          </div>
+          </Field>
         )}
         {!connected && needsSetup && (
           <div className="inline-note">
-            <p className="font-medium">Google sign-in is not configured on this server</p>
+            <p className="font-medium">Google sign-in is not set up yet</p>
             <p className="mt-1 text-muted-foreground">
               Create a Google OAuth web client with the YouTube Data API enabled, then set{' '}
               <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code> and{' '}
@@ -168,29 +186,25 @@ export function ConnectionPanel({
           </p>
         )}
         <DialogFooter>
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
+          <Button variant="secondary" busy={busy} onClick={onClose}>
             {connected ? 'Keep connected' : 'Cancel'}
           </Button>
           {connected ? (
             <Button
               variant="destructive"
-              disabled={busy}
+              pending={busy}
               onClick={() =>
                 run(async () => {
                   await action('disconnect', { provider })
-                  onChanged()
-                }, 'Could not disconnect. Try again.')
+                  onChanged(`${name} is disconnected.`)
+                }, `${name} was not disconnected. Try again.`)
               }
             >
-              {busy ? <Spinner /> : <LinkXmark />}
-              Disconnect
+              {busy ? null : <LinkXmark />}
+              Disconnect <span translate="no">{name}</span>
             </Button>
-          ) : (
-            <Button
-              disabled={busy || needsSetup || (provider === 'apple' && !developerToken.trim())}
-              onClick={() => void connect()}
-            >
-              {busy && <Spinner />}
+          ) : needsSetup ? null : (
+            <Button pending={busy} onClick={() => void connect()}>
               {busy ? 'Connecting…' : provider === 'apple' ? 'Authorize with Apple' : 'Sign in with Google'}
             </Button>
           )}

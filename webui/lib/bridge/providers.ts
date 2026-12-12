@@ -54,20 +54,20 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
         )
       ) {
         throw new Error(
-          'The music service API quota or rate limit was reached. Wait for it to reset, then check again. Reconnecting will not reset the limit.',
+          'The music service’s daily request limit was reached. Wait for it to reset, then select Check now. Reconnecting does not reset the limit.',
         )
       }
     }
     if (response.status === 401 || response.status === 403)
       throw new Error(
-        'The music service refused access. Reconnect the account and check its permissions.',
+        'The music service refused access. Disconnect and reconnect the account, and allow the playlist permissions it asks for.',
       )
     if (response.status === 429)
       throw new Error(
-        'The music service rate limit was reached. Try again later.',
+        'The music service is receiving too many requests. Wait a few minutes, then select Check now.',
       )
     throw new Error(
-      `Music service request failed (${response.status}). No further changes were sent.`,
+      `The music service answered with an error (${response.status}). No further changes were sent. Select Check now again later.`,
     )
   }
   if (response.status === 204) return {} as T
@@ -75,7 +75,7 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
     return (await response.json()) as T
   } catch {
     throw new Error(
-      'The music service returned an unreadable response. Try again later.',
+      'The music service sent an answer that could not be read. Select Check now again later.',
     )
   }
 }
@@ -113,7 +113,7 @@ export class AppleProvider implements MusicProvider {
   private credentials: NonNullable<Credentials['apple']>
   readonly canRemove = false
   private async call<T>(route: string, init: RequestInit = {}): Promise<T> {
-    if (!route.startsWith('/v1/')) throw new Error('Invalid Apple Music route')
+    if (!route.startsWith('/v1/')) throw new Error('That Apple Music request is not allowed.')
     return requestJson(`https://api.music.apple.com${route}`, {
       ...init,
       headers: {
@@ -126,7 +126,7 @@ export class AppleProvider implements MusicProvider {
   async verify(): Promise<void> {
     const page = await this.call<ApplePage>('/v1/me/storefront')
     if (!page.data?.[0]?.id)
-      throw new Error('Apple Music did not return an account storefront.')
+      throw new Error('Apple Music did not say which country this account belongs to. Check that the account has an active subscription, then reconnect.')
     this.credentials.storefront = page.data[0].id
   }
   private async all(route: string): Promise<AppleItem[]> {
@@ -134,12 +134,12 @@ export class AppleProvider implements MusicProvider {
     const seen = new Set<string>()
     while (route) {
       if (seen.has(route))
-        throw new Error('Apple Music returned an invalid pagination loop.')
+        throw new Error('Apple Music sent the same page of results twice, so the list could not be read. Select Check now again later.')
       seen.add(route)
       const page = await this.call<ApplePage>(route)
       if (!Array.isArray(page.data))
         throw new Error(
-          'Apple Music returned an incomplete playlist snapshot. No changes were sent.',
+          'Apple Music sent an incomplete playlist. No changes were sent. Select Check now again later.',
         )
       data.push(...page.data)
       route = page.next || ''
@@ -173,7 +173,7 @@ export class AppleProvider implements MusicProvider {
     )
     if (items.some((item) => !item.id))
       throw new Error(
-        'Apple Music returned an incomplete playlist snapshot. No changes were sent.',
+        'Apple Music sent an incomplete playlist. No changes were sent. Select Check now again later.',
       )
     // An entry without a name is one Apple withdrew. It is reported, never
     // dropped: a silently shorter snapshot would look like a removal.
@@ -206,7 +206,7 @@ export class AppleProvider implements MusicProvider {
   }
   async remove(): Promise<void> {
     throw new Error(
-      'Apple Music’s public API cannot remove playlist tracks. Remove them in Apple Music, then refresh the preview.',
+      'Apple Music does not let apps remove playlist tracks. Remove them in Apple Music, then select Check now.',
     )
   }
 }
@@ -291,7 +291,7 @@ export async function refreshYoutube(): Promise<
     !process.env.GOOGLE_CLIENT_SECRET
   )
     throw new Error(
-      'Your YouTube Music session expired. Reconnect the account.',
+      'The YouTube Music session expired. Disconnect and reconnect YouTube Music.',
     )
   const token = await requestJson<{ access_token: string; expires_in: number }>(
     'https://oauth2.googleapis.com/token',
@@ -314,7 +314,7 @@ export async function refreshYoutube(): Promise<
     token.expires_in <= 0
   ) {
     throw new Error(
-      'Google returned an invalid session refresh. Reconnect YouTube Music.',
+      'Google did not renew the YouTube Music session. Disconnect and reconnect YouTube Music.',
     )
   }
   credentials.youtube = {
@@ -379,7 +379,7 @@ export class YoutubeProvider implements MusicProvider {
     const seen = new Set<string>()
     do {
       if (seen.has(token))
-        throw new Error('YouTube returned an invalid pagination loop.')
+        throw new Error('YouTube sent the same page of results twice, so the list could not be read. Select Check now again later.')
       seen.add(token)
       const page = await this.call<YouTubePage>(resource, {
         ...params,
@@ -388,7 +388,7 @@ export class YoutubeProvider implements MusicProvider {
       })
       if (!Array.isArray(page.items))
         throw new Error(
-          'YouTube returned an incomplete playlist snapshot. No changes were sent.',
+          'YouTube sent an incomplete playlist. No changes were sent. Select Check now again later.',
         )
       items.push(...page.items)
       token = page.nextPageToken || ''
@@ -463,7 +463,7 @@ export class YoutubeProvider implements MusicProvider {
   }
   async remove(_playlistId: string, track: Track): Promise<void> {
     if (!track.entryId)
-      throw new Error('Missing YouTube playlist entry. Refresh the preview.')
+      throw new Error('That entry is no longer in the YouTube playlist. Select Check now to see the current list.')
     await this.call(
       'playlistItems',
       { id: track.entryId },

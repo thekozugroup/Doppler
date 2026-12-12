@@ -8,7 +8,7 @@
  */
 import * as React from 'react'
 
-export type IconProps = React.SVGProps<SVGSVGElement>
+type IconProps = React.SVGProps<SVGSVGElement>
 
 function make(name: string, body: React.ReactNode) {
   function Icon({ className, ...props }: IconProps) {

@@ -4,7 +4,7 @@ import { cookies } from 'next/headers'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { describedBy, Field } from '@/components/ui/field'
 import { SESSION_COOKIE } from '@/proxy'
 
 export const dynamic = 'force-dynamic'
@@ -13,11 +13,9 @@ export const metadata: Metadata = { title: 'Sign in' }
 /*
  * The one page outside the auth check.
  *
- * It exists because a browser cannot put an Authorization header on a document
- * request, and EventSource cannot send one at all — so with only header auth,
- * setting WEBUI_AUTH_TOKEN made the UI unreachable from a browser. Submitting
- * here stores the token in an httpOnly cookie that every subsequent request,
- * including the log stream, carries automatically.
+ * A browser cannot put an Authorization header on a page request, and the log
+ * stream cannot send one at all. Submitting this form stores the token in an
+ * httpOnly cookie instead, which every later request carries.
  */
 export default async function SignInPage({
   searchParams,
@@ -58,8 +56,16 @@ export default async function SignInPage({
         <h1 className="mt-6 text-title1">Sign in</h1>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="token">Access token</Label>
+      <Field
+        label="Access token"
+        htmlFor="token"
+        error={query.error ? 'That token does not match. Check it and try again.' : null}
+        help={
+          <>
+            This is the value of <code>WEBUI_AUTH_TOKEN</code> in the <code>.env</code> file.
+          </>
+        }
+      >
         <Input
           id="token"
           name="token"
@@ -68,19 +74,10 @@ export default async function SignInPage({
           autoFocus
           required
           aria-invalid={query.error ? true : undefined}
-          aria-describedby={query.error ? 'token-error token-help' : 'token-help'}
+          aria-describedby={describedBy('token', { help: true, error: Boolean(query.error) })}
           className="font-mono"
         />
-        {query.error ? (
-          <p id="token-error" role="alert" className="form-error">
-            That token does not match. Check it and try again.
-          </p>
-        ) : null}
-        <p id="token-help" className="form-help">
-          This is the value of <code>WEBUI_AUTH_TOKEN</code> in the server’s <code>.env</code>{' '}
-          file.
-        </p>
-      </div>
+      </Field>
 
       <input type="hidden" name="next" value={query.next || '/'} />
 

@@ -31,13 +31,6 @@ export function formatRelativeInline(value: string | null | undefined): string {
   return /^[A-Z][a-z]{2} \d/.test(text) ? `on ${text}` : text.toLowerCase()
 }
 
-/** A full timestamp for tooltips, where precision beats brevity. */
-export function formatAbsolute(value: string | null | undefined): string {
-  if (!value) return 'Never'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? 'Never' : date.toLocaleString()
-}
-
 /** Turns a seconds interval into something a human would say out loud. */
 export function formatInterval(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return 'Not set'
@@ -59,30 +52,6 @@ export function formatEvery(seconds: number): string {
   return `every ${formatInterval(seconds)}`
 }
 
-export function formatDuration(seconds: number | null | undefined): string {
-  if (!seconds || seconds <= 0) return ''
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const minutes = Math.floor(seconds / 60)
-  const rest = Math.round(seconds % 60)
-  return rest ? `${minutes}m ${rest}s` : `${minutes}m`
-}
-
 export function formatCount(value: number, singular: string, plural = `${singular}s`): string {
   return `${value.toLocaleString()} ${value === 1 ? singular : plural}`
-}
-
-/**
- * Shortens a URL to the part that identifies the playlist.
- * The full URL is always available in a title attribute; the row just should not
- * be dominated by 70 characters of storefront path.
- */
-export function shortenUrl(url: string): string {
-  try {
-    const parsed = new URL(url)
-    const parts = parsed.pathname.split('/').filter(Boolean)
-    const id = parts[parts.length - 1] ?? ''
-    return `${parsed.hostname}/…/${id}`
-  } catch {
-    return url
-  }
 }

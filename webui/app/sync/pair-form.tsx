@@ -1,12 +1,11 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowRight, Spinner } from '@/components/icons'
+import { ArrowRight } from '@/components/icons'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
+import { Field } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
-import { SegmentedControl } from '@/components/setting-row'
+import { SegmentedControl, SettingSwitch } from '@/components/setting-row'
 import {
   Select,
   SelectContent,
@@ -29,7 +28,8 @@ import {
   type Playlist,
   type Provider,
 } from '@/lib/bridge/types'
-import { action, count, getJson, message } from './api'
+import { formatCount } from '@/lib/format'
+import { action, getJson, message } from './api'
 
 type Auto = 'off' | 'additions' | 'all'
 
@@ -97,6 +97,8 @@ export function PairForm({
   const [loading, setLoading] = React.useState(!pair)
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState('')
+  // Forget the tracks skipped or kept as they are, when the options are saved.
+  const [forget, setForget] = React.useState(false)
   const load = React.useCallback(async () => {
     setLoading(true)
     setError('')
@@ -118,14 +120,26 @@ export function PairForm({
   const destination = otherProvider(source)
   const appleRemoval = destination === 'apple' && mode === 'mirror'
   const kept = (pair?.skipped?.length || 0) + (pair?.accepted?.length || 0)
+  // Removing automatically is only offered where removals can be made, so a
+  // choice of it does not outlive the option.
+  const canAutoRemove = mode === 'mirror' && !appleRemoval
+  const applying: Auto = auto === 'all' && !canAutoRemove ? 'additions' : auto
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    setBusy(true)
     setError('')
-    const options = { mode, auto: auto === 'off' ? null : auto, eraCheck, download }
+    if (!pair && (!sourceId || !destinationId)) {
+      setError('Choose a playlist for each service.')
+      return
+    }
+    setBusy(true)
+    const options = { mode, auto: applying === 'off' ? null : applying, eraCheck, download }
     try {
       if (pair) {
-        await action('update', { id: pair.id, ...options })
+        await action('update', {
+          id: pair.id,
+          ...options,
+          ...(forget ? { clearSkipped: true, clearAccepted: true } : {}),
+        })
         onSaved(`Options saved for “${pair.name}”. They apply from the next check.`)
       } else {
         const created = await action<{ id?: string }>('create', { source, sourceId, destinationId, ...options })
@@ -159,13 +173,15 @@ export function PairForm({
             )}
           </DialogDescription>
         </DialogHeader>
-        <form className="space-y-6" onSubmit={submit}>
+        <form className="space-y-6" noValidate onSubmit={submit}>
           {!pair && (
             <>
-              <fieldset>
-                <legend className="form-legend">Leading service</legend>
+              <div>
+                <p id="leading-service" className="form-legend">
+                  Leading service
+                </p>
                 <SegmentedControl<Provider>
-                  label="Leading service"
+                  labelledBy="leading-service"
                   value={source}
                   options={[
                     { value: 'apple', label: providerName('apple') },
@@ -178,7 +194,7 @@ export function PairForm({
                     setDestinationId('')
                   }}
                 />
-              </fieldset>
+              </div>
               {loading ? (
                 <div className="space-y-4" aria-busy="true" aria-label="Loading playlists">
                   <Skeleton className="h-16" />
@@ -194,13 +210,20 @@ export function PairForm({
                   ).map(([role, service, value, setValue, options], index) => (
                     <React.Fragment key={role}>
                       {index === 1 && (
-                        <ArrowRight className="mb-3 hidden size-4 text-muted-foreground sm:block" aria-hidden="true" />
+                        // As tall as a field, so the arrow sits level with the two lists.
+                        <span className="hidden h-10 place-items-center text-muted-foreground sm:grid">
+                          <ArrowRight className="size-4" />
+                        </span>
                       )}
-                      <div className="min-w-0 space-y-2">
-                        <Label htmlFor={`${role}-playlist`}>
-                          {role === 'source' ? 'Leads' : 'Follows'} ·{' '}
-                          <span translate="no">{providerName(service)}</span>
-                        </Label>
+                      <Field
+                        htmlFor={`${role}-playlist`}
+                        label={
+                          <>
+                            {role === 'source' ? 'Leads' : 'Follows'} ·{' '}
+                            <span translate="no">{providerName(service)}</span>
+                          </>
+                        }
+                      >
                         <Select value={value} onValueChange={setValue} disabled={!options.length}>
                           <SelectTrigger id={`${role}-playlist`}>
                             <SelectValue placeholder={options.length ? 'Choose a playlist…' : 'No playlists found'} />
@@ -210,13 +233,13 @@ export function PairForm({
                               <SelectItem key={playlist.id} value={playlist.id}>
                                 {playlist.name}
                                 {playlist.count !== undefined && (
-                                  <span className="text-muted-foreground"> · {count(playlist.count, 'track')}</span>
+                                  <span className="text-muted-foreground"> · {formatCount(playlist.count, 'track')}</span>
                                 )}
                               </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
-                      </div>
+                      </Field>
                     </React.Fragment>
                   ))}
                   <p className="form-help sm:col-span-3">
@@ -228,81 +251,68 @@ export function PairForm({
           )}
           <fieldset className="space-y-2">
             <legend className="form-legend">What to sync</legend>
-            <Choice<"add" | "mirror"> name="mode" value="mirror" current={mode} onChange={setMode} title="Additions and removals">
+            <Choice<'add' | 'mirror'> name="mode" value="mirror" current={mode} onChange={setMode} title="Additions and removals">
               The following playlist ends up with the same tracks as the leading one.
             </Choice>
-            <Choice<"add" | "mirror"> name="mode" value="add" current={mode} onChange={setMode} title="Additions only">
+            <Choice<'add' | 'mirror'> name="mode" value="add" current={mode} onChange={setMode} title="Additions only">
               New tracks are copied over. Nothing is ever removed.
             </Choice>
             {appleRemoval && (
               <p className="inline-note">
-                Apple’s API cannot remove playlist tracks. Removals are listed for you to make in
-                Apple Music, and the other changes wait until you have.
+                Apple Music does not let apps remove playlist tracks. Removals are listed for you
+                to make in Apple Music, and the other changes wait until you have.
               </p>
             )}
           </fieldset>
           <fieldset className="space-y-2">
             <legend className="form-legend">Applying changes</legend>
-            <Choice<Auto> name="auto" value="off" current={auto} onChange={setAuto} title="Review everything">
+            <Choice<Auto> name="auto" value="off" current={applying} onChange={setAuto} title="Review everything">
               Hourly checks list the changes. Nothing is written until you apply them.
             </Choice>
-            <Choice<Auto> name="auto" value="additions" current={auto} onChange={setAuto} title="Add verified tracks automatically">
+            <Choice<Auto> name="auto" value="additions" current={applying} onChange={setAuto} title="Add verified tracks automatically">
               Tracks with a confident match that pass the original-release check are added
               as they appear. Anything uncertain, and every removal, waits for you.
             </Choice>
-            {mode === 'mirror' && !appleRemoval && (
-              <Choice<Auto> name="auto" value="all" current={auto} onChange={setAuto} title="Add and remove automatically">
+            {canAutoRemove && (
+              <Choice<Auto> name="auto" value="all" current={applying} onChange={setAuto} title="Add and remove automatically">
                 As above, and removals are applied too, unless a single check would remove
                 more than a quarter of the playlist.
               </Choice>
             )}
           </fieldset>
           <div className="option-list">
-            <div className="option-row">
-              <div>
-                <Label htmlFor="era-check">Original releases only</Label>
-                <p className="form-help">
-                  Flag compilations, best-ofs, remixes, live versions, covers and re-recordings
-                  {verifierOn ? ', using the built-in rules and the verifier model.' : ', using the built-in rules. Set up a verifier model to catch the cases rules miss.'}
-                </p>
-              </div>
-              <Switch id="era-check" checked={eraCheck} onCheckedChange={setEraCheck} />
-            </div>
-            <div className="option-row">
-              <div>
-                <Label htmlFor="download">Download the Apple Music playlist</Label>
-                <p className="form-help">
+            <SettingSwitch
+              label="Original releases only"
+              description={`Flags compilations, best-ofs, remixes, live versions, covers and re-recordings, ${
+                verifierOn
+                  ? 'using the built-in rules and the verifier model.'
+                  : 'using the built-in rules. Set up a verifier model to catch the cases rules miss.'
+              }`}
+              checked={eraCheck}
+              onChange={setEraCheck}
+            />
+            <SettingSwitch
+              label="Download the Apple Music playlist"
+              description={
+                <>
                   Adds it to Library, so its tracks are downloaded and its <code>.m3u8</code> file
                   is rewritten whenever the playlist changes.
-                  {pair?.downloadUrl && ' Turning this off stops sync from triggering downloads; remove the playlist in Library to stop downloading it.'}
-                </p>
-              </div>
-              <Switch id="download" checked={download} onCheckedChange={setDownload} />
-            </div>
+                  {pair?.downloadUrl &&
+                    ' Turning this off stops playlist sync from starting downloads. To stop downloading the playlist, remove it in Library.'}
+                </>
+              }
+              checked={download}
+              onChange={setDownload}
+            />
+            {pair && kept > 0 && (
+              <SettingSwitch
+                label={`Forget ${formatCount(kept, 'remembered decision')}`}
+                description="Tracks you skipped or kept as they are will be offered again at the next check. Applies when you save."
+                checked={forget}
+                onChange={setForget}
+              />
+            )}
           </div>
-          {pair && kept > 0 && (
-            <p className="form-help">
-              {count(kept, 'decision')} remembered for this pair (tracks skipped or kept as they are).{' '}
-              <button
-                type="button"
-                className="text-link text-foreground"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true)
-                  try {
-                    await action('update', { id: pair.id, clearSkipped: true, clearAccepted: true })
-                    onSaved(`Remembered decisions cleared for “${pair.name}”.`)
-                  } catch (err) {
-                    setError(message(err, 'Could not clear the decisions. Try again.'))
-                  } finally {
-                    setBusy(false)
-                  }
-                }}
-              >
-                Clear them
-              </button>
-            </p>
-          )}
           {error && (
             <p role="alert" className="form-error">
               {error}{' '}
@@ -314,11 +324,10 @@ export function PairForm({
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
+            <Button variant="secondary" onClick={onClose} busy={busy}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || (!pair && (loading || !sourceId || !destinationId))}>
-              {busy && <Spinner />}
+            <Button type="submit" pending={busy} busy={!pair && loading}>
               {pair ? 'Save options' : 'Create pair'}
             </Button>
           </DialogFooter>

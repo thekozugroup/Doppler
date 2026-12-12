@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     payload = await request.json()
   } catch (error) {
     return NextResponse.json(
-      { error: 'Request body must be JSON', detail: errorDetail(error) },
+      { error: 'The web UI could not read that request. Reload the page, then try again.', detail: errorDetail(error) },
       { status: 400 }
     )
   }
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ...saved, reloadRequested })
   } catch (error) {
     return NextResponse.json(
-      { error: 'Settings were not saved because the server could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
+      { error: 'Settings were not saved because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
       { status: 500 }
     )
   }

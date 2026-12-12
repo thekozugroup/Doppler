@@ -512,7 +512,7 @@ class Daemon:
             error = _explain(result.lines)
         elif repaired.missing:
             status = "partial"
-            error = f"{repaired.missing} track(s) unavailable"
+            error = ""
 
         log.info(
             "%s: %d track(s), %d available%s",
@@ -675,13 +675,13 @@ def _count_entries(path: Path) -> int:
 
 
 _KNOWN_FAILURES = (
-    ("cookies", "Cookies are missing or expired — upload a fresh cookies.txt."),
-    ("401", "Apple rejected the request (401) — the cookies are probably expired."),
-    ("403", "Apple refused the request (403) — check the cookies and the storefront."),
+    ("cookies", "The Apple Music cookies are missing or expired. Upload a fresh cookies.txt."),
+    ("401", "Apple rejected the sign-in (401). The cookies have probably expired."),
+    ("403", "Apple refused the request (403). Upload fresh cookies, and check the account can play this playlist."),
     ("subscription", "This Apple Music account does not have an active subscription."),
-    ("not found", "Apple could not find that playlist — check the URL."),
-    ("wvd", "A .wvd device file is required for this codec; falling back is recommended."),
-    ("n_m3u8dl-re", "N_m3u8DL-RE failed — try the ffmpeg download mode."),
+    ("not found", "Apple could not find that playlist. Check that its link still opens in Apple Music."),
+    ("wvd", "This audio quality needs a .wvd device file. Add one at /config/device.wvd, or choose AAC in Settings."),
+    ("n_m3u8dl-re", "N_m3u8DL-RE failed. In Settings, set Download engine to yt-dlp."),
 )
 
 
@@ -695,4 +695,4 @@ def _explain(lines: list[str]) -> str:
         stripped = line.strip()
         if stripped and ("error" in stripped.lower() or "exception" in stripped.lower()):
             return stripped[:300]
-    return "gamdl exited with an error — see the log for details."
+    return "The download stopped with an error. The activity log has the details."

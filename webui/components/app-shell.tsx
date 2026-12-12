@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation'
 import { Activity, DataTransferBoth, Playlist, Settings, User } from '@/components/icons'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { pairsToReview, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -26,9 +27,9 @@ const NAV = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const toReview = useToReview(pathname)
 
-  // Not signed in yet: no navigation to places that would only bounce back.
+  // Not signed in yet: no navigation to places that would only bounce back,
+  // and nothing that reads data.
   if (pathname === '/sign-in') {
     return (
       <main id="content" className="flex min-h-dvh items-center justify-center px-4 py-10">
@@ -37,6 +38,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     )
   }
 
+  return <Frame pathname={pathname}>{children}</Frame>
+}
+
+function Frame({ pathname, children }: { pathname: string; children: React.ReactNode }) {
+  // Marked in the navigation, so any screen says whether Playlist sync needs a visit.
+  const toReview = pairsToReview(useBridge().snapshot)
   const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href))
 
   return (
@@ -46,7 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="sticky top-0 z-30 border-b bg-background"
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
         >
-          <div className="mx-auto flex h-14 w-full max-w-[68rem] items-center gap-6 px-4 lg:px-8">
+          <div className="mx-auto flex h-14 w-full max-w-[68rem] items-center gap-3 px-4 sm:gap-6 lg:px-8">
             <Link href="/" className="inline-flex min-h-9 items-center text-title3 tracking-tight pointer-coarse:min-h-11" translate="no">
               Gamdl
             </Link>
@@ -74,7 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               })}
             </nav>
 
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex min-w-0 items-center gap-2">
               <DownloaderStatus />
               <ThemeToggle />
             </div>
@@ -83,7 +90,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main
           id="content"
-          className="mx-auto w-full max-w-[68rem] flex-1 px-4 pt-8 pb-28 lg:px-8 lg:pt-12 lg:pb-16"
+          // Focusable from script, so focus has somewhere to go when the
+          // control that held it is removed.
+          tabIndex={-1}
+          className="mx-auto w-full max-w-[68rem] flex-1 outline-none px-4 pt-8 pb-28 lg:px-8 lg:pt-12 lg:pb-16"
         >
           {children}
         </main>
@@ -134,45 +144,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   )
 }
 
-/*
- * Pairs with changes waiting or a failed check, so the daily look at any
- * screen says whether Playlist sync needs a visit. Re-read on navigation and
- * once a minute.
- */
-function useToReview(pathname: string) {
-  const [count, setCount] = React.useState(0)
-  React.useEffect(() => {
-    if (pathname === '/sign-in') return
-    let live = true
-    const read = async () => {
-      try {
-        const response = await fetch('/api/bridge', { cache: 'no-store' })
-        if (!response.ok) return
-        const body = (await response.json()) as {
-          pairs?: { id: string; error?: string }[]
-          plans?: { pairId: string; state: string; additions: unknown[]; removals: unknown[] }[]
-        }
-        const waiting = new Set<string>()
-        for (const plan of body.plans ?? [])
-          if (plan.state === 'pending' && plan.additions.length + plan.removals.length > 0) waiting.add(plan.pairId)
-        for (const pair of body.pairs ?? []) if (pair.error) waiting.add(pair.id)
-        if (live) setCount(waiting.size)
-      } catch {
-        // The status in the top bar already reports an unreachable server.
-      }
-    }
-    void read()
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void read()
-    }, 60_000)
-    return () => {
-      live = false
-      window.clearInterval(timer)
-    }
-  }, [pathname])
-  return count
-}
-
 function ReviewMark({ count }: { count: number }) {
   if (!count) return null
   return (
@@ -215,9 +186,9 @@ function DownloaderStatus() {
     <>
       <Link
         href="/activity"
-        className={cn('status min-h-9 rounded-full px-2.5 hover:bg-accent pointer-coarse:min-h-11', tone)}
+        className={cn('status min-h-9 min-w-0 rounded-full px-2.5 hover:bg-accent pointer-coarse:min-h-11', tone)}
       >
-        {label}
+        <span className="truncate">{label}</span>
         <span className="sr-only">. Open the activity log.</span>
       </Link>
       {/* Changes are announced from outside the link, so its name stays its text. */}

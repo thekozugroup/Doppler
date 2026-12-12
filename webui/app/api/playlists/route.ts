@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     url = normalizeUrl(typeof body?.url === 'string' ? body.url : '')
   } catch (error) {
     return NextResponse.json(
-      { error: 'Request body must be JSON', detail: errorDetail(error) },
+      { error: 'The web UI could not read that request. Reload the page, then try again.', detail: errorDetail(error) },
       { status: 400 }
     )
   }
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     return NextResponse.json(
-      { error: 'The playlist was not added because the server could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
+      { error: 'The playlist was not added because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
       { status: 500 }
     )
   }
@@ -103,12 +103,12 @@ export async function DELETE(request: Request) {
     url = typeof body?.url === 'string' ? body.url.trim() : ''
   } catch (error) {
     return NextResponse.json(
-      { error: 'Request body must be JSON', detail: errorDetail(error) },
+      { error: 'The web UI could not read that request. Reload the page, then try again.', detail: errorDetail(error) },
       { status: 400 }
     )
   }
   if (!url) {
-    return NextResponse.json({ error: 'url is required', detail: 'Pass {"url": "..."}' }, { status: 400 })
+    return NextResponse.json({ error: 'Paste an Apple Music playlist link first.', detail: 'Pass {"url": "..."}' }, { status: 400 })
   }
 
   try {
@@ -125,7 +125,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ removed })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The playlist was not removed because the server could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
+      { error: 'The playlist was not removed because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
       { status: 500 }
     )
   }

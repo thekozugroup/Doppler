@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowRight, Refresh, Spinner, WarningTriangle } from '@/components/icons'
+import { ArrowRight, Refresh, WarningTriangle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -29,7 +29,8 @@ import {
   type Plan,
   type Track,
 } from '@/lib/bridge/types'
-import { count } from './api'
+
+import { formatCount } from '@/lib/format'
 import { TrackText, VerdictNote } from './track'
 
 const candidateLabel = (track: Track) =>
@@ -53,7 +54,7 @@ const ISSUE_GROUPS: Array<{ kind: Issue['kind']; title: string; help: string }> 
   },
 ]
 
-export interface ReviewHandlers {
+interface ReviewHandlers {
   onClose(): void
   onRecheck(): void
   onApply(): void
@@ -65,6 +66,9 @@ export interface ReviewHandlers {
   onRepair(issue: Issue, targetId: string): void
 }
 
+/** The track a row action applies to, for screen readers; the visible words stay as they are. */
+const For = ({ title }: { title?: string }) => <span className="sr-only">: {title || 'this entry'}</span>
+
 function Addition({
   match,
   index,
@@ -73,9 +77,12 @@ function Addition({
 }: {
   match: Match
   index: number
-  busy: boolean
+  /** The action in progress, if any. Row actions are named `kind:row`. */
+  busy: string
   handlers: ReviewHandlers
 }) {
+  const working = Boolean(busy)
+  const selectId = React.useId()
   const suspect = match.verdict?.status === 'suspect' && !match.verdict.accepted
   return (
     <li className="review-row">
@@ -84,14 +91,14 @@ function Addition({
         {match.target ? (
           <>
             <p className="track-meta flex items-start gap-1.5">
-              <ArrowRight className="mt-0.5 size-3.5 shrink-0" aria-label="matched to" />
+              <ArrowRight className="mt-0.5 size-3.5" aria-label="matched to" />
               <span className="text-foreground">{candidateLabel(match.target)}</span>
             </p>
             <VerdictNote verdict={match.verdict} />
           </>
         ) : (
           <p className="verdict verdict-suspect">
-            <WarningTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+            <WarningTriangle />
             {match.candidates.length
               ? 'Several recordings fit. Choose the right one.'
               : 'No matching recording was found. Skip this track, or fix its title on the leading service and check again.'}
@@ -99,16 +106,19 @@ function Addition({
         )}
         <div className="review-actions">
           {match.candidates.length > (match.target ? 1 : 0) && (
+            <>
+            <label htmlFor={selectId} className="review-label">
+              {match.target ? 'Other recordings' : 'Recordings found'}
+              <For title={match.source.title} />
+            </label>
             <Select
               value={match.target?.id || ''}
-              onValueChange={(target) => handlers.onChoose(match, index, target)}
-              disabled={busy}
+              onValueChange={(target) => {
+                if (!working) handlers.onChoose(match, index, target)
+              }}
             >
-              <SelectTrigger
-                className="w-full basis-full text-footnote [&>span]:truncate"
-                aria-label={`Recording for ${match.source.title}`}
-              >
-                <SelectValue placeholder="Choose a recording…" />
+              <SelectTrigger id={selectId} className="w-full basis-full text-footnote">
+                <SelectValue placeholder="Choose a recording" />
               </SelectTrigger>
               <SelectContent>
                 {match.candidates.map((candidate) => (
@@ -118,20 +128,29 @@ function Addition({
                 ))}
               </SelectContent>
             </Select>
+            </>
           )}
           {suspect && (
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => handlers.onAccept(match, index)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              busy={working}
+              pending={busy === `accept:${index}`}
+              onClick={() => handlers.onAccept(match, index)}
+            >
               Keep this recording
+              <For title={match.source.title} />
             </Button>
           )}
           <Button
             size="sm"
             variant="ghost"
-            disabled={busy}
-            aria-label={`Skip ${match.source.title}`}
+            busy={working}
+            pending={busy === `skip:${index}`}
             onClick={() => handlers.onSkip(match, index)}
           >
             Skip track
+            <For title={match.source.title} />
           </Button>
         </div>
       </div>
@@ -147,10 +166,13 @@ function Problem({
 }: {
   issue: Issue
   pair: Pair
-  busy: boolean
+  busy: string
   handlers: ReviewHandlers
 }) {
   const [choice, setChoice] = React.useState('')
+  const [unchosen, setUnchosen] = React.useState(false)
+  const working = Boolean(busy)
+  const selectId = React.useId()
   const service = issue.side === 'source' ? pair.source : otherProvider(pair.source)
   const known = issue.was || issue.now
   return (
@@ -177,12 +199,24 @@ function Problem({
           {issue.searched ? (
             issue.candidates.length ? (
               <>
-                <Select value={choice} onValueChange={setChoice} disabled={busy}>
+                <label htmlFor={selectId} className="review-label">
+                  Replacement
+                  <For title={known?.title} />
+                </label>
+                <Select
+                  value={choice}
+                  onValueChange={(value) => {
+                    setChoice(value)
+                    setUnchosen(false)
+                  }}
+                >
                   <SelectTrigger
-                    className="w-full basis-full text-footnote [&>span]:truncate"
-                    aria-label={`Replacement for ${known?.title || 'this entry'}`}
+                    id={selectId}
+                    className="w-full basis-full text-footnote"
+                    aria-invalid={unchosen ? true : undefined}
+                    aria-describedby={unchosen ? `${selectId}-error` : undefined}
                   >
-                    <SelectValue placeholder="Choose a replacement…" />
+                    <SelectValue placeholder="Choose a replacement" />
                   </SelectTrigger>
                   <SelectContent>
                     {issue.candidates.map((candidate) => (
@@ -192,13 +226,20 @@ function Problem({
                     ))}
                   </SelectContent>
                 </Select>
+                {unchosen && (
+                  <p id={`${selectId}-error`} role="alert" className="form-error basis-full">
+                    Choose a replacement first.
+                  </p>
+                )}
                 <Button
                   size="sm"
                   variant="secondary"
-                  disabled={busy || !choice}
-                  onClick={() => handlers.onRepair(issue, choice)}
+                  busy={working}
+                  pending={busy === `repair:${issue.id}`}
+                  onClick={() => (choice ? handlers.onRepair(issue, choice) : setUnchosen(true))}
                 >
                   Replace entry
+                  <For title={known?.title} />
                 </Button>
               </>
             ) : (
@@ -208,14 +249,28 @@ function Problem({
             )
           ) : (
             known && (
-              <Button size="sm" variant="secondary" disabled={busy} onClick={() => handlers.onFind(issue)}>
-                Find a replacement
+              <Button
+                size="sm"
+                variant="secondary"
+                busy={working}
+                pending={busy === `find:${issue.id}`}
+                onClick={() => handlers.onFind(issue)}
+              >
+                {busy === `find:${issue.id}` ? 'Searching…' : 'Find a replacement'}
+                <For title={known.title} />
               </Button>
             )
           )}
           {issue.kind !== 'unavailable' && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => handlers.onKeep(issue)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              busy={working}
+              pending={busy === `keep:${issue.id}`}
+              onClick={() => handlers.onKeep(issue)}
+            >
               Keep as it is
+              <For title={known?.title} />
             </Button>
           )}
         </div>
@@ -247,6 +302,14 @@ export function ReviewPanel({
   const applicable = plan.state === 'pending' && !plan.blocked && !undecided && changes > 0
   const [tab, setTab] = React.useState(changes || !issues.length ? 'changes' : 'problems')
   const working = Boolean(busy)
+  // A row that was acted on can leave the list, taking keyboard focus with
+  // it. Focus then goes to the dialog, not to the page behind it.
+  const body = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    if (busy) return
+    const dialog = body.current?.closest<HTMLElement>('[role="dialog"]')
+    if (dialog && !dialog.contains(document.activeElement)) dialog.focus()
+  }, [busy, plan])
   return (
     <Dialog
       open
@@ -254,7 +317,7 @@ export function ReviewPanel({
         if (!open && !working) handlers.onClose()
       }}
     >
-      <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-3xl">
+      <DialogContent className="flex flex-col sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Review “{pair.name}”</DialogTitle>
           <DialogDescription>
@@ -263,7 +326,7 @@ export function ReviewPanel({
             <span translate="no">{destination}</span> only.
           </DialogDescription>
         </DialogHeader>
-        <div aria-live="polite" className="space-y-2 empty:hidden">
+        <div ref={body} className="space-y-2 empty:hidden">
           {plan.blocked && (
             <p className="inline-note" role="status">
               {plan.blocked}
@@ -292,8 +355,8 @@ export function ReviewPanel({
             </p>
           )}
         </div>
-        <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
-          <TabsList className="self-start">
+        <Tabs value={tab} onValueChange={setTab} className="review-body">
+          <TabsList>
             <TabsTrigger value="changes">
               Changes <span className="tab-count">{changes}</span>
             </TabsTrigger>
@@ -304,13 +367,13 @@ export function ReviewPanel({
           <TabsContent value="changes" className="review-scroll">
             {!changes && (
               <p className="review-empty">
-                Nothing to add or remove. Both playlists hold the same {count(plan.unchanged, 'track')}.
+                Nothing to add or remove. Both playlists hold the same {formatCount(plan.unchanged, 'track')}.
               </p>
             )}
             {plan.additions.length > 0 && (
               <p className="form-help pb-1">
                 A skipped track is not offered again. To undo that, open Change options for this
-                pair and clear the remembered decisions.
+                pair and turn on Forget remembered decisions.
               </p>
             )}
             {plan.additions.length > 0 && (
@@ -325,7 +388,7 @@ export function ReviewPanel({
                       key={`${match.source.id}-${index}`}
                       match={match}
                       index={index}
-                      busy={working}
+                      busy={busy}
                       handlers={handlers}
                     />
                   ))}
@@ -367,7 +430,7 @@ export function ReviewPanel({
                   <p className="form-help pb-3">{group.help}</p>
                   <ul>
                     {items.map((issue) => (
-                      <Problem key={issue.id} issue={issue} pair={pair} busy={working} handlers={handlers} />
+                      <Problem key={issue.id} issue={issue} pair={pair} busy={busy} handlers={handlers} />
                     ))}
                   </ul>
                 </section>
@@ -379,25 +442,25 @@ export function ReviewPanel({
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" className="track-meta mr-auto tnum">
             {undecided > 0
-              ? `Choose a recording for, or skip, ${count(undecided, 'track')} before applying.`
+              ? `Decide on ${formatCount(undecided, 'track')} before applying.`
               : plan.blocked
                 ? 'Changes cannot be applied yet. The note above says why.'
                 : changes
-                  ? `${count(plan.unchanged, 'track')} already the same on both.`
+                  ? `${formatCount(plan.unchanged, 'track')} already the same on both.`
                   : 'Nothing to add or remove.'}
           </p>
-          <Button variant="secondary" disabled={working} onClick={handlers.onRecheck}>
-            {busy === 'recheck' ? <Spinner /> : <Refresh />}
+          <Button variant="secondary" busy={working} pending={busy === 'recheck'} onClick={handlers.onRecheck}>
+            {busy === 'recheck' ? null : <Refresh />}
             {busy === 'recheck' ? 'Checking…' : 'Check now'}
           </Button>
           {changes > 0 && (
             <Button
-              disabled={working || !applicable}
+              busy={working || !applicable}
+              pending={busy === 'apply'}
               aria-describedby="apply-note"
               onClick={handlers.onApply}
             >
-              {busy === 'apply' && <Spinner />}
-              {busy === 'apply' ? 'Applying…' : `Apply ${count(changes, 'change')}`}
+              {busy === 'apply' ? 'Applying…' : `Apply ${formatCount(changes, 'change')}`}
             </Button>
           )}
         </div>

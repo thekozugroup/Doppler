@@ -123,7 +123,7 @@ async function post(config: AiConfig, route: string, body?: unknown): Promise<un
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
-    throw new Error(`Could not reach ${new URL(config.baseUrl).host}. Check the URL and that this server can reach it.`)
+    throw new Error(`Could not reach ${new URL(config.baseUrl).host}. Check the URL, and that the Gamdl server can reach it.`)
   }
   if (response.status === 401 || response.status === 403)
     throw new Error('The endpoint rejected the API key. Check the key and its permissions.')

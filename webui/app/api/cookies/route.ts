@@ -91,7 +91,7 @@ export async function POST(request: Request) {
     })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The file was not saved because the server could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
+      { error: 'The file was not saved because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
       { status: 500 }
     )
   }
@@ -116,7 +116,7 @@ export async function DELETE() {
     return NextResponse.json({ removed })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The sign-in was not removed because the server could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error), removed },
+      { error: 'The sign-in was not removed because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error), removed },
       { status: 500 }
     )
   }

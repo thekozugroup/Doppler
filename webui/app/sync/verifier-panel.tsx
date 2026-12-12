@@ -1,11 +1,11 @@
 'use client'
 
 import * as React from 'react'
-import { Check, Spinner } from '@/components/icons'
+import { Check } from '@/components/icons'
+import { SettingSwitch } from '@/components/setting-row'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
+import { describedBy, Field } from '@/components/ui/field'
 import {
   Select,
   SelectContent,
@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { AiPreset, AiStatus } from '@/lib/bridge/ai'
+import { formatCount } from '@/lib/format'
 import { action, message } from './api'
 
 export function VerifierPanel({
@@ -48,18 +49,30 @@ export function VerifierPanel({
   // The saved key only applies while the endpoint is the one it was saved for.
   const keySaved = status.hasKey && baseUrl.trim().replace(/\/+$/, '') === status.baseUrl
   const form = { preset, baseUrl, model, apiKey }
-  const run = async (kind: 'test' | 'models' | 'save', fn: () => Promise<void>) => {
-    setBusy(kind)
+  // Buttons stay enabled and say what is missing, under the field concerned.
+  const [missing, setMissing] = React.useState<{ url?: string; model?: string }>({})
+  const complete = (needsModel: boolean) => {
+    const next = {
+      url: baseUrl.trim() ? undefined : 'Enter the base URL of the endpoint.',
+      model: !needsModel || model.trim() ? undefined : 'Enter a model name, or select List models to choose one.',
+    }
+    setMissing(next)
+    return !next.url && !next.model
+  }
+  const run = async (kind: 'test' | 'models' | 'save', needsModel: boolean, fn: () => Promise<void>) => {
     setError('')
     setResult('')
+    if (!complete(needsModel)) return
+    setBusy(kind)
     try {
       await fn()
     } catch (err) {
-      setError(message(err, 'The request failed. Try again.'))
+      setError(message(err, 'That did not work. Try again.'))
     } finally {
       setBusy('')
     }
   }
+  const working = Boolean(busy)
   return (
     <Dialog
       open
@@ -78,16 +91,16 @@ export function VerifierPanel({
         </DialogHeader>
         <form
           className="space-y-4"
+          noValidate
           onSubmit={(event) => {
             event.preventDefault()
-            void run('save', async () => {
+            void run('save', true, async () => {
               await action('ai-save', { ...form, enabled })
               onSaved()
             })
           }}
         >
-          <div className="space-y-2">
-            <Label htmlFor="ai-preset">Provider</Label>
+          <Field label="Provider" htmlFor="ai-preset" help={current?.note}>
             <Select
               value={preset}
               onValueChange={(id) => {
@@ -97,10 +110,14 @@ export function VerifierPanel({
                 if (next && id !== 'custom') {
                   setBaseUrl(next.baseUrl)
                   setModel(next.model)
+                  setMissing({})
                 }
               }}
             >
-              <SelectTrigger id="ai-preset">
+              <SelectTrigger
+                id="ai-preset"
+                aria-describedby={describedBy('ai-preset', { help: Boolean(current?.note) })}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -111,10 +128,8 @@ export function VerifierPanel({
                 ))}
               </SelectContent>
             </Select>
-            {current?.note && <p className="form-help">{current.note}</p>}
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="ai-url">Base URL</Label>
+          </Field>
+          <Field label="Base URL" htmlFor="ai-url" error={missing.url}>
             <Input
               id="ai-url"
               type="url"
@@ -123,15 +138,20 @@ export function VerifierPanel({
               onChange={(event) => {
                 setBaseUrl(event.target.value)
                 setPreset('custom')
+                setMissing((current) => ({ ...current, url: undefined }))
               }}
               placeholder="https://api.example.com/v1"
               autoComplete="off"
               spellCheck={false}
-              required
+              aria-invalid={missing.url ? true : undefined}
+              aria-describedby={describedBy('ai-url', { error: Boolean(missing.url) })}
             />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="ai-key">API key{current?.keyless ? ' (optional)' : ''}</Label>
+          </Field>
+          <Field
+            label={`API key${current?.keyless ? ' (optional)' : ''}`}
+            htmlFor="ai-key"
+            help="Stored on the Gamdl server, readable only by its owner, and never sent back to the browser. Changing the base URL discards a saved key."
+          >
             <Input
               id="ai-key"
               type="password"
@@ -140,25 +160,24 @@ export function VerifierPanel({
               placeholder={keySaved ? 'Saved. Leave blank to keep it' : 'sk-…'}
               autoComplete="off"
               spellCheck={false}
-              aria-describedby="ai-key-help"
+              aria-describedby={describedBy('ai-key', { help: true })}
             />
-            <p id="ai-key-help" className="form-help">
-              Stored on this server with owner-only permissions and never sent back to the
-              browser. Changing the base URL discards a saved key.
-            </p>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="ai-model">Model</Label>
+          </Field>
+          <Field label="Model" htmlFor="ai-model" error={missing.model}>
             <div className="flex gap-2">
               <Input
                 id="ai-model"
                 value={model}
-                onChange={(event) => setModel(event.target.value)}
+                onChange={(event) => {
+                  setModel(event.target.value)
+                  setMissing((current) => ({ ...current, model: undefined }))
+                }}
                 list="ai-models"
                 placeholder="gpt-4o-mini"
                 autoComplete="off"
                 spellCheck={false}
-                required
+                aria-invalid={missing.model ? true : undefined}
+                aria-describedby={describedBy('ai-model', { error: Boolean(missing.model) })}
               />
               <datalist id="ai-models">
                 {models.map((id) => (
@@ -166,70 +185,66 @@ export function VerifierPanel({
                 ))}
               </datalist>
               <Button
-                type="button"
                 variant="secondary"
-                disabled={Boolean(busy) || !baseUrl.trim()}
+                size="field"
+                busy={working}
+                pending={busy === 'models'}
                 onClick={() =>
-                  void run('models', async () => {
+                  void run('models', false, async () => {
                     const body = await action<{ models: string[] }>('ai-models', form)
                     setModels(body.models)
                     setResult(
                       body.models.length
-                        ? `${body.models.length} models available. Start typing in the Model field to pick one.`
+                        ? `${formatCount(body.models.length, 'model')} available. Start typing in the Model field to pick one.`
                         : 'The endpoint listed no models. Type the model name.',
                     )
                   })
                 }
               >
-                {busy === 'models' && <Spinner />}
                 List models
               </Button>
             </div>
+          </Field>
+          <div className="option-list">
+            <SettingSwitch
+              label="Use the verifier during checks"
+              description="When off, only the built-in rules run. Each recording is sent once: its title, artist, album and year go to the endpoint above."
+              checked={enabled}
+              onChange={setEnabled}
+            />
           </div>
-          <div className="option-row">
-            <div>
-              <Label htmlFor="ai-enabled">Use the verifier during checks</Label>
-              <p className="form-help">
-                When off, only the built-in rules run. Each recording is sent once; its
-                title, artist, album and year leave this server.
-              </p>
-            </div>
-            <Switch id="ai-enabled" checked={enabled} onCheckedChange={setEnabled} />
-          </div>
-          <div aria-live="polite">
+          <div className="empty:hidden">
             {error && (
               <p role="alert" className="form-error">
                 {error}
               </p>
             )}
             {result && (
-              <p className="form-result">
-                <Check className="mt-0.5 size-4 shrink-0" />
+              <p role="status" className="form-result">
+                <Check className="mt-0.5 size-4" />
                 {result}
               </p>
             )}
           </div>
-          <DialogFooter className="gap-2 sm:justify-between">
+          <DialogFooter className="sm:justify-between">
             <Button
-              type="button"
               variant="secondary"
-              disabled={Boolean(busy) || !baseUrl.trim() || !model.trim()}
+              busy={working}
+              pending={busy === 'test'}
               onClick={() =>
-                void run('test', async () => {
+                void run('test', true, async () => {
                   const body = await action<{ message: string }>('ai-test', form)
                   setResult(body.message)
                 })
               }
             >
-              {busy === 'test' && <Spinner />}
               {busy === 'test' ? 'Testing…' : 'Test connection'}
             </Button>
-            <div className="flex gap-2">
-              <Button type="button" variant="secondary" disabled={Boolean(busy)} onClick={onClose}>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <Button variant="secondary" busy={working} onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={Boolean(busy)}>
-                {busy === 'save' && <Spinner />}
+              <Button type="submit" busy={working} pending={busy === 'save'}>
                 Save verifier
               </Button>
             </div>

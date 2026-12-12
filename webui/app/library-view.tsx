@@ -3,13 +3,13 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 
-import { Plus, Refresh, Spinner } from '@/components/icons'
+import { Plus, Refresh } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { PlaylistRow } from '@/components/playlist-row'
-import { SetupChecklist } from '@/components/setup-checklist'
+import { SetupNotice } from '@/components/setup-notice'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { describedBy, Field } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useStatus } from '@/hooks/use-status'
 import { api, ApiError } from '@/lib/api'
@@ -21,7 +21,7 @@ export function LibraryPage() {
   const [adding, setAdding] = React.useState(false)
   const [urlError, setUrlError] = React.useState<string | null>(null)
   const [removing, setRemoving] = React.useState<string | null>(null)
-  const [syncing, setSyncing] = React.useState(false)
+  const [checking, setChecking] = React.useState(false)
 
   const playlists = data?.playlists ?? []
 
@@ -38,12 +38,15 @@ export function LibraryPage() {
       const result = await api.addPlaylist(trimmed)
       setUrl('')
       toast.success(result.name ? `Added “${result.name}”` : 'Playlist added', {
-        // The route reports whether it managed to wake the downloader. Claiming
-        // a sync started when it did not is how someone ends up waiting an hour
-        // wondering why nothing happened.
-        description: result.syncRequested
-          ? 'The download is starting now.'
-          : 'It will be downloaded at the next scheduled check.',
+        // Only promise a download that can happen: the downloader has to be
+        // running, signed in, and told about the new playlist.
+        description: !data?.downloader.alive
+          ? 'It will be downloaded once the downloader is running.'
+          : !data.cookies.exists || data.cookies.expired
+            ? 'It will be downloaded once Apple Music sign-in is set up.'
+            : result.syncRequested
+              ? 'The download is starting now.'
+              : 'It will be downloaded at the next scheduled check.',
       })
       await refresh()
     } catch (err) {
@@ -82,7 +85,7 @@ export function LibraryPage() {
     }
   }
 
-  const syncOne = async (target: string) => {
+  const checkOne = async (target: string) => {
     try {
       await api.sync([target])
       const name = playlists.find((p) => p.url === target)?.name
@@ -95,8 +98,8 @@ export function LibraryPage() {
     }
   }
 
-  const syncAll = async () => {
-    setSyncing(true)
+  const checkAll = async () => {
+    setChecking(true)
     try {
       await api.sync()
       toast.success('Checking all playlists now')
@@ -106,10 +109,11 @@ export function LibraryPage() {
         description: err instanceof ApiError ? err.message : undefined,
       })
     } finally {
-      setSyncing(false)
+      setChecking(false)
     }
   }
 
+  const failed = playlists.filter((p) => p.status === 'failed').length
   const tracks = playlists.reduce((sum, p) => sum + (p.availableCount ?? p.songCount ?? 0), 0)
 
   return (
@@ -117,7 +121,7 @@ export function LibraryPage() {
       <PageHeader title="Library" />
 
       {/* Only shown when something actually needs doing. */}
-      {data ? <SetupChecklist snapshot={data} /> : null}
+      {data ? <SetupNotice snapshot={data} /> : null}
 
       <form
         onSubmit={(event) => {
@@ -125,39 +129,34 @@ export function LibraryPage() {
           void addPlaylist()
         }}
       >
-        <Label htmlFor="playlist-url" className="mb-2 block">
-          Add an Apple Music playlist
-        </Label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input
-            id="playlist-url"
-            value={url}
-            onChange={(event) => {
-              setUrl(event.target.value)
-              if (urlError) setUrlError(null)
-            }}
-            placeholder="https://music.apple.com/…"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={urlError ? true : undefined}
-            aria-describedby={urlError ? 'playlist-url-error' : 'playlist-url-help'}
-            className="min-w-0 sm:flex-1"
-          />
-          <Button type="submit" size="field" disabled={adding}>
-            {adding ? <Spinner /> : <Plus />}
-            Add playlist
-          </Button>
-        </div>
-        {urlError ? (
-          <p id="playlist-url-error" role="alert" className="form-error mt-2">
-            {urlError}
-          </p>
-        ) : null}
-        <p id="playlist-url-help" className="form-help mt-2">
-          In Apple Music, open the playlist, choose Share, then Copy Link. The first download
-          starts as soon as you add it.
-        </p>
+        <Field
+          label="Add an Apple Music playlist"
+          htmlFor="playlist-url"
+          error={urlError}
+          help="In Apple Music, open the playlist, choose Share, then Copy Link. The first download starts as soon as you add it."
+        >
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id="playlist-url"
+              value={url}
+              onChange={(event) => {
+                setUrl(event.target.value)
+                if (urlError) setUrlError(null)
+              }}
+              placeholder="https://music.apple.com/…"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={urlError ? true : undefined}
+              aria-describedby={describedBy('playlist-url', { help: true, error: Boolean(urlError) })}
+              className="min-w-0 sm:flex-1"
+            />
+            <Button type="submit" size="field" pending={adding}>
+              {adding ? null : <Plus />}
+              Add playlist
+            </Button>
+          </div>
+        </Field>
       </form>
 
       <section aria-labelledby="playlists-heading">
@@ -170,12 +169,15 @@ export function LibraryPage() {
               <p className="section-note tnum mt-1">
                 {formatCount(playlists.length, 'playlist')} · {formatCount(tracks, 'track')} on
                 disk · checked {formatEvery(data.settings.frequency)}
+                {failed > 0 ? (
+                  <span className="text-foreground"> · {failed} failed, listed first</span>
+                ) : null}
               </p>
             ) : null}
           </div>
           {playlists.length > 0 ? (
-            <Button variant="secondary" onClick={syncAll} disabled={syncing}>
-              {syncing ? <Spinner /> : <Refresh />}
+            <Button variant="secondary" onClick={checkAll} pending={checking}>
+              {checking ? null : <Refresh />}
               Check all now
             </Button>
           ) : null}
@@ -213,15 +215,18 @@ export function LibraryPage() {
           </div>
         ) : (
           <ul className="group-list">
-            {playlists.map((playlist) => (
-              <PlaylistRow
-                key={playlist.url}
-                playlist={playlist}
-                onRemove={(target) => void removePlaylist(target)}
-                onSync={(target) => void syncOne(target)}
-                busy={removing === playlist.url}
-              />
-            ))}
+            {/* A failed playlist needs attention, so it is not left below the fold. */}
+            {[...playlists]
+              .sort((a, b) => Number(b.status === 'failed') - Number(a.status === 'failed'))
+              .map((playlist) => (
+                <PlaylistRow
+                  key={playlist.url}
+                  playlist={playlist}
+                  onRemove={(target) => void removePlaylist(target)}
+                  onCheck={(target) => void checkOne(target)}
+                  busy={removing === playlist.url}
+                />
+              ))}
           </ul>
         )}
       </section>

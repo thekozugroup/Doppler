@@ -15,7 +15,6 @@ const DialogClose = DialogPrimitive.Close
  * closes, so its menu's trigger is used.
  */
 function findOpener(): HTMLElement | null {
-  if (typeof document === 'undefined') return null
   const active = document.activeElement
   if (!(active instanceof HTMLElement) || active === document.body) return null
   const menu = active.closest('[role="menu"]')
@@ -30,8 +29,12 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content>) {
   const ref = React.useRef<HTMLDivElement>(null)
   // Dialogs opened from state have no trigger for focus to return to, so the
-  // control that had focus when this one opened is remembered instead.
-  const [opener] = React.useState(() => findOpener())
+  // control that had focus when this one opened is remembered instead. A
+  // layout effect runs before focus is moved into the dialog.
+  const opener = React.useRef<HTMLElement | null>(null)
+  React.useLayoutEffect(() => {
+    opener.current = findOpener()
+  }, [])
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
@@ -44,15 +47,17 @@ function DialogContent({
           ref.current?.focus()
         }}
         onCloseAutoFocus={(event) => {
-          if (opener?.isConnected) {
+          if (opener.current?.isConnected) {
             event.preventDefault()
-            opener.focus()
+            opener.current.focus()
           }
         }}
         // Escape closes one layer at a time. With a list or menu open inside
         // the dialog, it closes that and leaves the dialog alone.
         onEscapeKeyDown={(event) => {
-          if (document.querySelector('[role="listbox"], [role="menu"]')) event.preventDefault()
+          // A list that is animating closed no longer counts.
+          if (document.querySelector('[role="listbox"][data-state="open"], [role="menu"][data-state="open"]'))
+            event.preventDefault()
         }}
         className={cn(
           'fixed top-1/2 left-1/2 z-50 grid max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-5',
@@ -68,7 +73,7 @@ function DialogContent({
           aria-label="Close"
           className="absolute top-3 right-3 grid size-9 place-items-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground pointer-coarse:size-11"
         >
-          <Xmark className="size-4.5" aria-hidden="true" />
+          <Xmark className="size-4.5" />
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

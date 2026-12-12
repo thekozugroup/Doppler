@@ -4,7 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 
-import { Check, Spinner, Upload } from '@/components/icons'
+import { Check, Upload } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import {
@@ -28,7 +28,7 @@ export function AccountPage() {
   const [uploading, setUploading] = React.useState(false)
   // The result of the last upload, shown under the button that caused it.
   const [uploadError, setUploadError] = React.useState('')
-  const [uploaded, setUploaded] = React.useState(false)
+  const [uploaded, setUploaded] = React.useState<'' | 'checking' | 'saved'>('')
   const inputRef = React.useRef<HTMLInputElement>(null)
 
   const load = React.useCallback(async () => {
@@ -37,7 +37,7 @@ export function AccountPage() {
       setLoadError('')
     } catch (err) {
       // Not knowing is different from "not signed in", so it is not shown as that.
-      setLoadError(err instanceof ApiError ? err.message : 'The server did not answer.')
+      setLoadError(err instanceof ApiError ? err.message : 'The web UI did not answer.')
     }
   }, [])
 
@@ -48,10 +48,16 @@ export function AccountPage() {
   const upload = async (file: File) => {
     setUploading(true)
     setUploadError('')
-    setUploaded(false)
+    setUploaded('')
     try {
       await api.uploadCookies(file)
-      setUploaded(true)
+      // Downloads that failed for want of a sign-in are retried now, not at
+      // the next scheduled check.
+      const started = await api.sync().then(
+        (result) => result.requested,
+        () => false,
+      )
+      setUploaded(started ? 'checking' : 'saved')
       await load()
     } catch (err) {
       setUploadError(
@@ -68,7 +74,7 @@ export function AccountPage() {
   const remove = async () => {
     try {
       await api.deleteCookies()
-      setUploaded(false)
+      setUploaded('')
       toast.success('Sign-in removed')
       await load()
     } catch (err) {
@@ -148,11 +154,8 @@ export function AccountPage() {
               if (file) void upload(file)
             }}
           />
-          <Button
-            onClick={() => inputRef.current?.click()}
-            disabled={uploading || (Boolean(loadError) && !state)}
-          >
-            {uploading ? <Spinner /> : <Upload />}
+          <Button onClick={() => inputRef.current?.click()} pending={uploading}>
+            {uploading ? null : <Upload />}
             {uploading ? 'Uploading…' : state?.exists ? 'Replace cookies.txt' : 'Upload cookies.txt'}
           </Button>
 
@@ -183,16 +186,18 @@ export function AccountPage() {
             </Dialog>
           ) : null}
         </div>
-        <div aria-live="polite" className="empty:hidden">
+        <div className="empty:hidden">
           {uploadError ? (
             <p role="alert" className="form-error">
               {uploadError}
             </p>
           ) : uploaded ? (
-            <p className="form-result">
-              <Check className="mt-0.5 size-4 shrink-0" />
+            <p role="status" className="form-result">
+              <Check className="mt-0.5 size-4" />
               <span>
-                Signed in. Downloads start at the next scheduled check.{' '}
+                {uploaded === 'checking'
+                  ? 'Signed in. All playlists are being checked now.'
+                  : 'Signed in. Downloads start at the next scheduled check.'}{' '}
                 <Link href="/" className="text-link text-foreground">
                   Go to Library
                 </Link>
@@ -222,7 +227,7 @@ export function AccountPage() {
           <li>Upload the exported .txt file here.</li>
         </ol>
         <p className="form-help mt-4 max-w-[60ch]">
-          The file is stored on this server at <code>/config/cookies.txt</code>, readable only by
+          The file is stored on the Gamdl server at <code>/config/cookies.txt</code>, readable only by
           its owner, and is sent nowhere except Apple. It gives access to your Apple Music account,
           so treat it like a password.
         </p>

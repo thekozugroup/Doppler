@@ -7,7 +7,6 @@ import {
   MoreHoriz,
   Plus,
   Refresh,
-  Spinner,
   WarningCircle,
   Xmark,
 } from '@/components/icons'
@@ -36,16 +35,9 @@ import {
   type Plan,
   type Provider,
 } from '@/lib/bridge/types'
-import {
-  action,
-  changeCount,
-  count,
-  getJson,
-  message,
-  problemCount,
-  relative,
-  type Snapshot,
-} from './api'
+import { formatCount, formatRelativeInline } from '@/lib/format'
+import { refreshBridge, useBridge } from '@/hooks/use-bridge'
+import { action, changeCount, message, problemCount } from './api'
 import { ComparePanel } from './compare-panel'
 import { ConnectionPanel } from './connection-panel'
 import { PairForm } from './pair-form'
@@ -107,37 +99,38 @@ function PairRow({
         </p>
         <p className="pair-facts tnum">
           {behaviour}
-          {pair.checkedAt ? ` · Checked ${relative(pair.checkedAt)}` : ' · Not checked yet'}
-          {outOfOrder > 0 ? ` · ${count(outOfOrder, 'track')} in a different position` : ''}
+          {pair.checkedAt ? ` · Checked ${formatRelativeInline(pair.checkedAt)}` : ' · Not checked yet'}
+          {outOfOrder > 0 ? ` · ${formatCount(outOfOrder, 'track')} in a different position` : ''}
         </p>
         {exceptions.length > 0 && <p className="status status-warn mt-1.5">{exceptions.join(' · ')}</p>}
         {pair.error && (
-          <p className="form-error mt-2" role="status">
+          <p className="row-error" role="status">
             {pair.error}
           </p>
         )}
       </div>
       <div className="pair-actions">
         {changes || problems ? (
-          <Button variant="secondary" disabled={Boolean(busy)} onClick={() => onOpen('review')}>
-            {changes ? `Review ${count(changes, 'change')}` : `Review ${count(problems, 'problem')}`}
+          <Button variant="secondary" busy={Boolean(busy)} onClick={() => onOpen('review')}>
+            {changes ? `Review ${formatCount(changes, 'change')}` : `Review ${formatCount(problems, 'problem')}`}
           </Button>
         ) : (
           <Button
             variant="secondary"
-            disabled={Boolean(busy) || !ready}
-            aria-label={checking ? undefined : `Check ${pair.name} now`}
+            busy={Boolean(busy) || !ready}
+            pending={checking}
             aria-describedby={ready ? undefined : 'reconnect-note'}
             onClick={onCheck}
           >
-            {checking ? <Spinner /> : <Refresh />}
+            {checking ? null : <Refresh />}
             {checking ? 'Checking…' : 'Check now'}
+            <span className="sr-only">: {pair.name}</span>
           </Button>
         )}
         {changes > 0 && problems > 0 && (
           <span className="pair-problems">
-            <WarningCircle className="size-3.5" aria-hidden="true" />
-            {count(problems, 'problem')}
+            <WarningCircle className="size-3.5" />
+            {formatCount(problems, 'problem')}
           </span>
         )}
         <DropdownMenu modal={false}>
@@ -169,36 +162,24 @@ function PairRow({
 }
 
 export function SyncPage() {
-  const [snapshot, setSnapshot] = React.useState<Snapshot | null>(null)
+  const { snapshot, error: loadError } = useBridge(true)
   const [error, setError] = React.useState('')
   const [notice, setNotice] = React.useState('')
   const [busy, setBusy] = React.useState('')
   const [panel, setPanel] = React.useState<Panel | null>(null)
   // Shown inside the review dialog, where a page banner would be covered.
   const [reviewNote, setReviewNote] = React.useState('')
-  const [loadError, setLoadError] = React.useState('')
-  const refresh = React.useCallback(async () => {
-    try {
-      setSnapshot(await getJson<Snapshot>())
-      setLoadError('')
-    } catch (err) {
-      setLoadError(message(err, 'Playlist sync could not be loaded.'))
-    }
-  }, [])
+  const refresh = refreshBridge
   React.useEffect(() => {
-    void refresh()
     const query = new URLSearchParams(window.location.search)
     if (query.get('connected')) setNotice('YouTube Music is connected.')
     if (query.get('connectionError')) setError(query.get('connectionError')!)
     if (query.size) window.history.replaceState(null, '', '/sync')
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refresh()
-    }, 15_000)
-    return () => window.clearInterval(timer)
-  }, [refresh])
-  const run = async (key: string, fn: () => Promise<void>) => {
+  }, [])
+  /** Runs one action. `starting` is shown while it runs, in place of the last notice. */
+  const run = async (key: string, fn: () => Promise<void>, starting = '') => {
     setError('')
-    setNotice('')
+    setNotice(starting)
     setReviewNote('')
     setBusy(key)
     try {
@@ -210,6 +191,12 @@ export function SyncPage() {
       setBusy('')
     }
   }
+  // The dismissed message takes its button with it, so focus moves to the
+  // page content and not to the top of the document.
+  const dismiss = (clear: (text: string) => void) => {
+    clear('')
+    document.getElementById('content')?.focus()
+  }
   const close = () => {
     setPanel(null)
     setReviewNote('')
@@ -220,21 +207,22 @@ export function SyncPage() {
   const ready = Boolean(snapshot?.connections.apple && snapshot?.connections.youtube)
   const active = panel && 'pairId' in panel ? pairs.find((pair) => pair.id === panel.pairId) : undefined
   const activePlan = active ? planFor(active.id) : undefined
-  const check = (pair: Pair, open = true) =>
+  const check = (pair: Pair, starting = '') =>
     run(pair.id, async () => {
       const plan = await action<Plan>('preview', { id: pair.id })
       const problems = plan.issues?.length || 0
       if (plan.additions.length + plan.removals.length + problems) {
-        if (open) setPanel({ kind: 'review', pairId: pair.id })
+        setPanel({ kind: 'review', pairId: pair.id })
       } else setNotice(`“${pair.name}” is the same on both services. Nothing to add, remove or fix.`)
-    })
+    }, starting)
   const saved = (text: string, createdId?: string) => {
     close()
     setNotice(text)
     // A new pair shows nothing useful until it has been checked once.
-    if (createdId)
-      void refresh().then(() => check({ id: createdId, name: 'The new pair' } as Pair))
-    else void refresh()
+    void refresh().then((latest) => {
+      const created = createdId ? latest?.pairs.find((pair) => pair.id === createdId) : undefined
+      if (created) void check(created, `Pair created. Checking “${created.name}” now.`)
+    })
   }
 
   const connections = (
@@ -261,7 +249,7 @@ export function SyncPage() {
                 <Button
                   variant={connected ? 'ghost' : 'secondary'}
                   size="sm"
-                  disabled={Boolean(busy)}
+                  busy={Boolean(busy)}
                   aria-label={`${connected ? 'Manage' : 'Connect'} ${providerName(provider)}`}
                   onClick={() => setPanel({ kind: 'connect', provider })}
                 >
@@ -316,7 +304,7 @@ export function SyncPage() {
       >
         {pairs.length > 0 && (
           <Button
-            disabled={!ready || Boolean(busy)}
+            busy={!ready || Boolean(busy)}
             aria-describedby={ready ? undefined : 'reconnect-note'}
             onClick={() => setPanel({ kind: 'create' })}
           >
@@ -326,17 +314,17 @@ export function SyncPage() {
         )}
       </PageHeader>
 
-      <div aria-live="polite" className="-my-5 empty:hidden">
+      <div className="-my-5 empty:hidden">
         {error && (
           <div role="alert" className="banner banner-error">
-            <WarningCircle aria-hidden="true" />
+            <WarningCircle />
             <p className="flex-1">{error}</p>
             <Button
               variant="ghost"
               size="icon"
               aria-label="Dismiss message"
               className="banner-close"
-              onClick={() => setError('')}
+              onClick={() => dismiss(setError)}
             >
               <Xmark />
             </Button>
@@ -344,14 +332,14 @@ export function SyncPage() {
         )}
         {notice && (
           <div role="status" className="banner">
-            <Check className="text-success" aria-hidden="true" />
+            <Check className="text-success" />
             <p className="flex-1">{notice}</p>
             <Button
               variant="ghost"
               size="icon"
               aria-label="Dismiss message"
               className="banner-close"
-              onClick={() => setNotice('')}
+              onClick={() => dismiss(setNotice)}
             >
               <Xmark />
             </Button>
@@ -399,20 +387,20 @@ export function SyncPage() {
                 above to check pairs or create new ones.
               </p>
             )}
-          <ul className="pair-list">
-            {pairs.map((pair) => (
-              <PairRow
-                key={pair.id}
-                pair={pair}
-                plan={planFor(pair.id)}
-                ready={ready}
-                busy={busy}
-                onCheck={() => void check(pair)}
-                onOpen={(kind) => setPanel({ kind, pairId: pair.id })}
-                onToggle={() => void run('toggle', async () => void (await action('toggle', { id: pair.id })))}
-              />
-            ))}
-          </ul>
+            <ul className="group-list">
+              {pairs.map((pair) => (
+                <PairRow
+                  key={pair.id}
+                  pair={pair}
+                  plan={planFor(pair.id)}
+                  ready={ready}
+                  busy={busy}
+                  onCheck={() => void check(pair)}
+                  onOpen={(kind) => setPanel({ kind, pairId: pair.id })}
+                  onToggle={() => void run('toggle', async () => void (await action('toggle', { id: pair.id })))}
+                />
+              ))}
+            </ul>
           </>
         )}
       </section>
@@ -422,9 +410,9 @@ export function SyncPage() {
           <h2 id="recent-title" className="section-title">
             Recent changes
           </h2>
-          <ul className="event-list">
+          <ul className="group-list">
             {snapshot.events.slice(0, 8).map((event) => (
-              <li key={event.id}>
+              <li key={event.id} className="event-row">
                 {event.status === 'success' ? (
                   <Check className="mt-0.5 size-4 text-success" aria-label="Succeeded" />
                 ) : (
@@ -435,7 +423,7 @@ export function SyncPage() {
                   <span className="text-muted-foreground"> · {event.message}</span>
                 </p>
                 <time className="track-meta tnum shrink-0" dateTime={event.at}>
-                  {relative(event.at)}
+                  {formatRelativeInline(event.at)}
                 </time>
               </li>
             ))}
@@ -458,10 +446,7 @@ export function SyncPage() {
           connected={snapshot.connections[panel.provider]}
           youtubeConfigured={snapshot.youtubeConfigured}
           onClose={close}
-          onChanged={() => {
-            close()
-            void refresh()
-          }}
+          onChanged={saved}
         />
       )}
       {panel?.kind === 'verifier' && snapshot && (
@@ -495,12 +480,12 @@ export function SyncPage() {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="secondary" disabled={Boolean(busy)} onClick={close}>
+              <Button variant="secondary" busy={Boolean(busy)} onClick={close}>
                 Cancel
               </Button>
               <Button
                 variant="destructive"
-                disabled={Boolean(busy)}
+                pending={busy === 'remove'}
                 onClick={() =>
                   void run('remove', async () => {
                     await action('remove', { id: active.id })
@@ -509,7 +494,6 @@ export function SyncPage() {
                   })
                 }
               >
-                {busy === 'remove' && <Spinner />}
                 Remove pair
               </Button>
             </DialogFooter>
@@ -531,25 +515,25 @@ export function SyncPage() {
                 const result = await action<{ added: number; removed: number }>('apply', { id: activePlan.id })
                 close()
                 setNotice(
-                  `“${active.name}”: added ${count(result.added, 'track')}, removed ${count(result.removed, 'track')}.${active.downloadUrl && result.added ? ' The new tracks will be downloaded.' : ''}`,
+                  `“${active.name}”: added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${active.downloadUrl && result.added ? ' The new tracks will be downloaded.' : ''}`,
                 )
               }),
             onChoose: (match, index, targetId) =>
-              void run('edit', async () => void (await action('resolve', { id: activePlan.id, sourceId: match.source.id, targetId, index }))),
+              void run(`choose:${index}`, async () => void (await action('resolve', { id: activePlan.id, sourceId: match.source.id, targetId, index }))),
             onAccept: (match, index) =>
-              void run('edit', async () => void (await action('accept', { id: activePlan.id, sourceId: match.source.id, index }))),
+              void run(`accept:${index}`, async () => void (await action('accept', { id: activePlan.id, sourceId: match.source.id, index }))),
             onSkip: (match, index) =>
-              void run('edit', async () => void (await action('skip', { id: activePlan.id, sourceId: match.source.id, index }))),
+              void run(`skip:${index}`, async () => void (await action('skip', { id: activePlan.id, sourceId: match.source.id, index }))),
             onFind: (issue) =>
-              void run('edit', async () => void (await action('find-replacements', { id: activePlan.id, issueId: issue.id }))),
+              void run(`find:${issue.id}`, async () => void (await action('find-replacements', { id: activePlan.id, issueId: issue.id }))),
             onKeep: (issue) =>
-              void run('edit', async () => void (await action('keep', { id: activePlan.id, issueId: issue.id }))),
+              void run(`keep:${issue.id}`, async () => void (await action('keep', { id: activePlan.id, issueId: issue.id }))),
             onRepair: (issue, targetId) =>
-              void run('edit', async () => {
+              void run(`repair:${issue.id}`, async () => {
                 const result = await action<{ manualRemoval: boolean }>('repair', { id: activePlan.id, issueId: issue.id, targetId })
                 setReviewNote(
                   result.manualRemoval
-                    ? 'Replacement added. Apple’s API cannot remove tracks, so remove the old entry yourself in Apple Music.'
+                    ? 'Replacement added. Apple Music does not let apps remove playlist tracks, so remove the old entry yourself in Apple Music.'
                     : 'Entry replaced.',
                 )
               }),

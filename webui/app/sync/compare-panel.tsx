@@ -18,7 +18,8 @@ import {
   type Comparison,
   type Pair,
 } from '@/lib/bridge/types'
-import { count, getJson, message, relative } from './api'
+import { formatCount, formatRelativeInline } from '@/lib/format'
+import { getJson, message } from './api'
 import { TrackText } from './track'
 
 const ICON: Record<CompareRow['state'], typeof Check> = {
@@ -66,12 +67,12 @@ export function ComparePanel({
   const absent = <span className="track-meta">Not in this playlist</span>
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-4xl">
+      <DialogContent className="flex flex-col sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Compare “{pair.name}”</DialogTitle>
           <DialogDescription>
             Both playlists as they were at the last check
-            {data?.checkedAt ? `, ${relative(data.checkedAt)}` : ''}. Track order is shown for
+            {data?.checkedAt ? `, ${formatRelativeInline(data.checkedAt)}` : ''}. Track order is shown for
             information. Sync adds and removes tracks, and does not reorder them.
           </DialogDescription>
         </DialogHeader>
@@ -103,8 +104,8 @@ export function ComparePanel({
           <>
             <div className="compare-summary">
               <p>
-                <span translate="no">{source}</span> {count(data.sourceCount, 'track')},{' '}
-                <span translate="no">{destination}</span> {count(data.destinationCount, 'track')}.{' '}
+                <span translate="no">{source}</span> {formatCount(data.sourceCount, 'track')},{' '}
+                <span translate="no">{destination}</span> {formatCount(data.destinationCount, 'track')}.{' '}
                 {differences
                   ? [
                       data.missing ? `${data.missing} missing from ${destination}` : '',
@@ -142,7 +143,7 @@ export function ComparePanel({
                       <th scope="col">
                         <span translate="no">{destination}</span>
                       </th>
-                      <th scope="col" className="w-40">Status</th>
+                      <th scope="col" className="w-52">Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -162,7 +163,7 @@ export function ComparePanel({
                           </td>
                           <td>
                             <span className="compare-state">
-                              <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                              <Icon className="size-3.5" />
                               {label[row.state]}
                             </span>
                           </td>

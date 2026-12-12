@@ -62,6 +62,10 @@
 - A new pair is checked as soon as it is created. The navigation marks
   Playlist sync when a pair has changes waiting or a failed check.
 - Messages from the server are written as sentences that say what to do next.
+- Replacing cookies starts a check of every playlist straight away. Failed
+  playlists are listed first.
+- A button that is working shows a spinner and keeps keyboard focus. Dialogs
+  with long lists scroll as a whole in short windows.
 - Keyboard: a list opened inside a dialog can be operated with the arrow keys,
   Escape closes one layer at a time, and focus returns to the control that
   opened a dialog.

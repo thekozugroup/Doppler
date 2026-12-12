@@ -42,6 +42,7 @@ export function SettingRow({
   htmlFor,
   children,
   stacked,
+  inline,
   error,
 }: {
   label: string
@@ -50,6 +51,8 @@ export function SettingRow({
   /** Why the current value was not saved. Shown under the control. */
   error?: string
   children: React.ReactNode
+  /** Keep the control beside the label at every width: for a switch. */
+  inline?: boolean
   /** Put the control on its own line — for wide inputs like file paths. */
   stacked?: boolean
 }) {
@@ -71,7 +74,11 @@ export function SettingRow({
     <div
       className={cn(
         'gap-3 px-4 py-3.5',
-        stacked ? 'flex flex-col' : 'flex flex-col sm:flex-row sm:items-center sm:justify-between',
+        stacked
+          ? 'flex flex-col'
+          : inline
+            ? 'flex items-center justify-between gap-6'
+            : 'flex flex-col sm:flex-row sm:items-center sm:justify-between',
       )}
     >
       <div className="min-w-0 space-y-0.5">
@@ -94,7 +101,7 @@ export function SettingRow({
       <div className={cn('shrink-0', stacked && 'w-full')}>
         <RowIds.Provider value={ids}>{children}</RowIds.Provider>
         {error ? (
-          <p id={errorId} className="form-error mt-1.5">
+          <p id={errorId} role="alert" className="form-error mt-1.5">
             {error}
           </p>
         ) : null}
@@ -110,14 +117,14 @@ export function SettingSwitch({
   onChange,
 }: {
   label: string
-  description?: string
+  description?: React.ReactNode
   checked: boolean
   onChange: (value: boolean) => void
 }) {
   const id = React.useId()
   return (
-    <SettingRow label={label} description={description} htmlFor={id}>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+    <SettingRow label={label} description={description} htmlFor={id} inline>
+      <Switch id={id} aria-describedby={description ? `${id}-description` : undefined} checked={checked} onCheckedChange={onChange} />
     </SettingRow>
   )
 }
@@ -133,9 +140,12 @@ export function SegmentedControl<T extends string>({
   options,
   onChange,
   columns,
+  labelledBy,
   describedBy,
 }: {
   label?: string
+  /** The id of visible text that names the group, when it is not in a SettingRow. */
+  labelledBy?: string
   value: T
   options: { value: T; label: string; hint?: string }[]
   onChange: (value: T) => void
@@ -170,17 +180,19 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       role="radiogroup"
-      aria-label={row.labelledBy ? undefined : label}
-      aria-labelledby={row.labelledBy}
+      aria-label={labelledBy || row.labelledBy ? undefined : label}
+      aria-labelledby={labelledBy ?? row.labelledBy}
       aria-describedby={describedBy ?? row.describedBy}
       className={cn(
-        'gap-1 rounded-3xl bg-muted p-1',
-        // More than four options do not fit one row on a phone: three even columns there.
+        'max-w-full gap-1 rounded-3xl bg-muted p-1',
+        // A row of many options does not fit a phone: even columns there.
         columns
           ? 'flex w-full flex-col'
           : options.length > 4
             ? 'grid grid-cols-3 sm:inline-flex'
-            : 'inline-flex',
+            : options.length > 3
+              ? 'grid grid-cols-2 min-[23rem]:inline-flex'
+              : 'inline-flex',
       )}
     >
       {options.map((option, index) => {
@@ -209,7 +221,7 @@ export function SegmentedControl<T extends string>({
             >
               {option.label}
             </button>
-            {/* title= is invisible to keyboard and screen-reader users. */}
+            {/* The hint is read with the option; it is not shown. */}
             {hintId ? (
               <span id={hintId} className="sr-only">
                 {option.hint}

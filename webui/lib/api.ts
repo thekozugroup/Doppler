@@ -117,9 +117,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(path, { cache: 'no-store', ...init })
   } catch {
-    // A rejected fetch means the browser could not reach the server at all —
-    // usually the container restarting. Say that, rather than "failed to fetch".
-    throw new ApiError('The server cannot be reached. Check that the gamdl-webui container is running, then try again.', 0)
+    // A rejected fetch means the browser could not reach the server at all,
+    // usually because the container is restarting.
+    throw new ApiError('The web UI cannot be reached. Check that it is running, then try again.', 0)
   }
 
   const text = await response.text()
@@ -132,10 +132,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
   }
 
+  // The session ended while the page was open: go back to sign-in.
+  if (response.status === 401 && typeof window !== 'undefined') {
+    window.location.assign(`/sign-in?next=${encodeURIComponent(window.location.pathname)}`)
+    throw new ApiError('Your session ended. Sign in again.', 401)
+  }
+
   if (!response.ok) {
     const body = (payload ?? {}) as { error?: string; detail?: string }
     throw new ApiError(
-      body.error || `The server answered with an error (${response.status}). Try again.`,
+      body.error || `The web UI answered with an error (${response.status}). Try again.`,
       response.status,
       body.detail,
     )
