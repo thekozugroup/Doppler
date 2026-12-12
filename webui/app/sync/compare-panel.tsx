@@ -32,13 +32,14 @@ const ICON: Record<CompareRow['state'], typeof Check> = {
 
 export function ComparePanel({
   pair,
-  canCheck,
+  reconnect,
   onClose,
   onCheck,
 }: {
   pair: Pair
   /** False while a service is disconnected, when a check cannot run. */
-  canCheck: boolean
+  /** The services to reconnect before the pair can be checked. Empty when both are connected. */
+  reconnect: string
   onClose(): void
   onCheck(): void
 }) {
@@ -109,13 +110,13 @@ export function ComparePanel({
         {data && !data.checkedAt ? (
           <div className="review-empty">
             <p>This pair has not been checked yet, so there is nothing to compare.</p>
-            {canCheck ? (
+            {!reconnect ? (
               <Button className="mt-4" onClick={onCheck}>
                 Check now
               </Button>
             ) : (
               <p className="mt-2">
-                Reconnect both services on the Playlist sync page, then check it.
+                Reconnect {reconnect} on the Playlist sync page, then check it.
               </p>
             )}
           </div>

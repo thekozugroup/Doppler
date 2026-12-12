@@ -1,0 +1,82 @@
+'use client'
+
+import * as React from 'react'
+
+import { Button } from '@/components/ui/button'
+import { describedBy, Field } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { signIn } from './actions'
+
+export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
+  const [token, setToken] = React.useState('')
+  const [error, setError] = React.useState('')
+  const [pending, setPending] = React.useState(false)
+  const field = React.useRef<HTMLInputElement>(null)
+
+  const fail = (reason: string) => {
+    setError(reason)
+    setPending(false)
+    field.current?.focus()
+  }
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (pending) return
+    if (!token) return fail('Enter the access token.')
+    setError('')
+    setPending(true)
+    try {
+      const result = await signIn(token, next)
+      if (result.target) window.location.assign(result.target)
+      else fail(result.error || 'Sign-in did not work. Try again.')
+    } catch {
+      fail('The web UI cannot be reached. Check that it is running, then try again.')
+    }
+  }
+
+  return (
+    <form noValidate onSubmit={submit} className="flex w-full max-w-sm flex-col gap-6">
+      <div>
+        <p className="text-title3 tracking-tight" translate="no">
+          Gamdl
+        </p>
+        <h1 className="mt-6 text-title1">Sign in</h1>
+      </div>
+
+      {/* Arriving here in the middle of something needs a reason. */}
+      {ended && !error ? (
+        <p role="status" className="inline-note">
+          Your session ended. Sign in again to go back to where you were.
+        </p>
+      ) : null}
+
+      <Field
+        label="Access token"
+        htmlFor="token"
+        error={error || null}
+        help={
+          <>
+            This is the value of <code>WEBUI_AUTH_TOKEN</code> in the <code>.env</code> file.
+          </>
+        }
+      >
+        <Input
+          ref={field}
+          id="token"
+          name="token"
+          type="password"
+          autoComplete="current-password"
+          autoFocus
+          value={token}
+          onChange={(event) => setToken(event.target.value)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy('token', { help: true, error: Boolean(error) })}
+          className="font-mono"
+        />
+      </Field>
+
+      <Button type="submit" size="field" pending={pending}>
+        {pending ? 'Signing in…' : 'Sign in'}
+      </Button>
+    </form>
+  )
+}

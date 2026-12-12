@@ -267,7 +267,13 @@
   .notice-title { @apply text-callout font-medium; }
   .notice-detail { @apply mt-0.5 text-footnote text-muted-foreground; @apply text-pretty; }
 
-  .banner { @apply mb-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-subhead wrap-anywhere; }
+  /*
+   * Messages about the page as a whole. They stay under the top bar while the
+   * page scrolls, so a message about a row far down the list is seen where
+   * the action was taken.
+   */
+  .page-messages { @apply sticky top-[4.5rem] z-20 -my-5 flex flex-col gap-3 short:top-2; }
+  .banner { @apply flex items-start gap-3 rounded-xl border bg-background px-4 py-3 text-subhead wrap-anywhere; }
   .banner > svg { @apply mt-0.5 size-4; }
   .banner-error { @apply border-destructive/50 text-destructive; }
   .banner-close { @apply -my-1.5 -mr-2 text-muted-foreground; }
@@ -368,6 +374,9 @@
 /* Sonner draws a shadow under each toast and greys its second line; this interface uses neither. */
 .toast-flat[data-sonner-toast][data-styled='true'] { box-shadow: none; }
 .toast-flat[data-sonner-toast] [data-description] { color: var(--muted-foreground); }
+/* The icon sits on the first line of a long toast, as it does in every other message. */
+.toast-flat[data-sonner-toast] { align-items: flex-start; }
+.toast-flat[data-sonner-toast] [data-icon] { margin-top: 0.125rem; }
 
 /*
  * A short window (a phone on its side, or a page zoomed to 400%) has no room
@@ -377,10 +386,20 @@
  * instead, with its buttons at the end. The Close button stays at the corner
  * of the part in view.
  */
-@media (max-height: 30rem), (max-width: 40rem) and (max-height: 44rem), (max-width: 22rem) {
-  .dialog { overflow-y: auto; overscroll-behavior: contain; }
-  .dialog-close { position: sticky; top: -0.5rem; right: auto; z-index: 20; order: -1; flex: none; align-self: flex-end; margin: -0.5rem -0.5rem -3rem 0; background: var(--popover); }
+@media (max-height: 36rem), (max-width: 40rem) and (max-height: 44rem), (max-width: 22rem) {
+  .dialog { --dialog-pad: 1.25rem; overflow-y: auto; overscroll-behavior: contain; }
+  @media (min-width: 40rem) { .dialog { --dialog-pad: 1.5rem; } }
+  /*
+   * A strip in the dialog's colour across the top of the part in view. What
+   * scrolls passes under its edge, not under the Close button alone. The
+   * header is drawn over it, so the title shows before anything is scrolled.
+   */
+  .dialog::before { content: ""; position: sticky; top: calc(-1 * var(--dialog-pad)); z-index: 15; order: -2; flex: none; height: 3.25rem; margin: calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad)) calc(var(--dialog-pad) - 4.5rem); background: var(--popover); }
+  .dialog-header { position: relative; z-index: 16; }
+  .dialog-close { position: sticky; top: -0.5rem; right: auto; z-index: 20; order: -1; flex: none; align-self: flex-end; margin: -0.5rem -0.5rem -3rem 0; }
   @media (pointer: coarse) { .dialog-close { margin-bottom: -3.5rem; } }
+  /* A control scrolled to by focus stops below the strip. */
+  .dialog * { scroll-margin-top: 3.5rem; }
   .dialog-body, .dialog-form { flex: none; overflow: visible; }
   .review-body { flex: none; }
   .review-scroll { flex: none; overflow: visible; }

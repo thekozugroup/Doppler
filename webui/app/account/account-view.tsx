@@ -100,6 +100,20 @@ export function AccountPage() {
     try {
       await api.deleteCookies()
       setUploaded('')
+      // Shown as removed at once, also if the read below fails.
+      setState((current) =>
+        current
+          ? {
+              ...current,
+              exists: false,
+              activeFile: null,
+              soonestExpiry: null,
+              daysUntilExpiry: null,
+              expired: false,
+            }
+          : current,
+      )
+      setLoadError('')
       await Promise.all([load(), refreshStatus()])
       setConfirming(false)
       toast.success('Sign-in removed')

@@ -105,7 +105,7 @@ function DialogContent({
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('flex flex-col gap-1.5', className)} {...props} />
+  return <div className={cn('dialog-header flex flex-col gap-1.5', className)} {...props} />
 }
 
 /**
@@ -124,7 +124,12 @@ function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
 
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
   // Room on the right so a long title never runs under the close button.
-  return <DialogPrimitive.Title className={cn('pr-10 text-title3', className)} {...props} />
+  return (
+    <DialogPrimitive.Title
+      className={cn('pr-10 text-title3 wrap-anywhere', className)}
+      {...props}
+    />
+  )
 }
 
 function DialogDescription({

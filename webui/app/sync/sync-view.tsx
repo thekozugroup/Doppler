@@ -61,6 +61,18 @@ const autoLabel = (pair: Pair) =>
       ? 'verified additions applied automatically'
       : 'applied after your review'
 
+/**
+ * `value`, except while `hold` is set: then what was shown before it was set.
+ * When `hold` ends, the latest value appears.
+ */
+function useHeldWhile<T>(value: T, hold: boolean): T {
+  const [shown, setShown] = React.useState(value)
+  React.useEffect(() => {
+    if (!hold) setShown(value)
+  }, [value, hold])
+  return hold ? shown : value
+}
+
 function PairRow({
   pair,
   plan,
@@ -188,9 +200,8 @@ export function SyncPage() {
   // a spinner in place of the check mark and the Dismiss button.
   const [note, setNote] = React.useState({ text: '', running: false })
   const setNotice = (text: string, running = false) => setNote({ text, running })
-  const notice = note.text
   // Read out, not shown: the failure is already written on the pair's row.
-  const [rowAlert, setRowAlert] = React.useState('')
+  const [rowAlert, setRowAlert] = React.useState<{ pairId: string; reason: string } | null>(null)
   const [busy, setBusy] = React.useState('')
   const [panel, setPanel] = React.useState<Panel | null>(null)
   // Shown inside the review dialog, where a page banner would be covered.
@@ -219,7 +230,7 @@ export function SyncPage() {
   const run = async (key: string, fn: () => Promise<void>, starting = '', subject?: Pair) => {
     if (subject) {
       setError('')
-      setRowAlert('')
+      setRowAlert(null)
     }
     setReviewError('')
     setNotice(starting, Boolean(starting))
@@ -237,14 +248,13 @@ export function SyncPage() {
       const latest = await refreshBridge()
       if (failed && subject) {
         const now = latest?.pairs.find((pair) => pair.id === subject.id)
-        const said = `“${subject.name}”: ${failed}`
         // A pair removed while its action ran has nothing left to report on.
         // A failed check is stored on the pair and shown on its row, so the
         // page does not show the same sentence again above it. Anything else
         // goes in the banner, which stays until it is dismissed.
-        if (latest && !now) setRowAlert('')
-        else if (now?.error === failed) setRowAlert(said)
-        else setError(said)
+        if (latest && !now) setRowAlert(null)
+        else if (now?.error === failed) setRowAlert({ pairId: subject.id, reason: failed })
+        else setError(`“${subject.name}”: ${failed}`)
       }
       setBusy('')
     }
@@ -262,20 +272,6 @@ export function SyncPage() {
     setReviewError('')
     setRemoveError('')
   }
-  const open = (next: Panel) => setPanel(next)
-  // Page messages are not rendered behind a dialog, where they would be
-  // neither seen nor read out. They appear when it closes, and are scrolled
-  // to if the pair list has been scrolled past them.
-  const errorRef = React.useRef<HTMLDivElement>(null)
-  const noticeRef = React.useRef<HTMLDivElement>(null)
-  const scrolledTo = React.useRef('')
-  React.useEffect(() => {
-    if (panel) return
-    const message = error || notice
-    if (message && message !== scrolledTo.current)
-      (error ? errorRef : noticeRef).current?.scrollIntoView({ block: 'nearest' })
-    scrolledTo.current = message
-  }, [panel, error, notice])
   const pairs = snapshot?.pairs || []
   const plans = snapshot?.plans || []
   const planFor = (id: string) => plans.find((plan) => plan.pairId === id)
@@ -283,6 +279,28 @@ export function SyncPage() {
   const active =
     panel && 'pairId' in panel ? pairs.find((pair) => pair.id === panel.pairId) : undefined
   const activePlan = active ? planFor(active.id) : undefined
+  // The services that are not connected, as they are named in a sentence.
+  const missing = (['apple', 'youtube'] as const)
+    .filter((provider) => snapshot && !snapshot.connections[provider])
+    .map(providerName)
+    .join(' and ')
+  /*
+   * Page messages are not changed behind a dialog, where they would be neither
+   * seen nor read out. What is set meanwhile appears when the dialog closes.
+   * The messages themselves stay in the page while dialogs open and close, so
+   * each is announced once.
+   */
+  const holding = panel !== null
+  const shownError = useHeldWhile(error, holding)
+  const shownNote = useHeldWhile(note, holding)
+  // The hidden alert only lasts while the row still shows that reason.
+  const alertPair = rowAlert ? pairs.find((pair) => pair.id === rowAlert.pairId) : undefined
+  const shownAlert = useHeldWhile(
+    rowAlert && alertPair?.error === rowAlert.reason
+      ? `“${alertPair.name}”: ${rowAlert.reason}`
+      : '',
+    holding,
+  )
   const check = (pair: Pair, starting = `Checking “${pair.name}”…`) =>
     run(
       pair.id,
@@ -292,10 +310,13 @@ export function SyncPage() {
         if (plan.additions.length + plan.removals.length + problems) {
           // Another dialog opened meanwhile is left alone. The row then
           // offers the review.
-          // The saved changes are read before Review opens, so it has them to show.
-          await refreshBridge()
-          setNotice(panelRef.current ? `“${pair.name}” has changes to review.` : '')
-          if (!panelRef.current) setPanel({ kind: 'review', pairId: pair.id })
+          // The saved changes are read before Review opens, so it has them to
+          // show. If that read fails, the row offers the review once it works.
+          const latest = await refreshBridge()
+          const loaded = latest?.plans.some((item) => item.pairId === pair.id)
+          const openNow = loaded && !panelRef.current
+          setNotice(openNow ? '' : `“${pair.name}” has changes to review.`)
+          if (openNow) setPanel({ kind: 'review', pairId: pair.id })
         } else
           setNotice(`“${pair.name}” is the same on both services. Nothing to add, remove or fix.`)
       },
@@ -327,6 +348,7 @@ export function SyncPage() {
       // gone, so closing sends focus to the page content.
       await refreshBridge()
       close()
+      setRowAlert(null)
       setNotice(`“${pair.name}” removed.`)
     } catch (err) {
       setRemoveError(errorMessage(err, 'The pair was not removed. Try again.'))
@@ -349,8 +371,13 @@ export function SyncPage() {
     setNotice(text)
     // A new pair shows nothing useful until it has been checked once.
     void refreshBridge().then((latest) => {
-      const created = createdId ? latest?.pairs.find((pair) => pair.id === createdId) : undefined
+      // Connecting or disconnecting moves the Connections section, and the
+      // button that opened the dialog with it.
+      restoreLostFocus()
+      if (!createdId) return
+      const created = latest?.pairs.find((pair) => pair.id === createdId)
       if (created) void check(created, `Pair created. Checking “${created.name}” now.`)
+      else setNotice('Pair created. Select Check now on its row to check it.')
     })
   }
 
@@ -380,7 +407,7 @@ export function SyncPage() {
                   size="sm"
                   busy={Boolean(busy)}
                   aria-label={`${connected ? 'Manage' : 'Connect'} ${providerName(provider)}`}
-                  onClick={() => open({ kind: 'connect', provider })}
+                  onClick={() => setPanel({ kind: 'connect', provider })}
                 >
                   {connected ? 'Manage' : 'Connect'}
                 </Button>
@@ -400,7 +427,7 @@ export function SyncPage() {
               variant={snapshot.ai.baseUrl ? 'ghost' : 'secondary'}
               size="sm"
               aria-label={`${snapshot.ai.baseUrl ? 'Manage' : 'Set up'} verifier model`}
-              onClick={() => open({ kind: 'verifier' })}
+              onClick={() => setPanel({ kind: 'verifier' })}
             >
               {snapshot.ai.baseUrl ? 'Manage' : 'Set up'}
             </Button>
@@ -435,7 +462,7 @@ export function SyncPage() {
           <Button
             busy={!ready || Boolean(busy)}
             aria-describedby={ready ? undefined : 'reconnect-note'}
-            onClick={() => open({ kind: 'create' })}
+            onClick={() => setPanel({ kind: 'create' })}
           >
             <Plus />
             Create pair
@@ -443,45 +470,47 @@ export function SyncPage() {
         ) : null}
       </PageHeader>
 
-      {rowAlert && !panel ? (
-        <p role="alert" className="sr-only">
-          {rowAlert}
-        </p>
-      ) : null}
-      {error && !panel ? (
-        <div ref={errorRef} role="alert" className="banner banner-error -my-5">
-          <WarningCircle />
-          <p className="flex-1">{error}</p>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Dismiss message"
-            className="banner-close"
-            onClick={() => dismiss(setError)}
-          >
-            <Xmark />
-          </Button>
-        </div>
-      ) : null}
-      {/* Always on the page, so a message that appears later is announced. */}
-      <div ref={noticeRef} role="status" className="-my-5">
-        {notice && !panel ? (
-          <div className="banner">
-            {note.running ? <Spinner /> : <Check className="text-success" />}
-            <p className="flex-1">{notice}</p>
-            {note.running ? null : (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Dismiss message"
-                className="banner-close"
-                onClick={() => dismiss(() => setNotice(''))}
-              >
-                <Xmark />
-              </Button>
-            )}
+      <div className="page-messages">
+        {shownAlert ? (
+          <p role="alert" className="sr-only">
+            {shownAlert}
+          </p>
+        ) : null}
+        {shownError ? (
+          <div role="alert" className="banner banner-error">
+            <WarningCircle />
+            <p className="flex-1">{shownError}</p>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Dismiss message"
+              className="banner-close"
+              onClick={() => dismiss(setError)}
+            >
+              <Xmark />
+            </Button>
           </div>
         ) : null}
+        {/* Always on the page, so a message that appears later is announced. */}
+        <div role="status" className="empty:hidden">
+          {shownNote.text ? (
+            <div className="banner">
+              {shownNote.running ? <Spinner /> : <Check className="text-success" />}
+              <p className="flex-1">{shownNote.text}</p>
+              {shownNote.running ? null : (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Dismiss message"
+                  className="banner-close"
+                  onClick={() => dismiss(() => setNotice(''))}
+                >
+                  <Xmark />
+                </Button>
+              )}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {/* Until both services are connected, connecting them is the work. */}
@@ -501,10 +530,10 @@ export function SyncPage() {
             <p>
               {ready
                 ? 'A pair links a playlist on one service to a playlist on the other. Every hour the two are compared, each track is checked against its original release, and you are shown what would change.'
-                : 'Connect Apple Music and YouTube Music above. Then link a playlist on one service to a playlist on the other.'}
+                : `Connect ${missing} above. Then link a playlist on one service to a playlist on the other.`}
             </p>
             {ready ? (
-              <Button onClick={() => open({ kind: 'create' })}>
+              <Button onClick={() => setPanel({ kind: 'create' })}>
                 <Plus />
                 Create pair
               </Button>
@@ -520,12 +549,7 @@ export function SyncPage() {
             ) : null}
             {ready ? null : (
               <p id="reconnect-note" className="section-note mb-3">
-                Reconnect{' '}
-                {(['apple', 'youtube'] as const)
-                  .filter((provider) => !snapshot.connections[provider])
-                  .map(providerName)
-                  .join(' and ')}{' '}
-                above to check pairs or create new ones.
+                Reconnect {missing} above to check pairs or create new ones.
               </p>
             )}
             <ul className="group-list">
@@ -537,7 +561,7 @@ export function SyncPage() {
                   ready={ready}
                   busy={busy}
                   onCheck={() => void check(pair)}
-                  onOpen={(kind) => open({ kind, pairId: pair.id })}
+                  onOpen={(kind) => setPanel({ kind, pairId: pair.id })}
                   onToggle={() => void toggle(pair)}
                 />
               ))}
@@ -553,7 +577,7 @@ export function SyncPage() {
           </h2>
           <ul className="group-list">
             {snapshot.events.slice(0, 8).map((event) => (
-              <li key={event.id} className="event-row">
+              <li key={event.id} className="event-row wrap-anywhere">
                 {event.status === 'success' ? (
                   <Check className="mt-0.5 size-4 text-success" aria-label="Succeeded" />
                 ) : (
@@ -612,7 +636,7 @@ export function SyncPage() {
       {panel?.kind === 'compare' && active ? (
         <ComparePanel
           pair={active}
-          canCheck={ready}
+          reconnect={missing}
           onClose={close}
           onCheck={() => {
             close()
@@ -658,7 +682,7 @@ export function SyncPage() {
           pair={active}
           error={reviewError}
           note={reviewNote}
-          ready={ready}
+          reconnect={missing}
           busy={busy}
           handlers={{
             onClose: close,

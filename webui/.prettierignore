@@ -2,3 +2,5 @@
 node_modules
 next-env.d.ts
 components/icons.tsx
+# One rule per line, kept by hand.
+app/globals.css

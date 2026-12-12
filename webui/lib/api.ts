@@ -39,13 +39,10 @@ export interface StatusSnapshot {
   summary: StatusSummary
   downloader: DownloaderState
   cookies: CookieState
-  settings: {
-    frequency: number
-    outputLocation: string
-    playlistM3uDir: string
-    songCodec: string
-    downloadMode: string
-  }
+  settings: Pick<
+    Settings,
+    'frequency' | 'outputLocation' | 'playlistM3uDir' | 'songCodec' | 'downloadMode'
+  >
 }
 
 /** An error whose message was written for the person using the page, and is shown as it is. */

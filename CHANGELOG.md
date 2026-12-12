@@ -137,6 +137,23 @@
   says when its changes are out of date after a failed apply.
 - When a dialog scrolls as a whole, its Close button stays in view.
 - Being sent to Sign in because the session ended now says so.
+- Playlist sync messages stay under the top bar while the page scrolls, so a
+  message about a pair far down the list is seen where the action was taken.
+- Activity no longer shows the end of the log twice: the live stream is the
+  one source of the history, and the 10-second read replaces it only when the
+  stream cannot be opened.
+- Text typed into a Settings field while an earlier save of it is still
+  running is no longer overwritten when that save answers.
+- A music folder that is not a full path is reported once, and the playlist
+  folder that follows it goes back to the stored one.
+- Sign in shows that it is working, says when the web UI cannot be reached,
+  and reports an empty token under the field.
+- Keyboard focus is kept after connecting or disconnecting a service.
+- A dialog that scrolls as a whole has a clear strip behind its Close button,
+  and does so in any window under 36rem tall.
+- Long names without spaces wrap in dialog titles and in Recent changes.
+- "24 hours ago" and "60 minutes ago" are no longer shown next to "yesterday"
+  and "1 hour ago".
 
 ## 2.0.0
 

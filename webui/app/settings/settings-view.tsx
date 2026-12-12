@@ -129,7 +129,17 @@ export function SettingsPage() {
         // normalises, and the form should never differ from what is stored.
         const { reloadRequested: _reload, ...saved } = await api.saveSettings(changes)
         remember(saved)
-        setSettings((current) => (current ? { ...current, ...pick(saved, changes) } : saved))
+        setSettings((current) => {
+          if (!current) return saved
+          const next = { ...current, ...pick(saved, changes) }
+          // A typed field that was edited again while this save ran keeps
+          // what is in it now. It is saved when the field is left.
+          if (typed)
+            for (const key of Object.keys(changes) as (keyof Settings)[])
+              if (String(current[key]).trim() !== String(changes[key]))
+                Object.assign(next, { [key]: current[key] })
+          return next
+        })
         // A save that worked shows the web UI is answering again, so the
         // reasons left under switches and choices, which went back to their
         // stored values, no longer apply. A text field keeps its reason while
@@ -198,9 +208,11 @@ export function SettingsPage() {
     const nextErrors: Partial<Record<keyof Settings, string>> = {}
     const changes: Partial<Settings> = {}
     // The playlist folder follows the music folder while that is typed. With
-    // the music folder emptied, what followed is not a folder anyone chose, so
-    // it goes back to the stored one and is not saved.
-    const followed = follows() && !settings.outputLocation.trim()
+    // the music folder emptied or not a full path, what followed is not a
+    // folder anyone chose, so it goes back to the stored one, is not saved,
+    // and the mistake is reported once, under the music folder.
+    const music = settings.outputLocation.trim()
+    const followed = follows() && (!music || Boolean(invalid('outputLocation', music)))
     const current = followed
       ? { ...settings, playlistM3uDir: stored.current.playlistM3uDir }
       : settings
@@ -210,7 +222,9 @@ export function SettingsPage() {
       if (!value) nextErrors[field] = `${PATH_FIELDS[field]} The previous value is still in use.`
       else if (invalid(field, value))
         nextErrors[field] = `${invalid(field, value)} The previous value is still in use.`
-      else if (value !== stored.current[field]) changes[field] = value
+      // Compared with the value on its way to the server, if there is one:
+      // that is what will be stored when it answers.
+      else if (value !== (inFlight.current[field] ?? stored.current[field])) changes[field] = value
     }
     setErrors((shown) => {
       const next = { ...shown, ...nextErrors }

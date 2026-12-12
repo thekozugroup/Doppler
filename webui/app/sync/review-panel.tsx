@@ -299,13 +299,13 @@ export function ReviewPanel({
   error,
   note,
   busy,
-  ready,
+  reconnect,
   handlers,
 }: {
   plan: Plan
   pair: Pair
-  /** Both services are connected. Without that, nothing can be checked or applied. */
-  ready: boolean
+  /** The services to reconnect before anything can be checked or applied. Empty when both are connected. */
+  reconnect: string
   error: string
   /** The outcome of the last action taken in this dialog, e.g. a replacement. */
   note: string
@@ -319,6 +319,7 @@ export function ReviewPanel({
   const applicable = plan.state === 'pending' && !plan.blocked && !undecided && changes > 0
   const [tab, setTab] = React.useState(changes || !issues.length ? 'changes' : 'problems')
   const working = Boolean(busy)
+  const ready = !reconnect
   // After an apply that failed, the saved changes no longer match the
   // playlists. Nothing in the list can be acted on until a new check.
   const stale = plan.state !== 'pending'
@@ -453,12 +454,7 @@ export function ReviewPanel({
             ) : null}
           </TabsContent>
           <TabsContent value="problems" className="review-scroll">
-            {issues.length ? null : (
-              <p className="review-empty">
-                No problems found. Every entry is available
-                {pair.eraCheck === false ? '.' : ' and passes the original-release check.'}
-              </p>
-            )}
+            {issues.length ? null : <p className="review-empty">No problems to decide on.</p>}
             {ISSUE_GROUPS.map((group) => {
               const items = issues.filter((issue) => issue.kind === group.kind)
               if (!items.length) return null
@@ -489,7 +485,7 @@ export function ReviewPanel({
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" className="track-meta mr-auto tnum">
             {!ready
-              ? 'Reconnect both services on the Playlist sync page to check or apply.'
+              ? `Reconnect ${reconnect} on the Playlist sync page to check or apply.`
               : stale
                 ? 'These changes are out of date. Select Check now.'
                 : undecided > 0

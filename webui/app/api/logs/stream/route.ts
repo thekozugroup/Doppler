@@ -10,7 +10,8 @@ export const dynamic = 'force-dynamic'
 
 const POLL_MS = 1000
 const HEARTBEAT_MS = 15000
-const INITIAL_LINES = 100
+// The history a page gets when it connects. The Activity page shows nothing else until new lines arrive.
+const INITIAL_LINES = 600
 // One tick will never ship more than this, so a hung client cannot make us
 // buffer an unbounded backlog.
 const MAX_CHUNK_BYTES = 256 * 1024

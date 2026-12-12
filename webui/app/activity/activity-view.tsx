@@ -7,10 +7,12 @@ import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
-import { api, errorMessage } from '@/lib/api'
+import { api, errorMessage, whileRetrying } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 const MAX_LINES = 2000
+// How much history the fallback read asks for. The stream sends the same amount when it opens.
+const HISTORY_LINES = 600
 
 /*
  * The log view.
@@ -25,7 +27,6 @@ export function ActivityPage() {
   // The route explains why there is no log, usually that the downloader has
   // not started.
   const [emptyReason, setEmptyReason] = React.useState<string | null>(null)
-  // The last fallback request for the log failed, so what is shown is not current.
   // Why the log has stopped updating. Empty while it is updating.
   const [stalled, setStalled] = React.useState('')
   // The live stream failed, so the log is read again every 10 seconds.
@@ -53,52 +54,37 @@ export function ActivityPage() {
     if (wanted) setFilter(wanted)
   }, [])
 
-  // Reads the recent history. Run on opening the page, and again when the
-  // live stream connects after that first read failed.
-  const seedFailed = React.useRef(false)
-  const seed = React.useCallback(async (cancelled: () => boolean = () => false) => {
-    try {
-      const result = await api.logs(600)
-      if (cancelled()) return
-      setLines(result.logs ? result.logs.split('\n') : [])
-      setEmptyReason(result.logs ? null : result.message || null)
-      setStalled('')
-      seedFailed.current = false
-    } catch (error) {
-      if (cancelled()) return
-      const reason = errorMessage(error, 'The log file could not be read.')
-      setEmptyReason(reason)
-      setStalled(reason)
-      seedFailed.current = true
-    }
-    setSeeded(true)
-  }, [])
-  React.useEffect(() => {
-    let cancelled = false
-    void seed(() => cancelled)
-    return () => {
-      cancelled = true
-    }
-  }, [seed])
-
+  /*
+   * The log has one source at a time, so no line can be shown twice. The live
+   * stream sends the recent history when it opens and each new line after
+   * that. If the stream cannot be opened, the same history is read again
+   * every 10 seconds instead, replacing what is shown.
+   */
   React.useEffect(() => {
     let source: EventSource | null = null
     let pollTimer: ReturnType<typeof setInterval> | undefined
+    let stopped = false
 
+    const read = async () => {
+      if (pausedRef.current || document.hidden) return
+      try {
+        const result = await api.logs(HISTORY_LINES)
+        if (stopped) return
+        setLines(result.logs ? result.logs.split('\n') : [])
+        setEmptyReason(result.logs ? null : result.message || null)
+        setStalled('')
+      } catch (error) {
+        if (stopped) return
+        // The reason is the route's own, or that the web UI gave no answer.
+        setStalled(errorMessage(error, 'The log could not be read.'))
+      }
+      setSeeded(true)
+    }
     const startPolling = () => {
-      if (pollTimer) return
+      if (pollTimer || stopped) return
       setPolling(true)
-      pollTimer = setInterval(() => {
-        if (pausedRef.current || document.hidden) return
-        void api
-          .logs(600)
-          .then((result) => {
-            setLines(result.logs ? result.logs.split('\n') : [])
-            setStalled('')
-          })
-          // The reason is the route's own, or that the web UI gave no answer.
-          .catch((error) => setStalled(errorMessage(error, 'The log could not be read.')))
-      }, 10_000)
+      void read()
+      pollTimer = setInterval(() => void read(), 10_000)
     }
 
     try {
@@ -106,8 +92,7 @@ export function ActivityPage() {
       source.onopen = () => {
         setConnected(true)
         setStalled('')
-        // "Live" over a message that the log could not be read would be wrong.
-        if (seedFailed.current) void seed()
+        setSeeded(true)
       }
 
       const append = (event: MessageEvent) => {
@@ -119,7 +104,6 @@ export function ActivityPage() {
             held.current.splice(0, held.current.length - MAX_LINES)
           return
         }
-        setEmptyReason(null)
         setLines((previous) => {
           const next = [...previous, ...String(event.data).split('\n')]
           // Bound the DOM: an all-night sync would otherwise accumulate tens of
@@ -131,7 +115,8 @@ export function ActivityPage() {
       // The route emits named frames (`event: log`). `onmessage` fires only
       // for unnamed ones, so the named events are bound as well.
       source.addEventListener('log', append)
-      source.addEventListener('info', append)
+      // Not a log line: why there is no log yet.
+      source.addEventListener('info', (event) => setEmptyReason(String(event.data)))
       source.onmessage = append
       source.onerror = () => {
         setConnected(false)
@@ -143,10 +128,11 @@ export function ActivityPage() {
     }
 
     return () => {
+      stopped = true
       source?.close()
       if (pollTimer) clearInterval(pollTimer)
     }
-  }, [seed])
+  }, [])
 
   const visible = React.useMemo(() => {
     if (!filter.trim()) return lines
@@ -175,7 +161,7 @@ export function ActivityPage() {
     : connected
       ? 'Live'
       : stalled
-        ? `Not updating. ${stalled}`
+        ? `Not updating. ${whileRetrying(stalled)}`
         : polling
           ? 'Updating every 10 seconds'
           : 'Connecting…'
@@ -254,7 +240,10 @@ export function ActivityPage() {
         >
           {visible.length === 0 ? (
             <span className="font-sans text-subhead text-muted-foreground">
-              {lines.length === 0 && emptyReason ? (
+              {stalled ? (
+                // The page header says why. It is not said twice.
+                'No log lines to show.'
+              ) : lines.length === 0 && emptyReason ? (
                 // Nothing to filter: the reason there is no log comes first.
                 emptyReason
               ) : filter ? (

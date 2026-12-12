@@ -15,8 +15,10 @@ export function formatRelative(value: string | null | undefined): string {
   const abs = Math.abs(seconds)
 
   if (abs < 45) return 'Just now'
-  if (abs < 3600) return RELATIVE.format(Math.round(seconds / 60), 'minute')
-  if (abs < 86400) return RELATIVE.format(Math.round(seconds / 3600), 'hour')
+  // Each unit ends where it would round up to a whole one of the next, so
+  // "60 minutes ago" and "24 hours ago" are never shown.
+  if (abs < 3570) return RELATIVE.format(Math.round(seconds / 60), 'minute')
+  if (abs < 84600) return RELATIVE.format(Math.round(seconds / 3600), 'hour')
   if (abs < 604800) return RELATIVE.format(Math.round(seconds / 86400), 'day')
 
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
