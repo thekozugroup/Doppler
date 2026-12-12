@@ -54,12 +54,19 @@ export function VerifierPanel({
   const complete = (needsModel: boolean) => {
     const next = {
       url: baseUrl.trim() ? undefined : 'Enter the base URL of the endpoint.',
-      model: !needsModel || model.trim() ? undefined : 'Enter a model name, or select List models to choose one.',
+      model:
+        !needsModel || model.trim()
+          ? undefined
+          : 'Enter a model name, or select List models to choose one.',
     }
     setMissing(next)
     return !next.url && !next.model
   }
-  const run = async (kind: 'test' | 'models' | 'save', needsModel: boolean, fn: () => Promise<void>) => {
+  const run = async (
+    kind: 'test' | 'models' | 'save',
+    needsModel: boolean,
+    fn: () => Promise<void>,
+  ) => {
     setError('')
     setResult('')
     if (!complete(needsModel)) return
@@ -84,9 +91,9 @@ export function VerifierPanel({
         <DialogHeader>
           <DialogTitle>Verifier model</DialogTitle>
           <DialogDescription>
-            A language model that checks each recording is the original release: the original
-            album, artist and year, not a compilation, remix, live version or cover. Any
-            OpenAI-compatible endpoint works. A small, fast model is enough.
+            A language model that checks each recording is the original release: the original album,
+            artist and year, not a compilation, remix, live version or cover. Any OpenAI-compatible
+            endpoint works. A small, fast model is enough.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -150,7 +157,7 @@ export function VerifierPanel({
           <Field
             label={`API key${current?.keyless ? ' (optional)' : ''}`}
             htmlFor="ai-key"
-            help="Stored on the Gamdl server, readable only by its owner, and never sent back to the browser. Changing the base URL discards a saved key."
+            help="Stored in the config folder, readable only by its owner, and never sent back to the browser. Changing the base URL discards a saved key."
           >
             <Input
               id="ai-key"
@@ -207,24 +214,25 @@ export function VerifierPanel({
           </Field>
           <div className="option-list">
             <SettingSwitch
-              label="Use the verifier during checks"
+              label="Use the verifier model during checks"
               description="When off, only the built-in rules run. Each recording is sent once: its title, artist, album and year go to the endpoint above."
               checked={enabled}
               onChange={setEnabled}
             />
           </div>
-          <div className="empty:hidden">
-            {error && (
-              <p role="alert" className="form-error">
-                {error}
-              </p>
-            )}
-            {result && (
-              <p role="status" className="form-result">
+          {error ? (
+            <p role="alert" className="form-error">
+              {error}
+            </p>
+          ) : null}
+          {/* Always in the dialog, so a result that appears later is announced. */}
+          <div role="status" className="empty:hidden">
+            {result ? (
+              <p className="form-result">
                 <Check className="mt-0.5 size-4" />
                 {result}
               </p>
-            )}
+            ) : null}
           </div>
           <DialogFooter className="sm:justify-between">
             <Button
@@ -245,7 +253,7 @@ export function VerifierPanel({
                 Cancel
               </Button>
               <Button type="submit" busy={working} pending={busy === 'save'}>
-                Save verifier
+                Save verifier model
               </Button>
             </div>
           </DialogFooter>

@@ -78,7 +78,11 @@ function wantsHtml(request: NextRequest): boolean {
   return (request.headers.get('accept') || '').includes('text/html')
 }
 
-async function basicAllows(request: NextRequest, username: string, password: string): Promise<boolean> {
+async function basicAllows(
+  request: NextRequest,
+  username: string,
+  password: string,
+): Promise<boolean> {
   const header = request.headers.get('authorization') || ''
   if (!header.toLowerCase().startsWith('basic ')) return false
   let decoded: string
@@ -107,8 +111,9 @@ export async function proxy(request: NextRequest) {
   if (isCrossSiteWrite(request)) {
     return NextResponse.json(
       {
-        error: 'Cross-site request blocked',
-        detail: 'State-changing requests must come from this origin.',
+        error:
+          'This request came from another site, so it was refused. Open the web UI directly, then try again.',
+        detail: 'Requests that change something must come from the web UI’s own address.',
       },
       { status: 403 },
     )
@@ -123,7 +128,8 @@ export async function proxy(request: NextRequest) {
 
   if (token && (await tokenAllows(request, token))) return NextResponse.next()
 
-  if (basicConfigured && (await basicAllows(request, username, password))) return NextResponse.next()
+  if (basicConfigured && (await basicAllows(request, username, password)))
+    return NextResponse.next()
 
   // A browser asking for a page gets somewhere it can actually sign in. An API
   // client gets a machine-readable refusal.
@@ -138,8 +144,12 @@ export async function proxy(request: NextRequest) {
   const headers: Record<string, string> = {}
   if (basicConfigured) headers['WWW-Authenticate'] = 'Basic realm="gamdl", charset="UTF-8"'
   return NextResponse.json(
-    { error: 'Unauthorized', detail: 'Provide the configured credentials (Bearer token, ?token= or Basic auth).' },
-    { status: 401, headers }
+    {
+      error:
+        'Sign-in required. Send the access token or the username and password set for the web UI.',
+      detail: 'Accepted: a Bearer token, ?token= in the address, or Basic auth.',
+    },
+    { status: 401, headers },
   )
 }
 

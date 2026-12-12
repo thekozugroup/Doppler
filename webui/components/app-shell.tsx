@@ -9,7 +9,7 @@ import { ThemeToggle } from '@/components/theme-toggle'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { pairsToReview, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
-import { formatCount, formatRelativeInline } from '@/lib/format'
+import { formatCount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /*
@@ -54,7 +54,11 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
         >
           <div className="mx-auto flex h-14 w-full max-w-[68rem] items-center gap-3 px-4 sm:gap-6 lg:px-8">
-            <Link href="/" className="inline-flex min-h-9 items-center text-title3 tracking-tight pointer-coarse:min-h-11" translate="no">
+            <Link
+              href="/"
+              className="inline-flex min-h-9 items-center text-title3 tracking-tight pointer-coarse:min-h-11"
+              translate="no"
+            >
               Gamdl
             </Link>
 
@@ -119,12 +123,18 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                   >
                     {/* Position marks the current tab as well as colour does. */}
                     {active ? (
-                      <span className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-foreground" aria-hidden="true" />
+                      <span
+                        className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-foreground"
+                        aria-hidden="true"
+                      />
                     ) : null}
                     <span className="relative">
                       <Icon className="size-5" />
                       {item.href === '/sync' && toReview > 0 ? (
-                        <span className="absolute -top-0.5 -right-1.5 size-2 rounded-full bg-brand" aria-hidden="true" />
+                        <span
+                          className="absolute -top-0.5 -right-1.5 size-2 rounded-full bg-brand"
+                          aria-hidden="true"
+                        />
                       ) : null}
                     </span>
                     <span>
@@ -147,29 +157,35 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
 function ReviewMark({ count }: { count: number }) {
   if (!count) return null
   return (
-    <span className="status status-busy tnum text-caption before:animate-none">
-      {count} <span className="sr-only">to review</span>
+    <span className="nav-count">
+      {count}
+      <span className="sr-only"> to review</span>
     </span>
   )
 }
 
 /*
  * "Is it working?" answered in the top bar on every screen, as a dot and a
- * word. It links to the log, which is where the next question gets answered.
+ * word. It links to the page where the next question gets answered.
  */
 function DownloaderStatus() {
   const { data, error } = useStatus()
 
   let tone = ''
   let label = 'Connecting…'
+  // Where the next question gets answered: the log, or the sign-in page.
+  let target = { href: '/activity', name: 'the activity log' }
 
   if (data) {
     const running = data.summary.running
     if (!data.downloader.alive) {
       tone = 'status-bad'
-      label = data.downloader.lastHeartbeat
-        ? `Downloader offline, last seen ${formatRelativeInline(data.downloader.lastHeartbeat)}`
-        : 'Downloader offline'
+      label = 'Downloader offline'
+    } else if (!data.cookies.exists || data.cookies.expired) {
+      // Running, but nothing can be downloaded until the sign-in is replaced.
+      tone = 'status-bad'
+      label = data.cookies.exists ? 'Sign-in expired' : 'Sign-in required'
+      target = { href: '/account', name: 'Apple Music sign-in' }
     } else if (running > 0) {
       tone = 'status-busy'
       label = `Downloading ${formatCount(running, 'playlist')}`
@@ -179,17 +195,20 @@ function DownloaderStatus() {
     }
   } else if (error) {
     tone = 'status-bad'
-    label = 'Server unreachable'
+    label = 'Web UI unreachable'
   }
 
   return (
     <>
       <Link
-        href="/activity"
-        className={cn('status min-h-9 min-w-0 rounded-full px-2.5 hover:bg-accent pointer-coarse:min-h-11', tone)}
+        href={target.href}
+        className={cn(
+          'status min-h-9 min-w-0 rounded-full px-2.5 hover:bg-accent pointer-coarse:min-h-11',
+          tone,
+        )}
       >
         <span className="truncate">{label}</span>
-        <span className="sr-only">. Open the activity log.</span>
+        <span className="sr-only">. Open {target.name}.</span>
       </Link>
       {/* Changes are announced from outside the link, so its name stays its text. */}
       <span role="status" className="sr-only">

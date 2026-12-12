@@ -37,8 +37,12 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The log file could not be read. Check that the config folder is readable, then try again.', detail: error instanceof Error ? error.message : String(error) },
-      { status: 500 }
+      {
+        error:
+          'The log file could not be read. Check that the config folder is readable, then try again.',
+        detail: error instanceof Error ? error.message : String(error),
+      },
+      { status: 500 },
     )
   }
 }

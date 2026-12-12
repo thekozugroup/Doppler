@@ -40,7 +40,8 @@ function set(next: Snapshot) {
   for (const listener of listeners) listener()
 }
 
-async function refresh() {
+/** Reads the status again now. Called after a change made on another screen. */
+export async function refreshStatus() {
   try {
     set({ data: await api.status(), error: null, loading: false })
   } catch (err) {
@@ -63,7 +64,7 @@ function interval() {
 
 async function tick() {
   clearTimeout(timer)
-  await refresh()
+  await refreshStatus()
   if (listeners.size > 0) timer = setTimeout(tick, interval())
 }
 
@@ -93,5 +94,5 @@ const readOnServer = () => INITIAL
 
 export function useStatus(): StatusState {
   const snapshot = React.useSyncExternalStore(subscribe, read, readOnServer)
-  return { ...snapshot, refresh, mutate }
+  return { ...snapshot, refresh: refreshStatus, mutate }
 }

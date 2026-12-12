@@ -10,9 +10,7 @@ process.env.GOOGLE_CLIENT_ID = 'test-client'
 process.env.GOOGLE_CLIENT_SECRET = 'test-secret'
 process.env.WEBUI_BASE_URL = 'http://localhost:3000'
 const { beginOAuth, finishOAuth } = await import('../lib/bridge/oauth.ts')
-const { readCredentials, saveCredentials, locked } = await import(
-  '../lib/bridge/storage.ts'
-)
+const { readCredentials, saveCredentials, locked } = await import('../lib/bridge/storage.ts')
 const { refreshYoutube } = await import('../lib/bridge/providers.ts')
 const originalFetch = globalThis.fetch
 afterEach(() => {
@@ -25,9 +23,7 @@ after(async () => {
 test('OAuth exchanges its PKCE verifier and stores a private refreshable session', async () => {
   const flow = beginOAuth()
   const state = new URL(flow.url).searchParams.get('state')!
-  const session = JSON.parse(
-    Buffer.from(flow.cookie, 'base64url').toString('utf8'),
-  )
+  const session = JSON.parse(Buffer.from(flow.cookie, 'base64url').toString('utf8'))
   globalThis.fetch = async (input, init) => {
     assert.equal(String(input), 'https://oauth2.googleapis.com/token')
     const body = new URLSearchParams(String(init?.body))
@@ -45,18 +41,13 @@ test('OAuth exchanges its PKCE verifier and stores a private refreshable session
   assert.equal(saved.accessToken, 'test-access')
   assert.equal(saved.refreshToken, 'test-refresh')
   assert.ok(saved.expiresAt > Date.now() + 3500_000)
-  assert.equal(
-    (await fs.stat(path.join(config, 'bridge/credentials.json'))).mode & 0o777,
-    0o600,
-  )
+  assert.equal((await fs.stat(path.join(config, 'bridge/credentials.json'))).mode & 0o777, 0o600)
 })
 
 test('OAuth refuses expired, future, malformed and missing-timestamp sessions before exchanging', async () => {
   const flow = beginOAuth()
   const state = new URL(flow.url).searchParams.get('state')!
-  const session = JSON.parse(
-    Buffer.from(flow.cookie, 'base64url').toString('utf8'),
-  )
+  const session = JSON.parse(Buffer.from(flow.cookie, 'base64url').toString('utf8'))
   let requests = 0
   globalThis.fetch = async () => {
     requests++
@@ -71,10 +62,7 @@ test('OAuth refuses expired, future, malformed and missing-timestamp sessions be
     { ...session, verifier: 'bad' },
   ]) {
     const cookie = Buffer.from(JSON.stringify(value)).toString('base64url')
-    await assert.rejects(
-      finishOAuth('test-code', state, cookie),
-      /session expired/,
-    )
+    await assert.rejects(finishOAuth('test-code', state, cookie), /session expired/)
   }
   assert.equal(requests, 0)
 })
@@ -93,20 +81,13 @@ test('invalid OAuth responses do not expose their body or overwrite an existing 
     new Response('private-provider-response-that-must-not-leak', {
       status: 200,
     })
-  await assert.rejects(
-    finishOAuth('test-code', state, flow.cookie),
-    (error) => {
-      assert.match((error as Error).message, /unreadable sign-in response/)
-      assert.doesNotMatch((error as Error).message, /private-provider/)
-      return true
-    },
-  )
-  globalThis.fetch = async () =>
-    Response.json({ access_token: 'invalid-session', expires_in: -10 })
-  await assert.rejects(
-    finishOAuth('test-code', state, flow.cookie),
-    /did not provide a session/,
-  )
+  await assert.rejects(finishOAuth('test-code', state, flow.cookie), (error) => {
+    assert.match((error as Error).message, /unreadable sign-in response/)
+    assert.doesNotMatch((error as Error).message, /private-provider/)
+    return true
+  })
+  globalThis.fetch = async () => Response.json({ access_token: 'invalid-session', expires_in: -10 })
+  await assert.rejects(finishOAuth('test-code', state, flow.cookie), /did not provide a session/)
   assert.equal((await readCredentials()).youtube?.accessToken, 'keep-access')
 })
 

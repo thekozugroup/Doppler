@@ -25,8 +25,12 @@ export async function GET(request: Request) {
     return jsonWithEtag(request, { playlists })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The playlist list could not be read. Check that the config folder is readable, then try again.', detail: errorDetail(error) },
-      { status: 500 }
+      {
+        error:
+          'The playlist list could not be read. Check that the config folder is readable, then try again.',
+        detail: errorDetail(error),
+      },
+      { status: 500 },
     )
   }
 }
@@ -40,18 +44,22 @@ export async function POST(request: Request) {
     url = normalizeUrl(typeof body?.url === 'string' ? body.url : '')
   } catch (error) {
     return NextResponse.json(
-      { error: 'The web UI could not read that request. Reload the page, then try again.', detail: errorDetail(error) },
-      { status: 400 }
+      {
+        error: 'The web UI could not read that request. Reload the page, then try again.',
+        detail: errorDetail(error),
+      },
+      { status: 400 },
     )
   }
 
   if (!isPlaylistUrl(url)) {
     return NextResponse.json(
       {
-        error: 'That is not a playlist link. Album, song and artist links cannot be added. In Apple Music, open the playlist and choose Share, then Copy Link.',
+        error:
+          'That is not a playlist link. Album, song and artist links cannot be added. In Apple Music, open the playlist and choose Share, then Copy Link.',
         detail: 'Expected https://music.apple.com/<storefront>/playlist/<name>/pl.<id>',
       },
-      { status: 400 }
+      { status: 400 },
     )
   }
 
@@ -59,14 +67,22 @@ export async function POST(request: Request) {
     const result = await addPlaylistUrl(url)
     if (!result.added) {
       return NextResponse.json(
-        { error: 'That playlist is already in your library.', detail: `Already configured as ${result.duplicate}`, key: canonicalKey(url) },
-        { status: 409 }
+        {
+          error: 'That playlist is already in your library.',
+          detail: `Already configured as ${result.duplicate}`,
+          key: canonicalKey(url),
+        },
+        { status: 409 },
       )
     }
   } catch (error) {
     return NextResponse.json(
-      { error: 'The playlist was not added because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
-      { status: 500 }
+      {
+        error:
+          'The playlist was not added because the web UI could not write to its config folder. Check that the folder is writable, then try again.',
+        detail: errorDetail(error),
+      },
+      { status: 500 },
     )
   }
 
@@ -88,12 +104,20 @@ export async function POST(request: Request) {
   } catch (error) {
     // The playlist is saved; it will sync on the next scheduled cycle anyway.
     return NextResponse.json(
-      { url: normalizeUrl(url), name: name || null, syncRequested: false, detail: errorDetail(error) },
-      { status: 201 }
+      {
+        url: normalizeUrl(url),
+        name: name || null,
+        syncRequested: false,
+        detail: errorDetail(error),
+      },
+      { status: 201 },
     )
   }
 
-  return NextResponse.json({ url: normalizeUrl(url), name: name || null, syncRequested: true }, { status: 201 })
+  return NextResponse.json(
+    { url: normalizeUrl(url), name: name || null, syncRequested: true },
+    { status: 201 },
+  )
 }
 
 export async function DELETE(request: Request) {
@@ -103,20 +127,29 @@ export async function DELETE(request: Request) {
     url = typeof body?.url === 'string' ? body.url.trim() : ''
   } catch (error) {
     return NextResponse.json(
-      { error: 'The web UI could not read that request. Reload the page, then try again.', detail: errorDetail(error) },
-      { status: 400 }
+      {
+        error: 'The web UI could not read that request. Reload the page, then try again.',
+        detail: errorDetail(error),
+      },
+      { status: 400 },
     )
   }
   if (!url) {
-    return NextResponse.json({ error: 'Paste an Apple Music playlist link first.', detail: 'Pass {"url": "..."}' }, { status: 400 })
+    return NextResponse.json(
+      { error: 'Paste an Apple Music playlist link first.', detail: 'Pass {"url": "..."}' },
+      { status: 400 },
+    )
   }
 
   try {
     const { removed } = await removePlaylistUrl(url)
     if (!removed.length) {
       return NextResponse.json(
-        { error: 'That playlist is no longer in your library. Reload the page.', detail: `${url} is not in playlists.txt` },
-        { status: 404 }
+        {
+          error: 'That playlist is no longer in your library. Reload the page.',
+          detail: `${url} is not in playlists.txt`,
+        },
+        { status: 404 },
       )
     }
     for (const entry of removed) {
@@ -125,8 +158,12 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ removed })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The playlist was not removed because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
-      { status: 500 }
+      {
+        error:
+          'The playlist was not removed because the web UI could not write to its config folder. Check that the folder is writable, then try again.',
+        detail: errorDetail(error),
+      },
+      { status: 500 },
     )
   }
 }

@@ -10,7 +10,7 @@ function Switch({ className, ...props }: React.ComponentProps<typeof SwitchPrimi
     <SwitchPrimitive.Root
       className={cn(
         // The hit area is larger than the track on touch screens.
-        'peer relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border border-input bg-transparent',
+        'relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border border-input bg-transparent',
         'transition-colors duration-150 ease-standard data-[state=checked]:border-foreground data-[state=checked]:bg-foreground',
         'disabled:cursor-not-allowed disabled:opacity-50',
         'pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5',

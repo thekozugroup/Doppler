@@ -33,6 +33,18 @@
 
 ### Changed
 
+- Error messages name the service that failed (Apple Music or YouTube Music),
+  and connection failures, timeouts and file-permission errors are reported as
+  a sentence with a next step instead of the runtime's own text.
+- Downloader log lines from gamdl carry the playlist name, so the Activity
+  filter can show one playlist's lines.
+- An unavailable playlist entry can be kept as it is; it is then no longer
+  listed as a problem.
+- A setting that fails to save shows the reason under its own control.
+- The top bar reports a missing or expired Apple Music sign-in and links to
+  the sign-in page.
+- Web UI sources are formatted with Prettier (`npm run format`).
+
 - Matching accepts different artist credits ("A & B" and "A") and ignores
   featured-artist and remaster notes in titles. Live, remix and cover versions
   still never match the studio recording.

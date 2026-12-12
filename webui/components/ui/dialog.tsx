@@ -4,6 +4,7 @@ import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 
 import { Xmark } from '@/components/icons'
+import { focusContent } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 
 const Dialog = DialogPrimitive.Root
@@ -47,16 +48,20 @@ function DialogContent({
           ref.current?.focus()
         }}
         onCloseAutoFocus={(event) => {
-          if (opener.current?.isConnected) {
-            event.preventDefault()
-            opener.current.focus()
-          }
+          event.preventDefault()
+          // The opener may have been removed by what the dialog did.
+          if (opener.current?.isConnected) opener.current.focus()
+          else focusContent()
         }}
         // Escape closes one layer at a time. With a list or menu open inside
         // the dialog, it closes that and leaves the dialog alone.
         onEscapeKeyDown={(event) => {
           // A list that is animating closed no longer counts.
-          if (document.querySelector('[role="listbox"][data-state="open"], [role="menu"][data-state="open"]'))
+          if (
+            document.querySelector(
+              '[role="listbox"][data-state="open"], [role="menu"][data-state="open"]',
+            )
+          )
             event.preventDefault()
         }}
         className={cn(
@@ -81,18 +86,21 @@ function DialogContent({
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
-  // Room on the right so a long title never runs under the close button.
-  return <div className={cn('flex flex-col gap-1.5 pr-10', className)} {...props} />
+  return <div className={cn('flex flex-col gap-1.5', className)} {...props} />
 }
 
 function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)} {...props} />
+    <div
+      className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)}
+      {...props}
+    />
   )
 }
 
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
-  return <DialogPrimitive.Title className={cn('text-title3', className)} {...props} />
+  // Room on the right so a long title never runs under the close button.
+  return <DialogPrimitive.Title className={cn('pr-10 text-title3', className)} {...props} />
 }
 
 function DialogDescription({

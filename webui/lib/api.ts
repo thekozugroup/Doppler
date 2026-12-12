@@ -186,16 +186,6 @@ export const api = {
       body: JSON.stringify({ url }),
     }),
 
-  resolveName: (url: string) =>
-    request<{ url: string; name: string | null; songCount: number | null }>(
-      '/api/playlists/resolve',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
-      },
-    ),
-
   /** `scope` is the requested URLs, or the string 'all'. */
   sync: (urls?: string[]) =>
     request<{ requested: boolean; scope: string[] | 'all' }>('/api/sync', {
@@ -218,7 +208,11 @@ export const api = {
   deleteCookies: () => request<{ removed: string[] }>('/api/cookies', { method: 'DELETE' }),
 
   logs: (lines = 300) =>
-    request<{ logs: string; missing: boolean; lines?: number; message?: string; updatedAt: string }>(
-      `/api/logs?lines=${lines}`,
-    ),
+    request<{
+      logs: string
+      missing: boolean
+      lines?: number
+      message?: string
+      updatedAt: string
+    }>(`/api/logs?lines=${lines}`),
 }

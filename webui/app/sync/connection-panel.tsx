@@ -124,22 +124,21 @@ export function ConnectionPanel({
           </DialogTitle>
           <DialogDescription>
             {connected
-              ? 'Disconnecting removes the saved sign-in from the Gamdl server. Playlists and pairs are not changed. To revoke access completely, also remove Gamdl in your account’s connected-apps settings.'
+              ? 'Disconnecting removes the saved sign-in from the config folder. Playlists and pairs are not changed. To revoke access completely, also remove Gamdl in your account’s connected-apps settings.'
               : provider === 'apple'
                 ? 'Playlist access uses MusicKit and is separate from the downloader’s cookies. You need an Apple Developer account and an Apple Music subscription.'
                 : 'Sign in with Google to read your YouTube playlists and apply the changes you approve.'}
           </DialogDescription>
         </DialogHeader>
-        {!connected && provider === 'apple' && (
+        {!connected && provider === 'apple' ? (
           <Field
             label="MusicKit developer token"
             htmlFor="developer-token"
             error={tokenError}
             help={
               <>
-                A signed token you generate from your MusicKit key. It is stored on the Gamdl
-                server, readable only by its owner. The signing key itself is never needed
-                here.{' '}
+                A signed token you generate from your MusicKit key. It is stored in the config
+                folder, readable only by its owner. The signing key itself is never needed here.{' '}
                 <a
                   href="https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens"
                   target="_blank"
@@ -165,11 +164,14 @@ export function ConnectionPanel({
               spellCheck={false}
               placeholder="eyJhbGciOi…"
               aria-invalid={tokenError ? true : undefined}
-              aria-describedby={describedBy('developer-token', { help: true, error: Boolean(tokenError) })}
+              aria-describedby={describedBy('developer-token', {
+                help: true,
+                error: Boolean(tokenError),
+              })}
             />
           </Field>
-        )}
-        {!connected && needsSetup && (
+        ) : null}
+        {!connected && needsSetup ? (
           <div className="inline-note">
             <p className="font-medium">Google sign-in is not set up yet</p>
             <p className="mt-1 text-muted-foreground">
@@ -179,12 +181,12 @@ export function ConnectionPanel({
               <code>docs/CROSS_PLATFORM_SYNC.md</code>.
             </p>
           </div>
-        )}
-        {error && (
+        ) : null}
+        {error ? (
           <p role="alert" className="form-error">
             {error}
           </p>
-        )}
+        ) : null}
         <DialogFooter>
           <Button variant="secondary" busy={busy} onClick={onClose}>
             {connected ? 'Keep connected' : 'Cancel'}
@@ -201,11 +203,16 @@ export function ConnectionPanel({
               }
             >
               {busy ? null : <LinkXmark />}
-              Disconnect <span translate="no">{name}</span>
+              Disconnect
+              <span className="sr-only"> {name}</span>
             </Button>
           ) : needsSetup ? null : (
             <Button pending={busy} onClick={() => void connect()}>
-              {busy ? 'Connecting…' : provider === 'apple' ? 'Authorize with Apple' : 'Sign in with Google'}
+              {busy
+                ? 'Connecting…'
+                : provider === 'apple'
+                  ? 'Authorize with Apple'
+                  : 'Sign in with Google'}
             </Button>
           )}
         </DialogFooter>

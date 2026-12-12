@@ -9,10 +9,20 @@ export function weakEtag(payload: unknown): string {
   return `W/"${hash}"`
 }
 
-export function jsonWithEtag(request: Request, payload: unknown, init?: ResponseInit): NextResponse {
+export function jsonWithEtag(
+  request: Request,
+  payload: unknown,
+  init?: ResponseInit,
+): NextResponse {
   const etag = weakEtag(payload)
   const ifNoneMatch = request.headers.get('if-none-match')
-  if (ifNoneMatch && ifNoneMatch.split(',').map((v) => v.trim()).includes(etag)) {
+  if (
+    ifNoneMatch &&
+    ifNoneMatch
+      .split(',')
+      .map((v) => v.trim())
+      .includes(etag)
+  ) {
     return new NextResponse(null, { status: 304, headers: { ETag: etag } })
   }
   const response = NextResponse.json(payload, init)

@@ -1,10 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import {
-  finishOAuth,
-  OAUTH_COOKIE,
-  OAUTH_COOKIE_PATH,
-  oauthConfig,
-} from '@/lib/bridge/oauth'
+import { finishOAuth, OAUTH_COOKIE, OAUTH_COOKIE_PATH, oauthConfig } from '@/lib/bridge/oauth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -26,20 +21,15 @@ export async function GET(request: NextRequest) {
       throw new Error('Sign-in was cancelled. Your playlists were not changed.')
     const code = request.nextUrl.searchParams.get('code') || ''
     const state = request.nextUrl.searchParams.get('state') || ''
-    if (!code)
-      throw new Error(
-        'Google did not return an authorization code. Try connecting again.',
-      )
-    await finishOAuth(
-      code,
-      state,
-      request.cookies.get(OAUTH_COOKIE)?.value || '',
-    )
+    if (!code) throw new Error('Google did not return an authorization code. Try connecting again.')
+    await finishOAuth(code, state, request.cookies.get(OAUTH_COOKIE)?.value || '')
     destination.searchParams.set('connected', 'youtube')
   } catch (error) {
     destination.searchParams.set(
       'connectionError',
-      error instanceof Error ? error.message : 'YouTube Music sign-in did not finish. Try connecting again.',
+      error instanceof Error
+        ? error.message
+        : 'YouTube Music sign-in did not finish. Try connecting again.',
     )
   }
   const response = NextResponse.redirect(destination)

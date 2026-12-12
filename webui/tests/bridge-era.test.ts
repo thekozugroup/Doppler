@@ -65,7 +65,9 @@ class Fake implements MusicProvider {
   }
   async remove(_id: string, target: Track) {
     this.removed.push(target.entryId || target.id)
-    this.records = this.records.filter((t) => (target.entryId ? t.entryId !== target.entryId : t.id !== target.id))
+    this.records = this.records.filter((t) =>
+      target.entryId ? t.entryId !== target.entryId : t.id !== target.id,
+    )
   }
 }
 const factoryFor = (source: Fake, destination: Fake) => async (provider: string) =>
@@ -109,15 +111,31 @@ test('rules flag versions and compilations but not look-alike titles', () => {
 })
 test('equal matches resolve to the original album, never to a compilation', () => {
   const source = track('s', 'Song', { isrc: 'US1' })
-  const album = track('album', 'Song', { isrc: 'US1', album: 'First Album', releaseDate: '1983-01-01' })
-  const hits = track('hits', 'Song', { isrc: 'US1', album: 'Greatest Hits', releaseDate: '1995-01-01' })
+  const album = track('album', 'Song', {
+    isrc: 'US1',
+    album: 'First Album',
+    releaseDate: '1983-01-01',
+  })
+  const hits = track('hits', 'Song', {
+    isrc: 'US1',
+    album: 'Greatest Hits',
+    releaseDate: '1995-01-01',
+  })
   assert.equal(chooseMatch(source, [hits, album]).target?.id, 'album')
-  assert.deepEqual(rankByEra([hits, album]).map((t) => t.id), ['album', 'hits'])
+  assert.deepEqual(
+    rankByEra([hits, album]).map((t) => t.id),
+    ['album', 'hits'],
+  )
   // Two releases the rules cannot tell apart stay a person's decision…
   const twin = { ...album, id: 'twin', releaseDate: undefined }
   assert.equal(chooseMatch(source, [twin, { ...album, releaseDate: undefined }]).target, undefined)
   // …unless one is known to be earlier.
-  const reissue = { ...album, id: 'reissue', album: 'First Album (Deluxe)', releaseDate: '2008-05-05' }
+  const reissue = {
+    ...album,
+    id: 'reissue',
+    album: 'First Album (Deluxe)',
+    releaseDate: '2008-05-05',
+  }
   assert.equal(chooseMatch(source, [reissue, album]).target?.id, 'album')
 })
 test('matching tolerates credits and remaster notes, not different recordings', () => {
@@ -129,10 +147,13 @@ test('matching tolerates credits and remaster notes, not different recordings', 
 })
 test('a flagged addition waits for a decision; keeping or skipping it is remembered', async () => {
   const source = new Fake([track('one'), track('two')])
-  const destination = new Fake([], [
-    track('c-one', 'one', { album: 'Greatest Hits' }),
-    track('c-two', 'two', { album: 'First Album' }),
-  ])
+  const destination = new Fake(
+    [],
+    [
+      track('c-one', 'one', { album: 'Greatest Hits' }),
+      track('c-two', 'two', { album: 'First Album' }),
+    ],
+  )
   const factory = factoryFor(source, destination)
   let plan = await engine.previewPair(pair.id, factory)
   assert.equal(plan.additions[0].verdict?.status, 'suspect')
@@ -148,23 +169,35 @@ test('a flagged addition waits for a decision; keeping or skipping it is remembe
   assert.equal(plan.additions.length, 1)
   assert.equal(plan.additions[0].verdict?.accepted, true)
   await engine.applyPlan(plan.id, factory)
-  assert.deepEqual(destination.added.map((item) => item.id), ['c-one'])
+  assert.deepEqual(
+    destination.added.map((item) => item.id),
+    ['c-one'],
+  )
 })
 test('automatic apply adds only verified recordings and holds everything else', async () => {
   await save({ auto: 'additions' })
   const source = new Fake([track('one'), track('two'), track('three')])
-  const destination = new Fake([track('old', 'old', { entryId: 'e-old' })], [
-    track('c-one', 'one', { album: 'First Album' }),
-    track('c-two', 'two', { album: 'Best of Artist' }),
-  ])
+  const destination = new Fake(
+    [track('old', 'old', { entryId: 'e-old' })],
+    [
+      track('c-one', 'one', { album: 'First Album' }),
+      track('c-two', 'two', { album: 'Best of Artist' }),
+    ],
+  )
   const factory = factoryFor(source, destination)
   await engine.runScheduled(pair.id, factory)
-  assert.deepEqual(destination.added.map((item) => item.id), ['c-one'])
+  assert.deepEqual(
+    destination.added.map((item) => item.id),
+    ['c-one'],
+  )
   assert.deepEqual(destination.removed, [])
   const state = await readState()
   const plan = state.plans[0]
   assert.equal(plan.state, 'pending')
-  assert.deepEqual(plan.additions.map((m) => m.source.id), ['two', 'three'])
+  assert.deepEqual(
+    plan.additions.map((m) => m.source.id),
+    ['two', 'three'],
+  )
   assert.equal(plan.removals.length, 1)
   assert.match(state.events[0].message, /Automatically added 1, removed 0\. 3 waiting/)
   assert.equal((await readMemory(pair.id)).links.one, 'c-one')
@@ -186,10 +219,19 @@ test('a withdrawn entry keeps its identity, is reported, and never causes a remo
   const one = track('one', 'one', { entryId: 'e1' })
   const two = track('two', 'two', { entryId: 'e2' })
   const source = new Fake([one, two])
-  const destination = new Fake([track('d-one', 'one', { entryId: 'x1' }), track('d-two', 'two', { entryId: 'x2' })])
+  const destination = new Fake([
+    track('d-one', 'one', { entryId: 'x1' }),
+    track('d-two', 'two', { entryId: 'x2' }),
+  ])
   const factory = factoryFor(source, destination)
   await engine.previewPair(pair.id, factory)
-  source.records[1] = { id: 'two', title: 'Deleted video', artist: '', entryId: 'e2', unavailable: true }
+  source.records[1] = {
+    id: 'two',
+    title: 'Deleted video',
+    artist: '',
+    entryId: 'e2',
+    unavailable: true,
+  }
   const plan = await engine.previewPair(pair.id, factory)
   assert.equal(plan.removals.length, 0)
   assert.equal(plan.additions.length, 0)
@@ -198,9 +240,16 @@ test('a withdrawn entry keeps its identity, is reported, and never causes a remo
     [plan.issues![0].kind, plan.issues![0].side, plan.issues![0].was?.title],
     ['unavailable', 'source', 'two'],
   )
+  // Kept as it is: no longer reported, and still never a reason to remove.
+  await engine.keepIssue(plan.id, plan.issues![0].id)
+  const after = await engine.previewPair(pair.id, factory)
+  assert.equal(after.issues?.length, 0)
+  assert.equal(after.removals.length, 0)
 })
 test('an unidentified dead source entry holds removals back', async () => {
-  const source = new Fake([{ id: 'x', title: 'Deleted video', artist: 'Someone', entryId: 'e1', unavailable: true }])
+  const source = new Fake([
+    { id: 'x', title: 'Deleted video', artist: 'Someone', entryId: 'e1', unavailable: true },
+  ])
   const destination = new Fake([track('d-one', 'one', { entryId: 'x1' })])
   const plan = await engine.previewPair(pair.id, factoryFor(source, destination))
   assert.equal(plan.removals.length, 0)
@@ -219,7 +268,13 @@ test('replacing a withdrawn entry adds in place, removes the dead one and re-che
   const destination = new Fake([track('d-one', 'one'), track('d-two', 'two')])
   const factory = factoryFor(source, destination)
   await engine.previewPair(pair.id, factory)
-  source.records[0] = { id: 'one', title: 'Private video', artist: '', entryId: 'e1', unavailable: true }
+  source.records[0] = {
+    id: 'one',
+    title: 'Private video',
+    artist: '',
+    entryId: 'e1',
+    unavailable: true,
+  }
   source.catalog.push(track('one-new', 'one'))
   let plan = await engine.previewPair(pair.id, factory)
   const issue = plan.issues![0]
@@ -228,19 +283,28 @@ test('replacing a withdrawn entry adds in place, removes the dead one and re-che
   const result = await engine.repairIssue(plan.id, issue.id, 'one-new', factory)
   assert.deepEqual(source.added, [{ id: 'one-new', position: 0 }])
   assert.deepEqual(source.removed, ['e1'])
-  assert.deepEqual(source.records.map((t) => t.id), ['one-new', 'two'])
+  assert.deepEqual(
+    source.records.map((t) => t.id),
+    ['one-new', 'two'],
+  )
   assert.equal(result.plan.issues?.length, 0)
   assert.equal(result.manualRemoval, false)
 })
 test('playlist entries that are not the original release are listed, and can be kept', async () => {
-  const source = new Fake([track('one', 'one (Live)', { entryId: 'e1' }), track('two', 'two', { entryId: 'e2' })])
+  const source = new Fake([
+    track('one', 'one (Live)', { entryId: 'e1' }),
+    track('two', 'two', { entryId: 'e2' }),
+  ])
   const destination = new Fake([track('one', 'one (Live)'), track('two')])
   const factory = factoryFor(source, destination)
   let plan = await engine.previewPair(pair.id, factory)
-  assert.deepEqual(plan.issues?.map((i) => [i.kind, i.side]), [
-    ['not-original', 'source'],
-    ['not-original', 'destination'],
-  ])
+  assert.deepEqual(
+    plan.issues?.map((i) => [i.kind, i.side]),
+    [
+      ['not-original', 'source'],
+      ['not-original', 'destination'],
+    ],
+  )
   plan = await engine.keepIssue(plan.id, plan.issues![0].id)
   plan = await engine.previewPair(pair.id, factory)
   assert.equal(plan.issues?.length, 0)
@@ -263,26 +327,64 @@ test('comparison reports missing, extra and out-of-order tracks', async () => {
 })
 
 // --- Verifier model -----------------------------------------------------
-const config = { enabled: true, preset: 'custom', baseUrl: 'https://llm.example/v1', model: 'small', apiKey: 'secret-key' }
+const config = {
+  enabled: true,
+  preset: 'custom',
+  baseUrl: 'https://llm.example/v1',
+  model: 'small',
+  apiKey: 'secret-key',
+}
 const reply = (results: unknown) =>
-  Response.json({ choices: [{ message: { content: `Here you go:\n\`\`\`json\n${JSON.stringify({ results })}\n\`\`\`` } }] })
+  Response.json({
+    choices: [
+      { message: { content: `Here you go:\n\`\`\`json\n${JSON.stringify({ results })}\n\`\`\`` } },
+    ],
+  })
 test('verifier replies are validated and unsure or malformed answers are dropped', async () => {
-  let request: { url: string; headers: Record<string, string>; body: { model: string; messages: Array<{ content: string }> } } | undefined
+  let request:
+    | {
+        url: string
+        headers: Record<string, string>
+        body: { model: string; messages: Array<{ content: string }> }
+      }
+    | undefined
   globalThis.fetch = async (input, init) => {
-    request = { url: String(input), headers: init?.headers as Record<string, string>, body: JSON.parse(String(init?.body)) }
+    request = {
+      url: String(input),
+      headers: init?.headers as Record<string, string>,
+      body: JSON.parse(String(init?.body)),
+    }
     return reply([
-      { n: 1, original: false, confidence: 0.95, issues: ['Compilation'], originalAlbum: 'Thriller', originalYear: 1982, pick: 2 },
+      {
+        n: 1,
+        original: false,
+        confidence: 0.95,
+        issues: ['Compilation'],
+        originalAlbum: 'Thriller',
+        originalYear: 1982,
+        pick: 2,
+      },
       { n: 2, original: true, confidence: 0.4 },
       { n: 3, original: 'yes', confidence: 1 },
       { n: 99, original: true, confidence: 1 },
     ])
   }
-  const items = ['one', 'two', 'three'].map((id) => ({ track: track(id), candidates: [track('c1'), track('c2')] }))
+  const items = ['one', 'two', 'three'].map((id) => ({
+    track: track(id),
+    candidates: [track('c1'), track('c2')],
+  }))
   const results = await ai.verifyTracks(items, config)
   assert.equal(request?.url, 'https://llm.example/v1/chat/completions')
   assert.equal(request?.headers.Authorization, 'Bearer secret-key')
   assert.equal(request?.body.model, 'small')
-  assert.deepEqual(results[0], { status: 'suspect', by: 'model', issues: ['Compilation'], originalAlbum: 'Thriller', originalYear: 1982, pick: 1 })
+  assert.deepEqual(results[0], {
+    status: 'suspect',
+    by: 'model',
+    issues: ['Compilation'],
+    originalAlbum: 'Thriller',
+    originalYear: 1982,
+    pick: 1,
+  })
   assert.equal(results[1], undefined)
   assert.equal(results[2], undefined)
 })
@@ -290,7 +392,9 @@ test('a server that rejects response_format is retried without it', async () => 
   const bodies: Array<Record<string, unknown>> = []
   globalThis.fetch = async (_input, init) => {
     bodies.push(JSON.parse(String(init?.body)))
-    return bodies.length === 1 ? new Response('no', { status: 400 }) : reply([{ n: 1, original: true, confidence: 0.9 }])
+    return bodies.length === 1
+      ? new Response('no', { status: 400 })
+      : reply([{ n: 1, original: true, confidence: 0.9 }])
   }
   const [result] = await ai.verifyTracks([{ track: track('one'), candidates: [] }], config)
   assert.equal(result?.status, 'verified')
@@ -298,11 +402,22 @@ test('a server that rejects response_format is retried without it', async () => 
   assert.equal('response_format' in bodies[1], false)
 })
 test('verifier settings stay private and the key follows its endpoint only', async () => {
-  await ai.saveAi({ enabled: true, baseUrl: 'https://llm.example/v1/', model: 'small', apiKey: 'secret-key' })
+  await ai.saveAi({
+    enabled: true,
+    baseUrl: 'https://llm.example/v1/',
+    model: 'small',
+    apiKey: 'secret-key',
+  })
   const file = path.join(directory, 'bridge', 'ai.json')
   assert.equal((await fs.stat(file)).mode & 0o777, 0o600)
   const status = ai.aiStatus(await ai.readAi())
-  assert.deepEqual(status, { enabled: true, preset: 'openrouter', baseUrl: 'https://llm.example/v1', model: 'small', hasKey: true })
+  assert.deepEqual(status, {
+    enabled: true,
+    preset: 'openrouter',
+    baseUrl: 'https://llm.example/v1',
+    model: 'small',
+    hasKey: true,
+  })
   assert.equal(JSON.stringify(status).includes('secret-key'), false)
   // Saving other fields keeps the key; moving the endpoint drops it.
   assert.equal((await ai.saveAi({ model: 'other' })).apiKey, 'secret-key')
@@ -312,16 +427,24 @@ test('verifier settings stay private and the key follows its endpoint only', asy
 })
 test('the model can clear a rule flag, move a choice to a listed candidate, and never blocks a check', async () => {
   const source = new Fake([track('one'), track('two')])
-  const destination = new Fake([], [
-    track('hits', 'one', { album: 'Greatest Hits', isrc: 'A' }),
-    track('orig', 'one', { album: 'First Album', isrc: 'B' }),
-    track('gold', 'two', { album: 'Greatest Hits Vol. 1' }),
-  ])
+  const destination = new Fake(
+    [],
+    [
+      track('hits', 'one', { album: 'Greatest Hits', isrc: 'A' }),
+      track('orig', 'one', { album: 'First Album', isrc: 'B' }),
+      track('gold', 'two', { album: 'Greatest Hits Vol. 1' }),
+    ],
+  )
   source.records[0].isrc = 'A'
   const verify: typeof ai.verifyTracks = async (items) =>
     items.map((item) =>
       item.track.id === 'hits'
-        ? { status: 'suspect', by: 'model', issues: ['Compilation'], pick: item.candidates.findIndex((c) => c.id === 'orig') }
+        ? {
+            status: 'suspect',
+            by: 'model',
+            issues: ['Compilation'],
+            pick: item.candidates.findIndex((c) => c.id === 'orig'),
+          }
         : item.track.id === 'gold'
           ? { status: 'verified', by: 'model', issues: [] }
           : undefined,
@@ -333,7 +456,10 @@ test('the model can clear a rule flag, move a choice to a listed candidate, and 
   const failing: typeof ai.verifyTracks = async () => {
     throw new Error('The endpoint rejected the API key.')
   }
-  const fallback = await engine.buildPlan(pair, source, destination, { ai: config, verify: failing })
+  const fallback = await engine.buildPlan(pair, source, destination, {
+    ai: config,
+    verify: failing,
+  })
   assert.match(fallback.verifierError || '', /API key/)
   assert.equal(fallback.additions[1].verdict?.status, 'suspect')
 })

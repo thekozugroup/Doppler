@@ -72,7 +72,8 @@ export async function readNameCache(): Promise<Record<string, NameCacheEntry>> {
   for (const [url, value] of Object.entries(raw as Record<string, unknown>)) {
     // Legacy files stored a bare string per URL; upgrade on read like NameCache.
     if (typeof value === 'string') out[url] = { name: value }
-    else if (value && typeof value === 'object' && !Array.isArray(value)) out[url] = value as NameCacheEntry
+    else if (value && typeof value === 'object' && !Array.isArray(value))
+      out[url] = value as NameCacheEntry
   }
   return out
 }
@@ -228,7 +229,7 @@ export async function scanM3uDir(dir: string): Promise<M3uInfo[]> {
       }
       m3uCache.set(filePath, { stamp, info })
       return info
-    })
+    }),
   )
 
   // Drop cache entries for files that vanished so the map cannot grow forever.
@@ -322,8 +323,16 @@ export interface PlaylistView {
 // so a direct comparison never matches for exactly the special-character
 // playlists this project exists to handle.
 const LOOKALIKE_TO_ASCII: Record<string, string> = {
-  '＼': '\\', '／': '/', '：': ':', '＊': '*', '？': '?',
-  '＂': '"', '＜': '<', '＞': '>', '｜': '|', '；': ';',
+  '＼': '\\',
+  '／': '/',
+  '：': ':',
+  '＊': '*',
+  '？': '?',
+  '＂': '"',
+  '＜': '<',
+  '＞': '>',
+  '｜': '|',
+  '；': ';',
 }
 
 /**
@@ -356,7 +365,9 @@ export async function buildPlaylistViews(playlistM3uDir: string): Promise<Playli
     const statusFileBase = (entry.playlistFile || '').split('/').pop() || ''
     const matched =
       (statusFileBase && m3uInfos.find((m) => m.fileName === statusFileBase)) ||
-      m3uInfos.find((m) => foldForMatch(m.fileName.replace(/\.m3u8?$/, '')) === foldForMatch(name)) ||
+      m3uInfos.find(
+        (m) => foldForMatch(m.fileName.replace(/\.m3u8?$/, '')) === foldForMatch(name),
+      ) ||
       null
 
     return {

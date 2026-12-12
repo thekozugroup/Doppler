@@ -44,7 +44,8 @@ function SelectContent({
         position={position}
         sideOffset={6}
         className={cn(
-          'relative z-50 max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden rounded-xl border bg-popover text-popover-foreground',
+          // Never wider than the window: long options wrap instead of running off a phone.
+          'relative z-50 max-h-(--radix-select-content-available-height) max-w-(--radix-select-content-available-width) min-w-(--radix-select-trigger-width) overflow-hidden rounded-xl border bg-popover text-popover-foreground',
           'duration-150 ease-standard data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
           className,
         )}
@@ -64,8 +65,8 @@ function SelectItem({
   return (
     <SelectPrimitive.Item
       className={cn(
-        'relative flex min-h-9 w-full cursor-default items-center rounded-lg pr-8 pl-2.5 text-subhead outline-none select-none',
-        'data-[highlighted]:bg-foreground data-[highlighted]:text-background data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11',
+        'relative flex min-h-9 w-full cursor-default items-center rounded-lg py-1.5 pr-8 pl-2.5 text-subhead outline-none select-none',
+        'data-[highlighted]:bg-foreground data-[highlighted]:text-background data-[highlighted]:[&_span]:text-background data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11',
         className,
       )}
       {...props}

@@ -9,7 +9,9 @@ const Tabs = TabsPrimitive.Root
 
 /* Underlined tabs: the selected one is marked by a line and full-strength text. */
 function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
-  return <TabsPrimitive.List className={cn('flex items-center gap-6 border-b', className)} {...props} />
+  return (
+    <TabsPrimitive.List className={cn('flex items-center gap-6 border-b', className)} {...props} />
+  )
 }
 
 function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {

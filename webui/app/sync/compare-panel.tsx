@@ -44,15 +44,29 @@ export function ComparePanel({
   const [data, setData] = React.useState<Comparison | null>(null)
   const [error, setError] = React.useState('')
   const [all, setAll] = React.useState(false)
-  React.useEffect(() => {
-    let live = true
-    getJson<Comparison>(`?compare=${encodeURIComponent(pair.id)}`)
-      .then((result) => live && setData(result))
-      .catch((err) => live && setError(message(err, 'Could not load the comparison. Try again.')))
-    return () => {
-      live = false
+  const [loading, setLoading] = React.useState(true)
+  // Only the answer to the latest request is shown.
+  const request = React.useRef(0)
+  const load = React.useCallback(async () => {
+    const mine = ++request.current
+    setLoading(true)
+    setError('')
+    try {
+      const result = await getJson<Comparison>(`?compare=${encodeURIComponent(pair.id)}`)
+      if (mine === request.current) setData(result)
+    } catch (err) {
+      if (mine === request.current)
+        setError(message(err, 'The comparison could not be loaded. Try again.'))
+    } finally {
+      if (mine === request.current) setLoading(false)
     }
   }, [pair.id])
+  React.useEffect(() => {
+    void load()
+    return () => {
+      request.current += 1
+    }
+  }, [load])
   const differences = data ? data.moved + data.missing + data.extra : 0
   const rows = data ? (all ? data.rows : data.rows.filter((row) => row.state !== 'same')) : []
   const source = providerName(pair.source)
@@ -72,23 +86,26 @@ export function ComparePanel({
           <DialogTitle>Compare “{pair.name}”</DialogTitle>
           <DialogDescription>
             Both playlists as they were at the last check
-            {data?.checkedAt ? `, ${formatRelativeInline(data.checkedAt)}` : ''}. Track order is shown for
-            information. Sync adds and removes tracks, and does not reorder them.
+            {data?.checkedAt ? `, ${formatRelativeInline(data.checkedAt)}` : ''}. Track order is
+            shown for information. Sync adds and removes tracks, and does not reorder them.
           </DialogDescription>
         </DialogHeader>
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
-          </p>
-        )}
-        {!data && !error && (
+        {error ? (
+          <div role="alert" className="space-y-3">
+            <p className="form-error">{error}</p>
+            <Button variant="secondary" size="sm" pending={loading} onClick={() => void load()}>
+              {loading ? 'Loading…' : 'Try again'}
+            </Button>
+          </div>
+        ) : null}
+        {!data && !error ? (
           <div className="space-y-2" aria-busy="true" aria-label="Loading comparison">
             <Skeleton className="h-10" />
             <Skeleton className="h-10" />
             <Skeleton className="h-10" />
           </div>
-        )}
-        {data && !data.checkedAt && (
+        ) : null}
+        {data && !data.checkedAt ? (
           <div className="review-empty">
             <p>This pair has not been checked yet, so there is nothing to compare.</p>
             {canCheck ? (
@@ -96,16 +113,19 @@ export function ComparePanel({
                 Check now
               </Button>
             ) : (
-              <p className="mt-2">Reconnect both services on the Playlist sync page, then check it.</p>
+              <p className="mt-2">
+                Reconnect both services on the Playlist sync page, then check it.
+              </p>
             )}
           </div>
-        )}
-        {data?.checkedAt && (
+        ) : null}
+        {data?.checkedAt ? (
           <>
             <div className="compare-summary">
               <p>
                 <span translate="no">{source}</span> {formatCount(data.sourceCount, 'track')},{' '}
-                <span translate="no">{destination}</span> {formatCount(data.destinationCount, 'track')}.{' '}
+                <span translate="no">{destination}</span>{' '}
+                {formatCount(data.destinationCount, 'track')}.{' '}
                 {differences
                   ? [
                       data.missing ? `${data.missing} missing from ${destination}` : '',
@@ -120,7 +140,13 @@ export function ComparePanel({
                 {all ? 'Show differences only' : 'Show all tracks'}
               </Button>
             </div>
-            <div className="review-scroll">
+            {/* Focusable, so the table can be scrolled from the keyboard. */}
+            <div
+              className="review-scroll -outline-offset-2"
+              tabIndex={0}
+              role="region"
+              aria-label="Track comparison"
+            >
               {!rows.length ? (
                 <p className="review-empty">
                   Both playlists hold the same tracks in the same order.
@@ -143,7 +169,9 @@ export function ComparePanel({
                       <th scope="col">
                         <span translate="no">{destination}</span>
                       </th>
-                      <th scope="col" className="w-52">Status</th>
+                      <th scope="col" className="w-52">
+                        Status
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -151,14 +179,22 @@ export function ComparePanel({
                       const Icon = ICON[row.state]
                       return (
                         <tr key={index} className={`compare-${row.state}`}>
-                          <td className="tnum text-right text-muted-foreground">{row.sourcePosition ?? ''}</td>
+                          <td className="tnum text-right text-muted-foreground">
+                            {row.sourcePosition ?? ''}
+                          </td>
                           <td>
-                            <span className="compare-service" translate="no">{source}</span>
+                            <span className="compare-service" translate="no">
+                              {source}
+                            </span>
                             {row.source ? <TrackText track={row.source} /> : absent}
                           </td>
-                          <td className="tnum text-right text-muted-foreground">{row.destinationPosition ?? ''}</td>
+                          <td className="tnum text-right text-muted-foreground">
+                            {row.destinationPosition ?? ''}
+                          </td>
                           <td>
-                            <span className="compare-service" translate="no">{destination}</span>
+                            <span className="compare-service" translate="no">
+                              {destination}
+                            </span>
                             {row.destination ? <TrackText track={row.destination} /> : absent}
                           </td>
                           <td>
@@ -175,7 +211,7 @@ export function ComparePanel({
               )}
             </div>
           </>
-        )}
+        ) : null}
       </DialogContent>
     </Dialog>
   )

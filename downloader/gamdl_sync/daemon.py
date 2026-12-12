@@ -372,8 +372,8 @@ class Daemon:
         try:
             outcome = self.sync_one(settings, url, name, title or name)
         except Exception as exc:
-            log.exception("unhandled error syncing %s", url)
-            outcome = SyncOutcome(status="failed", name=name, error=f"{type(exc).__name__}: {exc}")
+            log.exception("unhandled error syncing %s (%s)", name, url)
+            outcome = SyncOutcome(status="failed", name=name, error=_explain_exception(exc))
 
         self.status.mark_finished(
             url,
@@ -432,7 +432,8 @@ class Daemon:
         )
         result = run_gamdl(
             args,
-            on_line=lambda line: log.info("gamdl | %s", line),
+            # The playlist name is on every line, so the log can be filtered by it.
+            on_line=lambda line: log.info("gamdl | %s | %s", name, line),
             on_progress=lambda current, total: self.status.set_progress(url, current, total),
             stop_event=self.stop_event,
         )
@@ -459,7 +460,7 @@ class Daemon:
                 name=name,
                 error=_explain(result.lines)
                 if not result.ok
-                else "gamdl produced no playlist file",
+                else "The download finished, but no playlist file was written. Check this playlist again.",
             )
 
         repaired = repair_playlist(
@@ -691,8 +692,19 @@ def _explain(lines: list[str]) -> str:
     for needle, message in _KNOWN_FAILURES:
         if needle in haystack:
             return message
-    for line in reversed(lines):
-        stripped = line.strip()
-        if stripped and ("error" in stripped.lower() or "exception" in stripped.lower()):
-            return stripped[:300]
+    # The tool's own wording is written for its developers; it stays in the log.
     return "The download stopped with an error. The activity log has the details."
+
+
+def _explain_exception(exc: Exception) -> str:
+    """One sentence for a failure of the downloader itself, not of gamdl."""
+    if isinstance(exc, PermissionError):
+        return (
+            "The downloader is not allowed to write to the music or playlist folder. "
+            "Check the folder's permissions and the folders set in Settings."
+        )
+    if isinstance(exc, FileNotFoundError):
+        return "A folder the downloader needs does not exist. Check the folders set in Settings."
+    if isinstance(exc, OSError) and exc.errno == 28:
+        return "The disk is full. Free some space, then check this playlist again."
+    return "The download stopped with an unexpected error. The activity log has the details."

@@ -7,10 +7,7 @@ export function normalize(value: string): string {
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
-    .replace(
-      /\b(official\s*(music\s*)?(video|audio)|lyrics?|provided to youtube by[^\n]*)\b/g,
-      '',
-    )
+    .replace(/\b(official\s*(music\s*)?(video|audio)|lyrics?|provided to youtube by[^\n]*)\b/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
 }
@@ -56,11 +53,7 @@ export function scoreMatch(source: Track, candidate: Track): number {
     return source.isrc.toUpperCase() === candidate.isrc.toUpperCase() ? 1 : 0
   if (titleKey(source.title) !== titleKey(candidate.title)) return 0
   if (!sameArtist(source.artist, candidate.artist)) return 0.4
-  if (
-    source.duration &&
-    candidate.duration &&
-    Math.abs(source.duration - candidate.duration) > 8
-  )
+  if (source.duration && candidate.duration && Math.abs(source.duration - candidate.duration) > 8)
     return 0.5
   return 0.95
 }
@@ -72,9 +65,7 @@ export function chooseMatch(source: Track, candidates: Track[]): Match {
   const best = Math.max(0, ...scored.map((item) => item.score))
   // Among equally good matches the original release goes first. The same
   // recording is often sold on its album and again on several compilations.
-  const top = rankByEra(
-    scored.filter((item) => best - item.score < 0.1).map((item) => item.track),
-  )
+  const top = rankByEra(scored.filter((item) => best - item.score < 0.1).map((item) => item.track))
   const rest = scored
     .filter((item) => best - item.score >= 0.1)
     .sort((a, b) => b.score - a.score)
@@ -107,10 +98,6 @@ export function chooseMatch(source: Track, candidates: Track[]): Match {
 }
 export function fingerprint(tracks: Track[]): string {
   return createHash('sha256')
-    .update(
-      JSON.stringify(
-        tracks.map((t) => [t.id, t.entryId, t.title, t.artist, t.unavailable]),
-      ),
-    )
+    .update(JSON.stringify(tracks.map((t) => [t.id, t.entryId, t.title, t.artist, t.unavailable])))
     .digest('hex')
 }

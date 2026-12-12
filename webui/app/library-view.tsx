@@ -13,6 +13,7 @@ import { describedBy, Field } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useStatus } from '@/hooks/use-status'
 import { api, ApiError } from '@/lib/api'
+import { focusContent } from '@/lib/focus'
 import { formatCount, formatEvery } from '@/lib/format'
 
 export function LibraryPage() {
@@ -22,6 +23,8 @@ export function LibraryPage() {
   const [urlError, setUrlError] = React.useState<string | null>(null)
   const [removing, setRemoving] = React.useState<string | null>(null)
   const [checking, setChecking] = React.useState(false)
+  // The playlist whose own check was asked for, until the downloader picks it up.
+  const [checkingUrl, setCheckingUrl] = React.useState<string | null>(null)
 
   const playlists = data?.playlists ?? []
 
@@ -74,6 +77,8 @@ export function LibraryPage() {
     try {
       await api.removePlaylist(target)
       toast.success('Playlist removed')
+      // The row and its button are gone, so focus moves to the page content.
+      focusContent()
       await refresh()
     } catch (err) {
       if (previous) mutate(() => previous)
@@ -86,15 +91,21 @@ export function LibraryPage() {
   }
 
   const checkOne = async (target: string) => {
+    if (checkingUrl) return
+    setCheckingUrl(target)
     try {
       await api.sync([target])
       const name = playlists.find((p) => p.url === target)?.name
       toast.success(name ? `Checking “${name}” now` : 'Checking that playlist now')
-      setTimeout(() => void refresh(), 1500)
+      // The downloader takes a moment to start; the row then says Downloading.
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await refresh()
     } catch (err) {
       toast.error('The check was not started', {
         description: err instanceof ApiError ? err.message : undefined,
       })
+    } finally {
+      setCheckingUrl(null)
     }
   }
 
@@ -103,7 +114,8 @@ export function LibraryPage() {
     try {
       await api.sync()
       toast.success('Checking all playlists now')
-      setTimeout(() => void refresh(), 1500)
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await refresh()
     } catch (err) {
       toast.error('The check was not started', {
         description: err instanceof ApiError ? err.message : undefined,
@@ -133,7 +145,7 @@ export function LibraryPage() {
           label="Add an Apple Music playlist"
           htmlFor="playlist-url"
           error={urlError}
-          help="In Apple Music, open the playlist, choose Share, then Copy Link. The first download starts as soon as you add it."
+          help="In Apple Music, open the playlist, choose Share, then Copy Link."
         >
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
@@ -148,7 +160,10 @@ export function LibraryPage() {
               autoComplete="off"
               spellCheck={false}
               aria-invalid={urlError ? true : undefined}
-              aria-describedby={describedBy('playlist-url', { help: true, error: Boolean(urlError) })}
+              aria-describedby={describedBy('playlist-url', {
+                help: true,
+                error: Boolean(urlError),
+              })}
               className="min-w-0 sm:flex-1"
             />
             <Button type="submit" size="field" pending={adding}>
@@ -167,8 +182,8 @@ export function LibraryPage() {
             </h2>
             {data && playlists.length > 0 ? (
               <p className="section-note tnum mt-1">
-                {formatCount(playlists.length, 'playlist')} · {formatCount(tracks, 'track')} on
-                disk · checked {formatEvery(data.settings.frequency)}
+                {formatCount(playlists.length, 'playlist')} · {formatCount(tracks, 'track')} on disk
+                · checked {formatEvery(data.settings.frequency)}
                 {failed > 0 ? (
                   <span className="text-foreground"> · {failed} failed, listed first</span>
                 ) : null}
@@ -209,8 +224,8 @@ export function LibraryPage() {
           <div className="empty-state">
             <p className="empty-title">No playlists yet</p>
             <p>
-              Playlists you add appear here with their download progress. Each one is saved as
-              audio files and an <code>.m3u8</code> playlist that your music server can read.
+              Playlists you add appear here with their download progress. Each one is saved as audio
+              files and an <code>.m3u8</code> playlist that your music server can read.
             </p>
           </div>
         ) : (
@@ -225,6 +240,7 @@ export function LibraryPage() {
                   onRemove={(target) => void removePlaylist(target)}
                   onCheck={(target) => void checkOne(target)}
                   busy={removing === playlist.url}
+                  checking={checkingUrl === playlist.url}
                 />
               ))}
           </ul>

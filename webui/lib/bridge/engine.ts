@@ -2,16 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { requestSync } from '../control.ts'
 import { readAi, verifyTracks, type AiConfig } from './ai.ts'
 import { ruleVerdict } from './era.ts'
+import { explain } from './errors.ts'
 import { chooseMatch, fingerprint, sameTrack } from './matching.ts'
 import { providerFor, type MusicProvider } from './providers.ts'
-import {
-  locked,
-  readMemory,
-  readState,
-  saveMemory,
-  saveState,
-  type Memory,
-} from './storage.ts'
+import { locked, readMemory, readState, saveMemory, saveState, type Memory } from './storage.ts'
 import {
   additionReady,
   otherProvider,
@@ -82,7 +76,9 @@ function align(
     if (index < 0) return undefined
     // Prefer the linked recording over a metadata lookalike further up.
     if (linked && destination[index].id !== linked) {
-      const exact = destination.findIndex((candidate, at) => !taken.has(at) && candidate.id === linked)
+      const exact = destination.findIndex(
+        (candidate, at) => !taken.has(at) && candidate.id === linked,
+      )
       if (exact >= 0) index = exact
     }
     taken.add(index)
@@ -91,14 +87,18 @@ function align(
 }
 
 export function compare(memory: Memory): Comparison {
-  const source = memory.source.filter((track) => !track.unavailable || track.title !== 'Unavailable track')
+  const source = memory.source.filter(
+    (track) => !track.unavailable || track.title !== 'Unavailable track',
+  )
   const { destination } = memory
   const matched = align(source, destination, memory.links)
   const pairs = matched
     .map((at, index) => ({ at, index }))
     .filter((item): item is { at: number; index: number } => item.at !== undefined)
   const moved = outOfSequence(pairs.map((item) => item.at))
-  const movedSources = new Set(pairs.filter((_, index) => moved.has(index)).map((item) => item.index))
+  const movedSources = new Set(
+    pairs.filter((_, index) => moved.has(index)).map((item) => item.index),
+  )
   const rows: CompareRow[] = source.map((track, index) => {
     const at = matched[index]
     return at === undefined
@@ -113,7 +113,8 @@ export function compare(memory: Memory): Comparison {
   })
   const used = new Set(matched.filter((at) => at !== undefined))
   destination.forEach((track, at) => {
-    if (!used.has(at)) rows.push({ state: 'extra', destination: track, destinationPosition: at + 1 })
+    if (!used.has(at))
+      rows.push({ state: 'extra', destination: track, destinationPosition: at + 1 })
   })
   return {
     checkedAt: memory.checkedAt,
@@ -127,8 +128,7 @@ export function compare(memory: Memory): Comparison {
 }
 
 const meaningfullyDifferent = (was: Track, now: Track) =>
-  !sameTrack(was, now) ||
-  Boolean(was.album && now.album && was.album !== now.album)
+  !sameTrack(was, now) || Boolean(was.album && now.album && was.album !== now.album)
 
 /**
  * Read both playlists and work out what a sync would do, without writing.
@@ -147,16 +147,30 @@ export async function analyse(
   ])
   const issues: Issue[] = []
   let unidentified = 0
+  // Unavailable entries the user chose to keep as they are. They are still
+  // counted below, because they still affect which removals are safe.
+  const kept = new Set(pair.accepted || [])
   // An entry the service withdrew keeps the identity it had at the last
   // check, so it still lines up with its counterpart and is never re-added
   // or mistaken for a removal.
   const restore = (tracks: Track[], before: Track[], side: Issue['side']) =>
     tracks.map((track, position) => {
       const was = track.entryId
-        ? before.find((item) => item.entryId === track.entryId && item.title !== 'Unavailable track')
+        ? before.find(
+            (item) => item.entryId === track.entryId && item.title !== 'Unavailable track',
+          )
         : undefined
       if (track.unavailable) {
-        issues.push({ id: randomUUID(), side, kind: 'unavailable', position, entryId: track.entryId, was, candidates: [] })
+        if (!track.entryId || !kept.has(keptEntry(side, track.entryId)))
+          issues.push({
+            id: randomUUID(),
+            side,
+            kind: 'unavailable',
+            position,
+            entryId: track.entryId,
+            was,
+            candidates: [],
+          })
         if (!was && side === 'source') unidentified++
         // Services name a dead entry differently ("Deleted video", no name at
         // all). One placeholder marks every entry whose identity is unknown.
@@ -165,7 +179,16 @@ export async function analyse(
           : { ...track, title: 'Unavailable track', artist: '' }
       }
       if (was && !was.unavailable && was.id !== track.id && meaningfullyDifferent(was, track))
-        issues.push({ id: randomUUID(), side, kind: 'changed', position, entryId: track.entryId, was, now: track, candidates: [] })
+        issues.push({
+          id: randomUUID(),
+          side,
+          kind: 'changed',
+          position,
+          entryId: track.entryId,
+          was,
+          now: track,
+          candidates: [],
+        })
       return track
     })
   const sourceTracks = restore(sourceRaw, old.source, 'source')
@@ -214,7 +237,10 @@ export async function analyse(
       take(index)
     } else {
       additions.push(match)
-      searches[track.id] = cached && candidates === cached.candidates ? cached : { at: new Date().toISOString(), candidates }
+      searches[track.id] =
+        cached && candidates === cached.candidates
+          ? cached
+          : { at: new Date().toISOString(), candidates }
     }
   }
 
@@ -232,9 +258,16 @@ export async function analyse(
       issues.filter((issue) => issue.entryId).map((issue) => `${issue.side}:${issue.entryId}`),
     )
     const audit: Array<{ side: Issue['side']; track: Track; position: number }> = []
-    for (const [side, tracks] of [['source', sourceTracks], ['destination', destinationTracks]] as const)
+    for (const [side, tracks] of [
+      ['source', sourceTracks],
+      ['destination', destinationTracks],
+    ] as const)
       tracks.forEach((track, position) => {
-        if (!track.unavailable && !accepted.has(track.id) && !flagged.has(`${side}:${track.entryId}`))
+        if (
+          !track.unavailable &&
+          !accepted.has(track.id) &&
+          !flagged.has(`${side}:${track.entryId}`)
+        )
           audit.push({ side, track, position })
       })
     if (options.ai?.enabled) {
@@ -248,7 +281,9 @@ export async function analyse(
         const asked = fresh.slice(0, budget)
         const results = await verify(
           [
-            ...pending.slice(0, MODEL_BUDGET).map((match) => ({ track: match.target!, candidates: match.candidates })),
+            ...pending
+              .slice(0, MODEL_BUDGET)
+              .map((match) => ({ track: match.target!, candidates: match.candidates })),
             ...asked.map((item) => ({ track: item.track, candidates: [] })),
           ],
           options.ai,
@@ -260,10 +295,16 @@ export async function analyse(
           const better = pick === undefined ? undefined : match.candidates[pick]
           // The model may only move the choice to a candidate the service
           // returned, and only to one the rules do not object to.
-          if (verdict.status === 'suspect' && better && better.id !== match.target!.id && ruleVerdict(better).status === 'clean') {
+          if (
+            verdict.status === 'suspect' &&
+            better &&
+            better.id !== match.target!.id &&
+            ruleVerdict(better).status === 'clean'
+          ) {
             match.target = better
             match.verdict = { ...verdict, status: 'verified', issues: [] }
-          } else match.verdict = { ...verdict, accepted: accepted.has(match.target!.id) || undefined }
+          } else
+            match.verdict = { ...verdict, accepted: accepted.has(match.target!.id) || undefined }
         })
         asked.forEach((item, index) => {
           const result = results[Math.min(pending.length, MODEL_BUDGET) + index]
@@ -272,7 +313,8 @@ export async function analyse(
           verdicts[`${item.side}:${item.track.id}`] = verdict
         })
       } catch (error) {
-        verifierError = error instanceof Error ? error.message : 'The verifier model could not be reached.'
+        verifierError =
+          error instanceof Error ? error.message : 'The verifier model could not be reached.'
       }
     }
     for (const item of audit) {
@@ -295,7 +337,9 @@ export async function analyse(
   // destination track, so nothing is removed while one exists.
   const removalsHeld = pair.mode === 'mirror' && unidentified > 0 && remaining.length > 0
   const removals = pair.mode === 'mirror' && !removalsHeld ? remaining : []
-  const live = sourceTracks.filter((track) => !(track.unavailable && track.title === 'Unavailable track'))
+  const live = sourceTracks.filter(
+    (track) => !(track.unavailable && track.title === 'Unavailable track'),
+  )
   const order = align(live, destinationTracks, links).filter((at): at is number => at !== undefined)
   const plan: Plan = {
     id: randomUUID(),
@@ -341,7 +385,14 @@ export async function buildPlan(
 
 const hasChanges = (plan: Plan) => plan.additions.length + plan.removals.length > 0
 const log = (state: BridgeState, pair: Pair, message: string, status: 'success' | 'error') => {
-  state.events.unshift({ id: randomUUID(), pairId: pair.id, name: pair.name, at: new Date().toISOString(), message, status })
+  state.events.unshift({
+    id: randomUUID(),
+    pairId: pair.id,
+    name: pair.name,
+    at: new Date().toISOString(),
+    message,
+    status,
+  })
   state.events = state.events.slice(0, 100)
 }
 /** Tell the downloader about a playlist it mirrors. Never fails a sync. */
@@ -376,7 +427,10 @@ async function check(state: BridgeState, pair: Pair, factory: ProviderFactory): 
     return result.plan
   } catch (error) {
     pair.checkedAt = new Date().toISOString()
-    pair.error = error instanceof Error ? error.message : 'Could not check playlists.'
+    pair.error = explain(
+      error,
+      'The playlists could not be checked. Select Check now to try again.',
+    )
     // An old preview must not remain actionable after a failed check.
     state.plans = state.plans.filter((p) => p.pairId !== pair.id)
     await saveState(state)
@@ -408,7 +462,10 @@ const addition = (plan: Plan, sourceId: string, index?: number) => {
     index !== undefined && plan.additions[index]?.source.id === sourceId
       ? index
       : plan.additions.findIndex((m) => m.source.id === sourceId)
-  if (at < 0) throw new Error('That track is no longer among the changes. Select Check now to see the current list.')
+  if (at < 0)
+    throw new Error(
+      'That track is no longer among the changes. Select Check now to see the current list.',
+    )
   return at
 }
 
@@ -456,8 +513,7 @@ export async function acceptMatch(planId: string, sourceId: string, index?: numb
     const state = await readState()
     const { plan, pair } = pending(state, planId)
     const match = plan.additions[addition(plan, sourceId, index)]
-    if (!match.target || !match.verdict)
-      throw new Error('Choose a recording before accepting it.')
+    if (!match.target || !match.verdict) throw new Error('Choose a recording before accepting it.')
     match.verdict.accepted = true
     pair.accepted = [...new Set([...(pair.accepted || []), match.target.id])]
     plan.id = randomUUID()
@@ -480,7 +536,8 @@ export async function skipMatch(planId: string, sourceId: string, index?: number
 
 const issueOf = (plan: Plan, issueId: string): Issue => {
   const issue = plan.issues?.find((item) => item.id === issueId)
-  if (!issue) throw new Error('That problem is no longer listed. Check for changes again.')
+  if (!issue)
+    throw new Error('That problem is no longer listed. Select Check now to see the current list.')
   return issue
 }
 const sideOf = (pair: Pair, side: Issue['side']) =>
@@ -500,7 +557,9 @@ export async function findReplacements(
     const issue = issueOf(plan, issueId)
     const wanted = issue.was || issue.now
     if (!wanted)
-      throw new Error('This entry was already unavailable when the pair was first checked, so its title is unknown. Replace it in the music app.')
+      throw new Error(
+        'This entry was already unavailable when the pair was first checked, so its title is unknown. Replace it yourself in the service’s own app.',
+      )
     const provider = await factory(sideOf(pair, issue.side).provider)
     const current = issue.now?.id
     issue.candidates = chooseMatch(wanted, await provider.search(wanted)).candidates.filter(
@@ -511,13 +570,16 @@ export async function findReplacements(
     return plan
   })
 }
+/** How a kept unavailable entry is remembered: by its place in the playlist, as it has no recording. */
+const keptEntry = (side: Issue['side'], entryId: string) => `entry:${side}:${entryId}`
 /** Stop reporting a playlist entry the user wants to keep as it is. */
 export async function keepIssue(planId: string, issueId: string): Promise<Plan> {
   return locked(async () => {
     const state = await readState()
     const { plan, pair } = pending(state, planId)
     const issue = issueOf(plan, issueId)
-    if (issue.now) pair.accepted = [...new Set([...(pair.accepted || []), issue.now.id])]
+    const remembered = issue.now?.id || (issue.entryId ? keptEntry(issue.side, issue.entryId) : '')
+    if (remembered) pair.accepted = [...new Set([...(pair.accepted || []), remembered])]
     plan.issues = plan.issues?.filter((item) => item !== issue)
     await saveState(state)
     return plan
@@ -544,14 +606,16 @@ export async function repairIssue(
     const current = await provider.tracks(playlistId)
     const expected = issue.side === 'source' ? plan.sourceHash : plan.destinationHash
     if (fingerprint(current) !== expected)
-      throw new Error('The playlist has changed since the last check. Select Check now, then try again.')
+      throw new Error(
+        'The playlist has changed since the last check. Select Check now, then try again.',
+      )
     const old = current[issue.position]
     try {
       // Add before removing: a failed add must not cost the playlist a track.
       await provider.add(playlistId, target, issue.position)
       if (provider.canRemove && old) await provider.remove(playlistId, old)
     } catch (error) {
-      const message = `Could not replace “${(issue.was || issue.now)?.title || 'the entry'}”. ${error instanceof Error ? error.message : 'Service unavailable.'}`
+      const message = `Could not replace “${(issue.was || issue.now)?.title || 'the entry'}”. ${explain(error, 'The service did not answer.')}`
       log(state, pair, message, 'error')
       await saveState(state)
       throw new Error(message)
@@ -581,17 +645,13 @@ export async function applyPlan(
     const plan = state.plans.find((p) => p.id === planId)
     const pair = state.pairs.find((p) => p.id === plan?.pairId)
     if (!plan || !pair || plan.state !== 'pending')
-      throw new Error(
-        'These changes are out of date. Select Check now, then try again.',
-      )
+      throw new Error('These changes are out of date. Select Check now, then try again.')
     if (Date.now() - Date.parse(plan.createdAt) > 30 * 60_000)
       throw new Error('These changes are out of date. Select Check now, then try again.')
     if (!options.auto) {
       if (plan.blocked) throw new Error(plan.blocked)
       if (plan.additions.some((match) => !match.target))
-        throw new Error(
-          'Choose a recording for every unmatched track before applying.',
-        )
+        throw new Error('Choose a recording for every unmatched track before applying.')
       if (plan.additions.some((match) => !additionReady(match)))
         throw new Error(
           'Some recordings are flagged as not the original release. Choose another recording, keep it, or skip it before applying.',
@@ -606,7 +666,8 @@ export async function applyPlan(
           Math.max(5, AUTO_REMOVAL_SHARE * (plan.removals.length + plan.unchanged)))
         ? plan.removals
         : []
-    if (!additions.length && !removals.length) return { added: 0, removed: 0, left: plan.additions.length + plan.removals.length }
+    if (!additions.length && !removals.length)
+      return { added: 0, removed: 0, left: plan.additions.length + plan.removals.length }
     const source = await factory(pair.source)
     const destination = await factory(otherProvider(pair.source))
     const [sourceTracks, destinationTracks] = await Promise.all([
@@ -618,8 +679,7 @@ export async function applyPlan(
       fingerprint(destinationTracks) !== plan.destinationHash
     ) {
       plan.state = 'failed'
-      plan.error =
-        'A playlist has changed since the last check. Select Check now, then try again.'
+      plan.error = 'A playlist has changed since the last check. Select Check now, then try again.'
       await saveState(state)
       throw new Error(plan.error)
     }
@@ -666,7 +726,12 @@ export async function applyPlan(
       return { added, removed, left }
     } catch (error) {
       plan.state = 'failed'
-      plan.error = `Stopped after adding ${added} and removing ${removed}. ${error instanceof Error ? error.message : 'The music service did not answer.'} Select Check now to see the remaining changes.`
+      const reason = explain(error, 'The service stopped answering.')
+      // Most reasons already end by saying to check again.
+      const next = reason.includes('Check now')
+        ? ''
+        : ' Select Check now to see the remaining changes.'
+      plan.error = `Stopped after adding ${added} and removing ${removed}. ${reason}${next}`
       pair.error = plan.error
       log(state, pair, plan.error, 'error')
       throw new Error(plan.error)

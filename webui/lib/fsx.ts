@@ -74,10 +74,17 @@ export async function readJson<T>(filePath: string, fallback: T): Promise<T> {
   }
 }
 
-export async function atomicWriteText(filePath: string, text: string, mode?: number): Promise<void> {
+export async function atomicWriteText(
+  filePath: string,
+  text: string,
+  mode?: number,
+): Promise<void> {
   const dir = path.dirname(filePath)
   await fsp.mkdir(dir, { recursive: true })
-  const tmp = path.join(dir, `.${path.basename(filePath)}.${crypto.randomBytes(6).toString('hex')}.tmp`)
+  const tmp = path.join(
+    dir,
+    `.${path.basename(filePath)}.${crypto.randomBytes(6).toString('hex')}.tmp`,
+  )
   const handle = await fsp.open(tmp, 'w', mode ?? 0o644)
   try {
     await handle.writeFile(text, 'utf-8')
@@ -95,7 +102,11 @@ export async function atomicWriteText(filePath: string, text: string, mode?: num
   }
 }
 
-export async function atomicWriteJson(filePath: string, data: unknown, mode?: number): Promise<void> {
+export async function atomicWriteJson(
+  filePath: string,
+  data: unknown,
+  mode?: number,
+): Promise<void> {
   await atomicWriteText(filePath, JSON.stringify(data, null, 2) + '\n', mode)
 }
 

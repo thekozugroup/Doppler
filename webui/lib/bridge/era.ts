@@ -7,11 +7,7 @@
 import type { Track, Verdict } from './types.ts'
 
 const fold = (value: string) =>
-  value
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[’‘`]/g, "'")
+  value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[’‘`]/g, "'")
 
 /** Version notes live in brackets or after a dash: "Song (Live)", "Song - Remix". */
 export function qualifiers(title: string): string[] {
@@ -30,16 +26,34 @@ const TITLE_RULES: Array<[RegExp, string]> = [
   [/\b(remix(ed|es)?|rmx|rework(ed)?|re-?edit|bootleg|mash-?up|flip)\b/, 'Remix'],
   [/\b(live|unplugged|in concert|session|sessions)\b/, 'Live recording'],
   [/\b(acoustic|stripped|piano version|orchestral|symphonic)\b/, 'Alternate arrangement'],
-  [/\b(karaoke|tribute|cover(ed)?( by| version)?|made famous by|originally performed by|in the style of|as made popular by)\b/, 'Cover or karaoke'],
+  [
+    /\b(karaoke|tribute|cover(ed)?( by| version)?|made famous by|originally performed by|in the style of|as made popular by)\b/,
+    'Cover or karaoke',
+  ],
   [/\b(instrumental|a cappella|acapella|backing track)\b/, 'Instrumental or a cappella'],
-  [/\b(re-?record(ed|ing)?|taylor's version|new version|\d{4} version|redux|revisited|reimagined)\b/, 'Re-recording'],
-  [/\b(demo|alternate take|alt\.? take|outtake|rehearsal|early version|rough mix)\b/, 'Demo or outtake'],
-  [/\b(sped up|slowed|reverb|nightcore|8d( audio)?|bass boosted|tiktok version)\b/, 'Altered audio'],
+  [
+    /\b(re-?record(ed|ing)?|taylor's version|new version|\d{4} version|redux|revisited|reimagined)\b/,
+    'Re-recording',
+  ],
+  [
+    /\b(demo|alternate take|alt\.? take|outtake|rehearsal|early version|rough mix)\b/,
+    'Demo or outtake',
+  ],
+  [
+    /\b(sped up|slowed|reverb|nightcore|8d( audio)?|bass boosted|tiktok version)\b/,
+    'Altered audio',
+  ],
 ]
 
 const ALBUM_RULES: Array<[RegExp, string]> = [
-  [/\b(greatest hits|best of|very best|essentials?|anthology|collection|collected|ultimate|definitive|retrospective|number ones|no\.? ?1'?s|#1'?s|playlist:|super hits|all[- ]time|hits)\b/, 'Compilation album'],
-  [/\b(now that's what i call|ministry of sound|top \d+|\d+ hits|hits of the|best .* (songs|hits)|(19|20)?\d0'?s (hits|rock|pop|classics|anthems|dance)|power ballads|driving songs|party (hits|mix)|workout|various artists)\b/, 'Compilation album'],
+  [
+    /\b(greatest hits|best of|very best|essentials?|anthology|collection|collected|ultimate|definitive|retrospective|number ones|no\.? ?1'?s|#1'?s|playlist:|super hits|all[- ]time|hits)\b/,
+    'Compilation album',
+  ],
+  [
+    /\b(now that's what i call|ministry of sound|top \d+|\d+ hits|hits of the|best .* (songs|hits)|(19|20)?\d0'?s (hits|rock|pop|classics|anthems|dance)|power ballads|driving songs|party (hits|mix)|workout|various artists)\b/,
+    'Compilation album',
+  ],
   [/\b(karaoke|tribute|covers?|lullaby renditions)\b/, 'Cover or karaoke'],
   [/\b(live|unplugged|in concert)\b/, 'Live recording'],
   [/\b(remix(es|ed)?|the remixes|mixtape|dj mix|mixed by|continuous mix)\b/, 'Remix'],
@@ -50,23 +64,18 @@ export function eraIssues(track: Track): string[] {
   const found = new Set<string>()
   const title = fold(track.title)
   for (const part of qualifiers(track.title)) {
-    for (const [pattern, issue] of TITLE_RULES)
-      if (pattern.test(part)) found.add(issue)
+    for (const [pattern, issue] of TITLE_RULES) if (pattern.test(part)) found.add(issue)
     const mix = part.match(/^(.*?)\s*\bmix\b/)
-    if (mix && !/remix/.test(part) && !ORIGINAL_MIX.test(mix[1].trim()))
-      found.add('Remix')
+    if (mix && !/remix/.test(part) && !ORIGINAL_MIX.test(mix[1].trim())) found.add('Remix')
   }
   // Video titles often carry no brackets: "Artist - Song live at Wembley".
   if (/\blive (at|in|from|on)\b/.test(title)) found.add('Live recording')
   if (/\b(cover by|karaoke|sped up|slowed|nightcore|8d audio)\b/.test(title))
     found.add(/cover|karaoke/.test(title) ? 'Cover or karaoke' : 'Altered audio')
   const album = fold(track.album || '')
-  if (album)
-    for (const [pattern, issue] of ALBUM_RULES)
-      if (pattern.test(album)) found.add(issue)
+  if (album) for (const [pattern, issue] of ALBUM_RULES) if (pattern.test(album)) found.add(issue)
   if (track.compilation) found.add('Compilation album')
-  if (/^various( artists)?$/.test(fold(track.artist).trim()))
-    found.add('Compilation album')
+  if (/^various( artists)?$/.test(fold(track.artist).trim())) found.add('Compilation album')
   return [...found]
 }
 
@@ -92,12 +101,7 @@ export function rankByEra<T extends Track>(tracks: T[]): T[] {
       suspect: eraIssues(track).length ? 1 : 0,
       date: track.releaseDate || '9999',
     }))
-    .sort(
-      (a, b) =>
-        a.suspect - b.suspect ||
-        a.date.localeCompare(b.date) ||
-        a.index - b.index,
-    )
+    .sort((a, b) => a.suspect - b.suspect || a.date.localeCompare(b.date) || a.index - b.index)
     .map((item) => item.track)
 }
 

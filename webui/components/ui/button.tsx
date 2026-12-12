@@ -34,13 +34,15 @@ const buttonVariants = cva(
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary-hover',
         ghost: 'text-foreground hover:bg-accent',
         destructive: 'bg-destructive-fill text-destructive-foreground hover:opacity-90',
-        link: 'h-auto min-h-0 rounded-none p-0 text-[length:inherit] font-normal tracking-normal normal-case underline underline-offset-4 active:scale-100 pointer-coarse:min-h-0',
+        link: 'rounded-none text-[length:inherit] font-normal tracking-normal normal-case underline underline-offset-4 active:scale-100 pointer-coarse:min-h-0',
       },
       size: {
         default: 'h-9 px-4',
         sm: 'h-8 px-3.5',
         // The height of a text field, for a button that sits beside one.
         field: 'h-10 px-5 pointer-coarse:h-11',
+        // A link in a sentence takes no box of its own.
+        none: '',
         icon: 'size-9 pointer-coarse:size-11',
       },
     },
@@ -48,9 +50,7 @@ const buttonVariants = cva(
   },
 )
 
-interface ButtonProps
-  extends React.ComponentProps<'button'>,
-    VariantProps<typeof buttonVariants> {
+interface ButtonProps extends React.ComponentProps<'button'>, VariantProps<typeof buttonVariants> {
   asChild?: boolean
   /** Something is in progress: the button cannot be pressed but keeps focus. */
   busy?: boolean
@@ -70,25 +70,35 @@ function Button({
   children,
   ...props
 }: ButtonProps) {
-  const Comp = asChild ? Slot : 'button'
   const inactive = busy || pending
+  const classes = cn(
+    buttonVariants({ variant, size: variant === 'link' ? 'none' : size }),
+    className,
+  )
+  // A link styled as a button: the child element is the control, and it gets
+  // exactly one child to merge with.
+  if (asChild) {
+    return (
+      <Slot className={classes} {...props}>
+        {children}
+      </Slot>
+    )
+  }
   return (
-    <Comp
+    <button
       // A bare <button> inside a form submits it. Only buttons that say so do.
-      type={asChild ? undefined : (type ?? 'button')}
-      className={cn(buttonVariants({ variant, size }), className)}
+      type={type ?? 'button'}
+      className={classes}
       aria-disabled={inactive || undefined}
       aria-busy={pending || undefined}
       onClick={
-        inactive
-          ? (event: React.MouseEvent<HTMLButtonElement>) => event.preventDefault()
-          : onClick
+        inactive ? (event: React.MouseEvent<HTMLButtonElement>) => event.preventDefault() : onClick
       }
       {...props}
     >
       {pending ? <Spinner /> : null}
       {children}
-    </Comp>
+    </button>
   )
 }
 

@@ -56,9 +56,7 @@ export function ActivityPage() {
       })
       .catch((error) => {
         if (cancelled) return
-        setEmptyReason(
-          error instanceof Error ? error.message : 'The log file could not be read.',
-        )
+        setEmptyReason(error instanceof Error ? error.message : 'The log file could not be read.')
         setSeeded(true)
       })
     return () => {
@@ -147,73 +145,78 @@ export function ActivityPage() {
         </p>
       </PageHeader>
 
-      <div className="flex flex-wrap items-end gap-2">
-        {/* On a phone the field takes the full row and the buttons sit below it. */}
-        <Field
-          label="Show lines containing"
-          htmlFor="log-filter"
-          className="basis-full sm:max-w-xs sm:flex-1 sm:basis-auto"
-        >
-          <Input
-            id="log-filter"
-            type="search"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </Field>
-        <Button
-          variant="secondary"
-          size="field"
-          onClick={() => setPaused((value) => !value)}
-        >
-          {paused ? <Play /> : <Pause />}
-          {paused ? 'Resume updates' : 'Pause updates'}
-        </Button>
-        <Button variant="secondary" size="field" onClick={download} disabled={lines.length === 0}>
-          <Download />
-          Download log
-        </Button>
-      </div>
+      <div className="page-fill-body">
+        <div className="flex flex-wrap items-end gap-2">
+          {/* On a phone the field takes the full row and the buttons sit below it. */}
+          <Field
+            label="Show lines containing"
+            htmlFor="log-filter"
+            className="basis-full sm:max-w-xs sm:flex-1 sm:basis-auto"
+          >
+            <Input
+              id="log-filter"
+              type="search"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Field>
+          <Button variant="secondary" size="field" onClick={() => setPaused((value) => !value)}>
+            {paused ? <Play /> : <Pause />}
+            {paused ? 'Resume updates' : 'Pause updates'}
+          </Button>
+          <Button variant="secondary" size="field" onClick={download} disabled={lines.length === 0}>
+            <Download />
+            Download log
+          </Button>
+        </div>
 
-      <pre
-        ref={viewport}
-        tabIndex={0}
-        // A <pre> needs a role for its label to be announced.
-        role="log"
-        aria-label="Downloader log output"
-        onScroll={(event) => {
-          const element = event.currentTarget
-          // Scrolling up means "let me read"; scrolling back to the bottom
-          // means "keep following". Never move the view mid-read.
-          const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 40
-          setFollow(atBottom)
-        }}
-        className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-xl border bg-muted p-4 font-mono text-caption leading-relaxed break-words whitespace-pre-wrap -outline-offset-2"
-      >
-        {visible.length === 0 ? (
-          <span className="font-sans text-subhead text-muted-foreground">
-            {filter ? (
-              // A filter matching nothing is a settled state, not a loading one.
-              <>
-                No lines contain “{filter}”.{' '}
-                <Button variant="link" onClick={() => setFilter('')}>
-                  Show all lines
-                </Button>
-              </>
-            ) : emptyReason ? (
-              emptyReason
-            ) : seeded ? (
-              'Nothing logged yet. Lines appear here as the downloader works.'
-            ) : (
-              'Loading the log…'
-            )}
-          </span>
-        ) : (
-          visible.join('\n')
-        )}
-      </pre>
+        <pre
+          ref={viewport}
+          tabIndex={0}
+          // A <pre> needs a role for its label to be announced.
+          role="log"
+          aria-label="Downloader log output"
+          onScroll={(event) => {
+            const element = event.currentTarget
+            // Scrolling up means "let me read"; scrolling back to the bottom
+            // means "keep following". Never move the view mid-read.
+            const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 40
+            setFollow(atBottom)
+          }}
+          className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-xl border bg-muted p-4 font-mono text-caption leading-relaxed break-words whitespace-pre-wrap -outline-offset-2"
+        >
+          {visible.length === 0 ? (
+            <span className="font-sans text-subhead text-muted-foreground">
+              {filter ? (
+                // A filter matching nothing is a settled state, not a loading one.
+                <>
+                  No lines contain “{filter}”.{' '}
+                  <Button
+                    variant="link"
+                    onClick={() => {
+                      setFilter('')
+                      // This button leaves with the message, so focus goes to the field it cleared.
+                      document.getElementById('log-filter')?.focus()
+                    }}
+                  >
+                    Show all lines
+                  </Button>
+                </>
+              ) : emptyReason ? (
+                emptyReason
+              ) : seeded ? (
+                'Nothing logged yet. Lines appear here as the downloader works.'
+              ) : (
+                'Loading the log…'
+              )}
+            </span>
+          ) : (
+            visible.join('\n')
+          )}
+        </pre>
+      </div>
     </div>
   )
 }

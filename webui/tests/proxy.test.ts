@@ -27,7 +27,10 @@ type NextRequest = {
 
 const source = await fsp.readFile(SOURCE, 'utf-8')
 assert.ok(source.includes(RUNTIME_IMPORT), 'proxy.ts no longer imports NextResponse as expected')
-assert.ok(source.includes(TYPE_IMPORT), 'proxy.ts no longer imports the NextRequest type as expected')
+assert.ok(
+  source.includes(TYPE_IMPORT),
+  'proxy.ts no longer imports the NextRequest type as expected',
+)
 
 const sandbox = await fsp.mkdtemp(path.join(os.tmpdir(), 'gamdl-middleware-'))
 await fsp.writeFile(path.join(sandbox, 'package.json'), '{"type":"module"}', 'utf-8')
@@ -44,7 +47,9 @@ function requestFor(
   const parsed = new URL(url)
   // NextURL supports clone(); a plain URL does not, and the sign-in redirect
   // path needs it.
-  const nextUrl = Object.assign(parsed, { clone: () => Object.assign(new URL(url), { clone: () => new URL(url) }) })
+  const nextUrl = Object.assign(parsed, {
+    clone: () => Object.assign(new URL(url), { clone: () => new URL(url) }),
+  })
   return {
     method: 'GET',
     headers: new Headers(headers),
@@ -60,7 +65,10 @@ function basic(credentials: string, encoding: BufferEncoding = 'utf-8'): Record<
 }
 
 /** Run `fn` with the auth variables set to `vars` and nothing else. */
-async function withAuth<T>(vars: Record<string, string | undefined>, fn: () => Promise<T> | T): Promise<T> {
+async function withAuth<T>(
+  vars: Record<string, string | undefined>,
+  fn: () => Promise<T> | T,
+): Promise<T> {
   const names = ['WEBUI_AUTH_TOKEN', 'WEBUI_USERNAME', 'WEBUI_PASSWORD']
   const saved = names.map((name) => [name, process.env[name]] as const)
   for (const name of names) {
@@ -87,9 +95,13 @@ test('with nothing configured every request passes', async () => {
 
 test('a bearer token is accepted and a wrong one is not', async () => {
   await withAuth({ WEBUI_AUTH_TOKEN: 's3cret' }, async () => {
-    const ok = await middleware(requestFor('http://ui/api/status', { authorization: 'Bearer s3cret' }))
+    const ok = await middleware(
+      requestFor('http://ui/api/status', { authorization: 'Bearer s3cret' }),
+    )
     assert.equal(ok.status, 200)
-    const wrong = await middleware(requestFor('http://ui/api/status', { authorization: 'Bearer nope' }))
+    const wrong = await middleware(
+      requestFor('http://ui/api/status', { authorization: 'Bearer nope' }),
+    )
     assert.equal(wrong.status, 401)
     const none = await middleware(requestFor('http://ui/api/status'))
     assert.equal(none.status, 401)
@@ -140,7 +152,9 @@ test('basic auth: Latin-1 credentials are rejected, as the 401 advertises', asyn
 
 test('basic auth: malformed input is a 401, never a crash', async () => {
   await withAuth({ WEBUI_USERNAME: 'admin', WEBUI_PASSWORD: 'hunter2' }, async () => {
-    const notBase64 = await middleware(requestFor('http://ui/', { authorization: 'Basic !!!not base64!!!' }))
+    const notBase64 = await middleware(
+      requestFor('http://ui/', { authorization: 'Basic !!!not base64!!!' }),
+    )
     assert.equal(notBase64.status, 401)
     const noColon = await middleware(requestFor('http://ui/', basic('adminhunter2')))
     assert.equal(noColon.status, 401)
@@ -182,13 +196,17 @@ test('the matcher leaves /api/health public for the container healthcheck', asyn
 
 test('a valid session cookie is accepted', async () => {
   process.env.WEBUI_AUTH_TOKEN = 'sekret'
-  const response = await middleware(requestFor('http://host/api/status', {}, { gamdl_session: 'sekret' }))
+  const response = await middleware(
+    requestFor('http://host/api/status', {}, { gamdl_session: 'sekret' }),
+  )
   assert.equal(response.status, 200)
 })
 
 test('a wrong session cookie is rejected', async () => {
   process.env.WEBUI_AUTH_TOKEN = 'sekret'
-  const response = await middleware(requestFor('http://host/api/status', {}, { gamdl_session: 'nope' }))
+  const response = await middleware(
+    requestFor('http://host/api/status', {}, { gamdl_session: 'nope' }),
+  )
   assert.equal(response.status, 401)
 })
 
@@ -203,9 +221,11 @@ test('an unauthenticated page request is sent to the sign-in page', async () => 
 test('an unauthenticated API request still gets a JSON 401, not a redirect', async () => {
   // Redirecting fetch() to an HTML page would surface as a JSON parse error.
   process.env.WEBUI_AUTH_TOKEN = 'sekret'
-  const response = await middleware(requestFor('http://host/api/status', { accept: 'application/json' }))
+  const response = await middleware(
+    requestFor('http://host/api/status', { accept: 'application/json' }),
+  )
   assert.equal(response.status, 401)
-  assert.equal(response.body.error, 'Unauthorized')
+  assert.match(response.body.error, /^Sign-in required/)
 })
 
 test('the sign-in page itself is reachable while signed out', () => {
@@ -217,7 +237,9 @@ test('?token= does not authenticate an ordinary page request', async () => {
   // Query strings leak into proxy logs, browser history and Referer headers.
   // The sign-in page covers this case without ever putting the secret in a URL.
   process.env.WEBUI_AUTH_TOKEN = 'sekret'
-  const response = await middleware(requestFor('http://host/?token=sekret', { accept: 'text/html' }))
+  const response = await middleware(
+    requestFor('http://host/?token=sekret', { accept: 'text/html' }),
+  )
   assert.equal(response.status, 307)
   assert.match(response.location, /\/sign-in/)
 })

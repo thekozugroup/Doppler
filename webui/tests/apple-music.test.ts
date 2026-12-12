@@ -14,22 +14,22 @@ const CATALOG = 'pl.f4d106fed2bd41149aaacabb233eb5eb'
 test('normalizeUrl strips query, fragment, www and trailing slashes', () => {
   assert.equal(
     normalizeUrl(`https://music.apple.com/us/playlist/chill/${PL}?i=123&l=en-US#section`),
-    `https://music.apple.com/us/playlist/chill/${PL}`
+    `https://music.apple.com/us/playlist/chill/${PL}`,
   )
   assert.equal(
     normalizeUrl(`https://www.Music.Apple.com/us/playlist/chill/${PL}///`),
-    `https://music.apple.com/us/playlist/chill/${PL}`
+    `https://music.apple.com/us/playlist/chill/${PL}`,
   )
 })
 
 test('normalizeUrl forces https and tolerates a missing scheme', () => {
   assert.equal(
     normalizeUrl(`http://music.apple.com/us/playlist/chill/${PL}`),
-    `https://music.apple.com/us/playlist/chill/${PL}`
+    `https://music.apple.com/us/playlist/chill/${PL}`,
   )
   assert.equal(
     normalizeUrl(`music.apple.com/us/playlist/chill/${PL}`),
-    `https://music.apple.com/us/playlist/chill/${PL}`
+    `https://music.apple.com/us/playlist/chill/${PL}`,
   )
   assert.equal(normalizeUrl(''), '')
   assert.equal(normalizeUrl('   '), '')
@@ -57,7 +57,7 @@ test('canonicalKey: a URL that is a prefix of another is NOT a duplicate', () =>
 test('canonicalKey falls back to the lowercased normalized URL without an id', () => {
   assert.equal(
     canonicalKey('https://Music.Apple.com/us/browse/Top?x=1'),
-    'https://music.apple.com/us/browse/top'
+    'https://music.apple.com/us/browse/top',
   )
 })
 
@@ -84,8 +84,14 @@ test('isPlaylistUrl rejects non-Apple hosts and junk', () => {
 })
 
 test('extractSlugName de-hyphenates ASCII slugs and strips the m- prefix', () => {
-  assert.equal(extractSlugName(`https://music.apple.com/us/playlist/chill-mix-2024/${PL}`), 'chill mix 2024')
-  assert.equal(extractSlugName(`https://music.apple.com/us/playlist/m-rock-classics/${PL}`), 'rock classics')
+  assert.equal(
+    extractSlugName(`https://music.apple.com/us/playlist/chill-mix-2024/${PL}`),
+    'chill mix 2024',
+  )
+  assert.equal(
+    extractSlugName(`https://music.apple.com/us/playlist/m-rock-classics/${PL}`),
+    'rock classics',
+  )
 })
 
 test('extractSlugName leaves Unicode slugs intact', () => {

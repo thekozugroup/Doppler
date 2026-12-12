@@ -44,7 +44,10 @@ const {
 } = await import('../lib/settings.ts')
 
 /** Run `fn` with `vars` applied, then put the environment back as it was. */
-async function withEnv<T>(vars: Record<string, string | undefined>, fn: () => Promise<T> | T): Promise<T> {
+async function withEnv<T>(
+  vars: Record<string, string | undefined>,
+  fn: () => Promise<T> | T,
+): Promise<T> {
   const saved = Object.entries(vars).map(([key, value]) => [key, process.env[key], value] as const)
   for (const [key, , value] of saved) {
     if (value === undefined) delete process.env[key]
@@ -88,7 +91,10 @@ test('v1 file: fileFormat mp3 has no gamdl equivalent and is dropped', () => {
 })
 
 test('v1 file: songCodec beats the legacy keys', () => {
-  assert.equal(normalizeSettings({ songCodec: 'atmos', quality: 'high', fileFormat: 'flac' }).songCodec, 'atmos')
+  assert.equal(
+    normalizeSettings({ songCodec: 'atmos', quality: 'high', fileFormat: 'flac' }).songCodec,
+    'atmos',
+  )
 })
 
 test('v1 file: outputStructure becomes gamdl templates', () => {
@@ -113,10 +119,14 @@ test('v1 file: lyricsFormat txt is translated to lrc on read', () => {
 })
 
 test('playlistM3uDir follows outputLocation unless set apart', () => {
-  assert.equal(normalizeSettings({ outputLocation: '/mnt/library/' }).playlistM3uDir, '/mnt/library/playlists')
   assert.equal(
-    normalizeSettings({ outputLocation: '/mnt/library', playlistM3uDir: '/mnt/lists' }).playlistM3uDir,
-    '/mnt/lists'
+    normalizeSettings({ outputLocation: '/mnt/library/' }).playlistM3uDir,
+    '/mnt/library/playlists',
+  )
+  assert.equal(
+    normalizeSettings({ outputLocation: '/mnt/library', playlistM3uDir: '/mnt/lists' })
+      .playlistM3uDir,
+    '/mnt/lists',
   )
 })
 
@@ -191,18 +201,21 @@ test('env layer: a set variable overrides the default', async () => {
       assert.equal(settings.downloadLyrics, false)
       assert.equal(settings.overwrite, true)
       assert.equal(settings.autoUpdateInterval, 43200)
-    }
+    },
   )
 })
 
 test('env layer: an unset or empty variable never clobbers the default', async () => {
-  await withEnv({ FREQUENCY: undefined, PLAYLIST_M3U_DIR: '', SONG_CODEC: '', AUTO_UPDATE: '' }, () => {
-    const settings = envSettings()
-    assert.equal(settings.frequency, 3600)
-    assert.equal(settings.playlistM3uDir, '/data/music/playlists')
-    assert.equal(settings.songCodec, 'aac-legacy')
-    assert.equal(settings.autoUpdate, true)
-  })
+  await withEnv(
+    { FREQUENCY: undefined, PLAYLIST_M3U_DIR: '', SONG_CODEC: '', AUTO_UPDATE: '' },
+    () => {
+      const settings = envSettings()
+      assert.equal(settings.frequency, 3600)
+      assert.equal(settings.playlistM3uDir, '/data/music/playlists')
+      assert.equal(settings.songCodec, 'aac-legacy')
+      assert.equal(settings.autoUpdate, true)
+    },
+  )
 })
 
 test('env layer: OUTPUT_DIR wins over OUTPUT_LOCATION, and an empty one falls through', async () => {
@@ -246,7 +259,7 @@ test('env layer: values are coerced and clamped like config.py clamps them', asy
       assert.equal(settings.safeFilenames, true)
       assert.equal(settings.prunePlaylistEntries, false)
       assert.equal(settings.autoUpdateGamdl, true)
-    }
+    },
   )
 })
 
@@ -287,7 +300,7 @@ test('write/read round-trip migrates a v1 file and keeps unknown keys', async ()
       outputStructure: '{artist}/{album}/{title}',
       futureKey: 'keep me',
     }),
-    'utf-8'
+    'utf-8',
   )
 
   const loaded = await readSettings()
@@ -319,7 +332,7 @@ test('a partial save keeps every key it did not mention', async () => {
       downloadLyrics: false,
       futureKey: 'keep me',
     }),
-    'utf-8'
+    'utf-8',
   )
 
   const saved = await writeSettings({ frequency: 7200 })
@@ -346,7 +359,7 @@ test('a first save persists the environment, not the bare defaults', async () =>
 
   const saved = await withEnv(
     { OUTPUT_DIR: '/mnt/library', PLAYLIST_M3U_DIR: '/mnt/lists', SONG_CODEC: 'alac' },
-    () => writeSettings({ frequency: 7200 })
+    () => writeSettings({ frequency: 7200 }),
   )
   assert.equal(saved.frequency, 7200)
   assert.equal(saved.outputLocation, '/mnt/library')
@@ -365,7 +378,7 @@ test('a partial save keeps what the file only implied', async () => {
   await fsp.writeFile(
     settingsFile,
     JSON.stringify({ outputLocation: '/mnt/library', quality: 'lossless' }),
-    'utf-8'
+    'utf-8',
   )
 
   const saved = await writeSettings({ frequency: 7200 })
@@ -383,11 +396,11 @@ test('settings.json still beats the environment on a save', async () => {
   await fsp.writeFile(
     settingsFile,
     JSON.stringify({ schemaVersion: SCHEMA_VERSION, playlistM3uDir: '/mnt/chosen-in-the-ui' }),
-    'utf-8'
+    'utf-8',
   )
 
   const saved = await withEnv({ PLAYLIST_M3U_DIR: '/mnt/from-compose' }, () =>
-    writeSettings({ frequency: 7200 })
+    writeSettings({ frequency: 7200 }),
   )
   assert.equal(saved.playlistM3uDir, '/mnt/chosen-in-the-ui')
 })

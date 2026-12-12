@@ -33,11 +33,15 @@ export function PlaylistRow({
   onRemove,
   onCheck,
   busy,
+  checking,
 }: {
   playlist: Playlist
   onRemove: (url: string) => void
   onCheck: (url: string) => void
+  /** The row is being removed. */
   busy?: boolean
+  /** A check of this playlist was asked for and has not started yet. */
+  checking?: boolean
 }) {
   const status = STATUS[playlist.status] ?? STATUS.idle
   const progress = playlist.progress
@@ -46,9 +50,14 @@ export function PlaylistRow({
   const missing = playlist.missingCount ?? 0
 
   return (
-    <li className={cn('flex items-center gap-2 py-3.5 pr-2 pl-4', busy && 'pointer-events-none opacity-50')}>
+    <li
+      className={cn(
+        'flex items-center gap-2 py-3.5 pr-2 pl-4',
+        busy && 'pointer-events-none opacity-50',
+      )}
+    >
       <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 text-callout font-medium break-words">{playlist.name}</p>
+        <p className="text-callout font-medium wrap-anywhere">{playlist.name}</p>
 
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-footnote text-muted-foreground">
           <span className={cn('status', status.tone)}>{status.label}</span>
@@ -87,11 +96,14 @@ export function PlaylistRow({
           </div>
         ) : playlist.lastError ? (
           <p className={cn('row-error', playlist.status !== 'failed' && 'text-warning')}>
-            {playlist.lastError}{' '}
-            {/* The fix is one click from the reason. */}
+            {playlist.lastError} {/* The fix is one click from the reason. */}
             {/cookie|sign-in|signed in/i.test(playlist.lastError) ? (
               <Link href="/account" className="text-link text-foreground">
                 Replace cookies.txt
+              </Link>
+            ) : /\bSettings\b/.test(playlist.lastError) ? (
+              <Link href="/settings" className="text-link text-foreground">
+                Open Settings
               </Link>
             ) : (
               <Link
@@ -114,10 +126,11 @@ export function PlaylistRow({
             <Button
               variant="ghost"
               size="icon"
+              pending={checking}
               onClick={() => onCheck(playlist.url)}
-              aria-label={`Check ${playlist.name} now`}
+              aria-label={`Check this playlist now: ${playlist.name}`}
             >
-              <Refresh />
+              {checking ? null : <Refresh />}
             </Button>
           </TooltipTrigger>
           <TooltipContent side="top">Check this playlist now</TooltipContent>
@@ -129,7 +142,7 @@ export function PlaylistRow({
         <Tooltip>
           <TooltipTrigger asChild>
             <DialogTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label={`Remove ${playlist.name}`}>
+              <Button variant="ghost" size="icon" aria-label={`Remove playlist: ${playlist.name}`}>
                 <Trash />
               </Button>
             </DialogTrigger>
@@ -141,8 +154,8 @@ export function PlaylistRow({
           <DialogHeader>
             <DialogTitle>Remove “{playlist.name}”?</DialogTitle>
             <DialogDescription>
-              It is no longer checked or downloaded, and leaves this list. Music already downloaded stays on disk. The
-              playlist file moves to the <code>.trash</code> folder next to it.
+              It is no longer checked or downloaded, and leaves this list. Music already downloaded
+              stays on disk. The playlist file moves to the <code>.trash</code> folder next to it.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

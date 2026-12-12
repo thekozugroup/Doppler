@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { changeCount, getJson, message, type Snapshot } from '@/app/sync/api'
+import { changeCount, problemCount, getJson, message, type Snapshot } from '@/app/sync/api'
 
 /*
  * One copy of the playlist-sync state and one polling loop, shared by the
@@ -48,10 +48,13 @@ export async function refreshBridge(): Promise<Snapshot | null> {
 function schedule() {
   clearTimeout(timer)
   if (listeners.size === 0) return
-  timer = setTimeout(async () => {
-    if (!document.hidden) await refreshBridge()
-    schedule()
-  }, watchers > 0 ? PAGE_MS : BACKGROUND_MS)
+  timer = setTimeout(
+    async () => {
+      if (!document.hidden) await refreshBridge()
+      schedule()
+    },
+    watchers > 0 ? PAGE_MS : BACKGROUND_MS,
+  )
 }
 
 function subscribe(listener: () => void) {
@@ -80,11 +83,11 @@ export function useBridge(watch = false): BridgeState {
   return React.useSyncExternalStore(subscribe, read, readOnServer)
 }
 
-/** Pairs that need a visit: changes waiting to be applied, or a failed check. */
+/** Pairs that need a visit: changes to apply, problems to decide on, or a failed check. */
 export function pairsToReview(snapshot: Snapshot | null): number {
   if (!snapshot) return 0
-  return snapshot.pairs.filter(
-    (pair) =>
-      pair.error || changeCount(snapshot.plans.find((plan) => plan.pairId === pair.id)) > 0,
-  ).length
+  return snapshot.pairs.filter((pair) => {
+    const plan = snapshot.plans.find((item) => item.pairId === pair.id)
+    return pair.error || changeCount(plan) > 0 || problemCount(plan) > 0
+  }).length
 }

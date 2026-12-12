@@ -4,12 +4,7 @@
 import { NextResponse } from 'next/server'
 import { jsonWithEtag } from '@/lib/etag'
 import { readSettings } from '@/lib/settings'
-import {
-  buildPlaylistViews,
-  heartbeatAlive,
-  readCookieStatus,
-  readHeartbeat,
-} from '@/lib/store'
+import { buildPlaylistViews, heartbeatAlive, readCookieStatus, readHeartbeat } from '@/lib/store'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -23,7 +18,15 @@ export async function GET(request: Request) {
       readCookieStatus(),
     ])
 
-    const summary = { total: playlists.length, idle: 0, running: 0, complete: 0, partial: 0, failed: 0, songs: 0 }
+    const summary = {
+      total: playlists.length,
+      idle: 0,
+      running: 0,
+      complete: 0,
+      partial: 0,
+      failed: 0,
+      songs: 0,
+    }
     for (const playlist of playlists) {
       const status = playlist.status as keyof typeof summary
       if (status in summary && status !== 'total' && status !== 'songs') summary[status] += 1
@@ -51,8 +54,12 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The web UI could not read its status files. Check that the config folder is readable, then try again.', detail: error instanceof Error ? error.message : String(error) },
-      { status: 500 }
+      {
+        error:
+          'The web UI could not read its status files. Check that the config folder is readable, then try again.',
+        detail: error instanceof Error ? error.message : String(error),
+      },
+      { status: 500 },
     )
   }
 }

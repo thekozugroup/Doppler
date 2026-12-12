@@ -14,7 +14,8 @@ function errorDetail(error: unknown): string {
 }
 
 function validateNetscape(content: string): string | null {
-  if (!content.trim()) return 'That file is empty. Export the cookies again and upload the new file.'
+  if (!content.trim())
+    return 'That file is empty. Export the cookies again and upload the new file.'
   // A Netscape jar is 7 tab-separated fields per cookie line.
   const cookieLines = content
     .split('\n')
@@ -34,8 +35,12 @@ export async function GET() {
     return NextResponse.json(await readCookieStatus())
   } catch (error) {
     return NextResponse.json(
-      { error: 'Sign-in status could not be read. Check that the config folder is readable, then try again.', detail: errorDetail(error) },
-      { status: 500 }
+      {
+        error:
+          'Sign-in status could not be read. Check that the config folder is readable, then try again.',
+        detail: errorDetail(error),
+      },
+      { status: 500 },
     )
   }
 }
@@ -48,14 +53,21 @@ export async function POST(request: Request) {
       const file = (await request.formData()).get('file')
       if (!(file instanceof File)) {
         return NextResponse.json(
-          { error: 'Choose a cookies.txt file to upload.', detail: 'Send the export as a form field named "file".' },
-          { status: 400 }
+          {
+            error: 'Choose a cookies.txt file to upload.',
+            detail: 'Send the export as a form field named "file".',
+          },
+          { status: 400 },
         )
       }
       if (file.size > MAX_COOKIE_BYTES) {
         return NextResponse.json(
-          { error: 'That file is too large to be a cookies.txt export. Export the cookies for music.apple.com only.', detail: `${file.size} bytes exceeds the ${MAX_COOKIE_BYTES} byte limit.` },
-          { status: 413 }
+          {
+            error:
+              'That file is too large to be a cookies.txt export. Export the cookies for music.apple.com only.',
+            detail: `${file.size} bytes exceeds the ${MAX_COOKIE_BYTES} byte limit.`,
+          },
+          { status: 413 },
         )
       }
       content = await file.text()
@@ -65,14 +77,18 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json(
       { error: 'The upload could not be read. Try again.', detail: errorDetail(error) },
-      { status: 400 }
+      { status: 400 },
     )
   }
 
   if (Buffer.byteLength(content, 'utf-8') > MAX_COOKIE_BYTES) {
     return NextResponse.json(
-      { error: 'That file is too large to be a cookies.txt export. Export the cookies for music.apple.com only.', detail: `Exceeds the ${MAX_COOKIE_BYTES} byte limit.` },
-      { status: 413 }
+      {
+        error:
+          'That file is too large to be a cookies.txt export. Export the cookies for music.apple.com only.',
+        detail: `Exceeds the ${MAX_COOKIE_BYTES} byte limit.`,
+      },
+      { status: 413 },
     )
   }
   const invalid = validateNetscape(content)
@@ -91,8 +107,12 @@ export async function POST(request: Request) {
     })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The file was not saved because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
-      { status: 500 }
+      {
+        error:
+          'The file was not saved because the web UI could not write to its config folder. Check that the folder is writable, then try again.',
+        detail: errorDetail(error),
+      },
+      { status: 500 },
     )
   }
 }
@@ -116,8 +136,13 @@ export async function DELETE() {
     return NextResponse.json({ removed })
   } catch (error) {
     return NextResponse.json(
-      { error: 'The sign-in was not removed because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error), removed },
-      { status: 500 }
+      {
+        error:
+          'The sign-in was not removed because the web UI could not write to its config folder. Check that the folder is writable, then try again.',
+        detail: errorDetail(error),
+        removed,
+      },
+      { status: 500 },
     )
   }
 }

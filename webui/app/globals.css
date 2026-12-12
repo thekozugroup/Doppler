@@ -179,7 +179,7 @@
     text-rendering: optimizeLegibility;
   }
 
-  h1, h2, h3 { text-wrap: balance; font-weight: 400; }
+  h1, h2, h3 { @apply text-balance; font-weight: 400; }
 
   /* No 300ms tap delay and no double-tap zoom on controls. */
   a, button, [role="button"], input, select, textarea, label { touch-action: manipulation; }
@@ -212,7 +212,7 @@
   .icon { flex-shrink: 0; }
 
   /* Numeric readouts should not jitter as digits change. */
-  .tnum { font-variant-numeric: tabular-nums; }
+  .tnum { @apply tabular-nums; }
 
   /*
    * Page frame. Every page starts at the same left edge as the top bar. Forms
@@ -221,12 +221,14 @@
   .page { @apply flex w-full max-w-[44rem] flex-col gap-10; }
   .page-wide { @apply max-w-none; }
   /* A page whose one surface fills the window height, such as the log. */
-  .page-fill { @apply h-[calc(100dvh-12.5rem)] min-h-96 gap-4 lg:h-[calc(100dvh-10.5rem)]; }
+  .page-fill { @apply h-[calc(100dvh-12.5rem)] min-h-96 lg:h-[calc(100dvh-10.5rem)]; }
+  .nav-count { @apply inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-foreground px-1.5 text-caption font-medium text-background tabular-nums; }
+  .page-fill-body { @apply flex min-h-0 flex-1 flex-col gap-4; }
   .page-header { @apply flex flex-wrap items-end justify-between gap-x-6 gap-y-3; }
   .page-title { @apply text-title1; }
-  .page-lede { @apply mt-2 max-w-[60ch] text-subhead text-muted-foreground; text-wrap: pretty; }
+  .page-lede { @apply mt-2 max-w-[60ch] text-subhead text-muted-foreground; @apply text-pretty; }
 
-  .section-title { @apply mb-3 flex items-center gap-2 text-title3; text-wrap: balance; }
+  .section-title { @apply mb-3 flex items-center gap-2 text-title3; @apply text-balance; }
   .section-bar { @apply mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2; }
   .section-bar .section-title { @apply mb-0; }
   .section-note { @apply text-footnote text-muted-foreground; }
@@ -234,21 +236,22 @@
   /* A bordered list: the one grouping surface. */
   .group-list { @apply divide-y rounded-xl border; }
   /* The reason a row failed, under that row's text. */
-  .row-error { @apply mt-1.5 text-footnote text-destructive; text-wrap: pretty; }
+  .row-error { @apply mt-1.5 text-footnote wrap-anywhere text-destructive; @apply text-pretty; }
 
   /*
    * Status: a dot and a word. Only the dot is coloured; the word is always
    * readable text, full strength when it needs attention.
    */
-  .status { @apply inline-flex items-center gap-1.5 text-footnote text-muted-foreground; }
-  .status::before { content: ""; @apply size-1.5 shrink-0 rounded-full bg-muted-foreground; }
+  .status { @apply inline-flex items-start gap-1.5 text-footnote text-muted-foreground; }
+  /* The dot sits at the middle of the first line, also when the words wrap. */
+  .status::before { content: ""; margin-top: calc((1lh - 0.375rem) / 2); @apply size-1.5 shrink-0 rounded-full bg-muted-foreground; }
   .status-ok::before { @apply bg-success; }
   .status-warn, .status-bad, .status-busy { @apply text-foreground; }
   .status-warn::before { @apply bg-warning; }
   .status-bad::before { @apply bg-destructive; }
   .status-busy::before { @apply bg-brand; animation: pulse-dot 1.4s var(--ease-standard) infinite; }
 
-  .tab-count { @apply ml-1.5 text-caption text-muted-foreground; font-variant-numeric: tabular-nums; }
+  .tab-count { @apply ml-1.5 text-caption text-muted-foreground; @apply tabular-nums; }
   .text-link { @apply underline underline-offset-4 decoration-muted-foreground/60 hover:decoration-foreground; }
 
   /* A notice states one problem and offers one fix. */
@@ -256,9 +259,9 @@
   .notice-body { @apply flex min-w-0 flex-1 items-start gap-3; }
   .notice-body > svg { @apply mt-0.5 size-4.5 text-warning; }
   .notice-title { @apply text-callout font-medium; }
-  .notice-detail { @apply mt-0.5 text-footnote text-muted-foreground; text-wrap: pretty; }
+  .notice-detail { @apply mt-0.5 text-footnote text-muted-foreground; @apply text-pretty; }
 
-  .banner { @apply mb-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-subhead; }
+  .banner { @apply mb-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-subhead wrap-anywhere; }
   .banner > svg { @apply mt-0.5 size-4; }
   .banner-error { @apply border-destructive/50 text-destructive; }
   .banner-close { @apply -my-1.5 -mr-2 text-muted-foreground; }
@@ -266,8 +269,8 @@
   .connection-list { @apply grid divide-y rounded-xl border md:grid-cols-3 md:divide-x md:divide-y-0; }
   .connection { @apply flex min-w-0 items-center gap-3 px-4 py-3.5; }
 
-  .empty-state { @apply flex flex-col items-start gap-4 rounded-xl border border-dashed px-5 py-6; }
-  .empty-state p { @apply max-w-[60ch] text-subhead text-muted-foreground; text-wrap: pretty; }
+  .empty-state { @apply flex flex-col items-start gap-4 rounded-xl border border-dashed px-4 py-6; }
+  .empty-state p { @apply max-w-[60ch] text-subhead text-muted-foreground; @apply text-pretty; }
   .empty-state .empty-title { @apply text-callout font-medium text-foreground; }
 
   .pair-row { @apply flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:gap-6; }
@@ -275,15 +278,15 @@
   .pair-route > [translate] { @apply whitespace-nowrap; }
   .pair-facts { @apply mt-1 text-footnote text-muted-foreground; }
   .pair-actions { @apply flex shrink-0 flex-wrap items-center gap-2; }
-  .pair-problems { @apply flex items-center gap-1.5 text-footnote; font-variant-numeric: tabular-nums; }
+  .pair-problems { @apply flex items-center gap-1.5 text-footnote; @apply tabular-nums; }
   .pair-problems svg { @apply text-warning; }
 
   .event-row { @apply flex items-start gap-3 px-4 py-3 text-subhead; }
 
   .form-legend { @apply mb-2 text-subhead font-medium; }
-  .form-help { @apply text-footnote text-muted-foreground; text-wrap: pretty; }
+  .form-help { @apply text-footnote text-muted-foreground; @apply text-pretty; }
   .form-help code, .inline-note code { @apply text-foreground; }
-  .form-error { @apply text-subhead text-destructive; }
+  .form-error { @apply text-subhead wrap-anywhere text-destructive; }
   .form-result { @apply flex items-start gap-2 text-subhead text-success; }
   .inline-note { @apply rounded-lg bg-muted px-3 py-2.5 text-footnote; }
   .choice { @apply flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-subhead transition-colors duration-150 hover:bg-muted; }
@@ -292,7 +295,6 @@
   .choice input { accent-color: var(--foreground); }
   /* Setting rows inside a dialog: ruled, with no box of their own. */
   .option-list { @apply divide-y border-y; }
-  .option-list > * { @apply px-0; }
 
   .track-title { @apply text-subhead font-medium break-words; }
   .track-meta { @apply text-footnote break-words text-muted-foreground; }
@@ -310,14 +312,14 @@
   .review-row { @apply grid gap-x-6 gap-y-2 border-t py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]; content-visibility: auto; contain-intrinsic-size: auto 4.5rem; }
   .review-target { @apply min-w-0; }
   .review-actions { @apply mt-2 flex flex-wrap items-center gap-2; }
-  .review-empty { @apply py-10 text-center text-subhead text-muted-foreground; text-wrap: balance; }
+  .review-empty { @apply py-10 text-center text-subhead text-muted-foreground; @apply text-balance; }
   .review-footer { @apply flex flex-wrap items-center justify-end gap-2 border-t pt-4; }
   .review-footer > p { @apply mr-auto basis-full sm:basis-auto; }
   .review-label { @apply basis-full text-caption text-muted-foreground; }
 
   .compare-summary { @apply flex flex-wrap items-end justify-between gap-4 border-y py-3; }
-  .compare-summary p { @apply text-footnote text-muted-foreground; font-variant-numeric: tabular-nums; }
-  .compare-service { @apply text-caption text-muted-foreground sm:hidden; }
+  .compare-summary p { @apply text-footnote text-muted-foreground; @apply tabular-nums; }
+  .compare-service { @apply block text-caption text-muted-foreground sm:hidden; }
   .compare-table { @apply w-full border-collapse text-left; }
   .compare-table th { @apply sticky top-0 z-10 bg-popover px-2 py-2 text-caption font-medium text-muted-foreground; }
   .compare-table td { @apply border-t px-2 py-2 align-top text-footnote; }
@@ -326,8 +328,17 @@
   .compare-moved .compare-state, .compare-missing .compare-state, .compare-extra .compare-state { @apply text-foreground; }
 }
 
-/* Sonner draws a shadow under each toast; this interface has none. */
+/*
+ * Rules below sit outside the layers on purpose, so they win over a utility
+ * class or a library stylesheet.
+ */
+
+/* Setting rows in a dialog line up with the dialog's edge, not a box's padding. */
+.option-list > * { padding-inline: 0; }
+
+/* Sonner draws a shadow under each toast and greys its second line; this interface uses neither. */
 .toast-flat[data-sonner-toast][data-styled='true'] { box-shadow: none; }
+.toast-flat[data-sonner-toast] [data-description] { color: var(--muted-foreground); }
 
 /*
  * A short window (a phone on its side, or a page zoomed to 400%) has no room
@@ -372,4 +383,25 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* The chosen recording can be long: it wraps, and the field grows with it.
+   Unlayered, because the field's fixed height and one-line value are utilities. */
+.review-select {
+  width: 100%;
+  flex-basis: 100%;
+  height: auto;
+  min-height: 2.5rem;
+  padding-block: 0.5rem;
+  text-align: left;
+  font-size: var(--text-footnote);
+  line-height: var(--text-footnote--line-height);
+}
+.review-select > span {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+@media (pointer: coarse) {
+  .review-select { min-height: 2.75rem; }
 }

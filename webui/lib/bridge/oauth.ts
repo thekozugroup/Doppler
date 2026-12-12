@@ -18,14 +18,9 @@ export function oauthConfig(): {
   const url = new URL(base)
   if (
     url.protocol !== 'https:' &&
-    !(
-      url.protocol === 'http:' &&
-      ['localhost', '127.0.0.1'].includes(url.hostname)
-    )
+    !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))
   )
-    throw new Error(
-      'WEBUI_BASE_URL must use HTTPS, or HTTP on localhost for development.',
-    )
+    throw new Error('WEBUI_BASE_URL must use HTTPS, or HTTP on localhost for development.')
   return {
     clientId,
     clientSecret,
@@ -36,9 +31,9 @@ export function beginOAuth(): { url: string; cookie: string } {
   const config = oauthConfig()
   const state = randomBytes(32).toString('base64url')
   const verifier = randomBytes(48).toString('base64url')
-  const cookie = Buffer.from(
-    JSON.stringify({ state, verifier, at: Date.now() }),
-  ).toString('base64url')
+  const cookie = Buffer.from(JSON.stringify({ state, verifier, at: Date.now() })).toString(
+    'base64url',
+  )
   const query = new URLSearchParams({
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
@@ -55,11 +50,7 @@ export function beginOAuth(): { url: string; cookie: string } {
     cookie,
   }
 }
-export async function finishOAuth(
-  code: string,
-  state: string,
-  cookie: string,
-): Promise<void> {
+export async function finishOAuth(code: string, state: string, cookie: string): Promise<void> {
   let flow: { state?: string; verifier?: string; at?: number } | null
   try {
     flow = JSON.parse(Buffer.from(cookie, 'base64url').toString('utf8'))
@@ -99,9 +90,7 @@ export async function finishOAuth(
       'Google could not complete sign-in. Check the OAuth client settings and reconnect.',
     )
   const token = (await response.json().catch(() => {
-    throw new Error(
-      'Google returned an unreadable sign-in response. Try connecting again.',
-    )
+    throw new Error('Google returned an unreadable sign-in response. Try connecting again.')
   })) as {
     access_token?: string
     refresh_token?: string
@@ -114,12 +103,9 @@ export async function finishOAuth(
     typeof token.expires_in !== 'number' ||
     !Number.isFinite(token.expires_in) ||
     token.expires_in <= 0 ||
-    (token.refresh_token !== undefined &&
-      typeof token.refresh_token !== 'string')
+    (token.refresh_token !== undefined && typeof token.refresh_token !== 'string')
   )
-    throw new Error(
-      'Google did not provide a session. Reconnect YouTube Music.',
-    )
+    throw new Error('Google did not provide a session. Reconnect YouTube Music.')
   await locked(async () => {
     const credentials = await readCredentials()
     credentials.youtube = {

@@ -17,8 +17,12 @@ export async function GET() {
     return NextResponse.json(await readSettings())
   } catch (error) {
     return NextResponse.json(
-      { error: 'Settings could not be read. Check that the config folder is readable, then try again.', detail: errorDetail(error) },
-      { status: 500 }
+      {
+        error:
+          'Settings could not be read. Check that the config folder is readable, then try again.',
+        detail: errorDetail(error),
+      },
+      { status: 500 },
     )
   }
 }
@@ -29,8 +33,11 @@ export async function POST(request: Request) {
     payload = await request.json()
   } catch (error) {
     return NextResponse.json(
-      { error: 'The web UI could not read that request. Reload the page, then try again.', detail: errorDetail(error) },
-      { status: 400 }
+      {
+        error: 'The web UI could not read that request. Reload the page, then try again.',
+        detail: errorDetail(error),
+      },
+      { status: 400 },
     )
   }
 
@@ -38,7 +45,7 @@ export async function POST(request: Request) {
   if (errors.length) {
     return NextResponse.json(
       { error: `These settings were not saved: ${errors.join('; ')}.`, detail: errors.join('; ') },
-      { status: 400 }
+      { status: 400 },
     )
   }
 
@@ -55,8 +62,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ...saved, reloadRequested })
   } catch (error) {
     return NextResponse.json(
-      { error: 'Settings were not saved because the web UI could not write to its config folder. Check that the folder is writable, then try again.', detail: errorDetail(error) },
-      { status: 500 }
+      {
+        error:
+          'Settings were not saved because the web UI could not write to its config folder. Check that the folder is writable, then try again.',
+        detail: errorDetail(error),
+      },
+      { status: 500 },
     )
   }
 }

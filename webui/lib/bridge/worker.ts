@@ -29,24 +29,17 @@ while (!stopping) {
         continue
       if (
         pair.enabled &&
-        (!pair.checkedAt ||
-          Date.now() - Date.parse(pair.checkedAt) >= pair.interval * 1000)
+        (!pair.checkedAt || Date.now() - Date.parse(pair.checkedAt) >= pair.interval * 1000)
       ) {
         try {
           await runScheduled(pair.id)
         } catch (error) {
-          console.error(
-            error instanceof Error ? error.message : 'Playlist check failed.',
-          )
+          console.error(error instanceof Error ? error.message : 'Playlist check failed.')
         }
       }
     }
   } catch (error) {
-    console.error(
-      error instanceof Error
-        ? error.message
-        : 'Watcher could not read sync state.',
-    )
+    console.error(error instanceof Error ? error.message : 'Watcher could not read sync state.')
   }
   for (let second = 0; second < 30 && !stopping; second++)
     await new Promise((resolve) => setTimeout(resolve, 1000))

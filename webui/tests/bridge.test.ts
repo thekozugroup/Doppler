@@ -5,21 +5,12 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Pair, Track } from '../lib/bridge/types.ts'
 import type { MusicProvider } from '../lib/bridge/providers.ts'
-import {
-  chooseMatch,
-  fingerprint,
-  normalize,
-  sameTrack,
-} from '../lib/bridge/matching.ts'
+import { chooseMatch, fingerprint, normalize, sameTrack } from '../lib/bridge/matching.ts'
 
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gamdl-bridge-'))
 process.env.CONFIG_DIR = directory
-const { buildPlan, previewPair, applyPlan, resolveMatch } = await import(
-  '../lib/bridge/engine.ts'
-)
-const { readState, saveState, locked, saveCredentials } = await import(
-  '../lib/bridge/storage.ts'
-)
+const { buildPlan, previewPair, applyPlan, resolveMatch } = await import('../lib/bridge/engine.ts')
+const { readState, saveState, locked, saveCredentials } = await import('../lib/bridge/storage.ts')
 after(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
@@ -58,9 +49,7 @@ class FakeProvider implements MusicProvider {
     return [...this.records]
   }
   async search(source: Track) {
-    return this.catalog.filter(
-      (t) => normalize(t.title) === normalize(source.title),
-    )
+    return this.catalog.filter((t) => normalize(t.title) === normalize(source.title))
   }
   async add(_id: string, target: Track) {
     if (this.failAdd) throw new Error('Service unavailable')
@@ -77,20 +66,11 @@ beforeEach(async () => {
   await saveState({ pairs: [{ ...pair }], plans: [], events: [] })
 })
 test('matching preserves distinct recordings and refuses ties', () => {
-  assert.equal(
-    normalize('Beyoncé – Halo (Official Music Video)'),
-    'beyonce halo',
-  )
+  assert.equal(normalize('Beyoncé – Halo (Official Music Video)'), 'beyonce halo')
   assert.equal(sameTrack(track('a', 'Song'), track('b', 'Song (Live)')), false)
   const source = track('source', 'Halo')
-  assert.equal(
-    chooseMatch(source, [track('a', 'Halo'), track('b', 'Halo')]).target,
-    undefined,
-  )
-  assert.equal(
-    chooseMatch(source, [track('a', 'Halo', 'Other artist')]).target,
-    undefined,
-  )
+  assert.equal(chooseMatch(source, [track('a', 'Halo'), track('b', 'Halo')]).target, undefined)
+  assert.equal(chooseMatch(source, [track('a', 'Halo', 'Other artist')]).target, undefined)
   assert.equal(
     chooseMatch({ ...source, isrc: 'US123' }, [
       { ...track('a', 'Different metadata'), isrc: 'us123' },
@@ -132,18 +112,13 @@ test('additions-only mode never offers removals', async () => {
 test('Apple Music removal limitations block applying the plan', async () => {
   const apple = new FakeProvider([track('old')])
   apple.canRemove = false
-  const plan = await buildPlan(
-    { ...pair, source: 'youtube' },
-    new FakeProvider([]),
-    apple,
-  )
+  const plan = await buildPlan({ ...pair, source: 'youtube' }, new FakeProvider([]), apple)
   assert.match(plan.blocked || '', /does not let apps remove/)
 })
 test('applying a preview writes only the destination and cannot be repeated', async () => {
   const source = new FakeProvider([track('one')])
   const destination = new FakeProvider([track('old')], [track('yt-one', 'one')])
-  const factory = async (provider: string) =>
-    provider === 'apple' ? source : destination
+  const factory = async (provider: string) => (provider === 'apple' ? source : destination)
   const plan = await previewPair(pair.id, factory)
   await applyPlan(plan.id, factory)
   assert.deepEqual(source.added, [])
@@ -156,8 +131,7 @@ test('applying a preview writes only the destination and cannot be repeated', as
 test('a stale preview refuses all writes', async () => {
   const source = new FakeProvider([track('one')])
   const destination = new FakeProvider([], [track('yt-one', 'one')])
-  const factory = async (provider: string) =>
-    provider === 'apple' ? source : destination
+  const factory = async (provider: string) => (provider === 'apple' ? source : destination)
   const plan = await previewPair(pair.id, factory)
   source.records.push(track('new'))
   await assert.rejects(applyPlan(plan.id, factory), /has changed since/)
@@ -166,8 +140,7 @@ test('a stale preview refuses all writes', async () => {
 test('unmatched recordings prevent destructive application', async () => {
   const source = new FakeProvider([track('one')])
   const destination = new FakeProvider([track('old')])
-  const factory = async (provider: string) =>
-    provider === 'apple' ? source : destination
+  const factory = async (provider: string) => (provider === 'apple' ? source : destination)
   const plan = await previewPair(pair.id, factory)
   await assert.rejects(applyPlan(plan.id, factory), /Choose a recording/)
   assert.deepEqual(destination.removed, [])
@@ -176,29 +149,19 @@ test('failed additions stop removals and persist the partial outcome', async () 
   const source = new FakeProvider([track('one')])
   const destination = new FakeProvider([track('old')], [track('yt-one', 'one')])
   destination.failAdd = true
-  const factory = async (provider: string) =>
-    provider === 'apple' ? source : destination
+  const factory = async (provider: string) => (provider === 'apple' ? source : destination)
   const plan = await previewPair(pair.id, factory)
-  await assert.rejects(
-    applyPlan(plan.id, factory),
-    /Stopped after adding 0 and removing 0/,
-  )
+  await assert.rejects(applyPlan(plan.id, factory), /Stopped after adding 0 and removing 0/)
   assert.deepEqual(destination.removed, [])
   assert.equal((await readState()).plans[0].state, 'failed')
 })
 test('manual recording choices only accept preview candidates and rotate approval ID', async () => {
   const source = new FakeProvider([track('one')])
-  const destination = new FakeProvider(
-    [],
-    [track('a', 'one'), track('b', 'one')],
-  )
+  const destination = new FakeProvider([], [track('a', 'one'), track('b', 'one')])
   const plan = await previewPair(pair.id, async (provider) =>
     provider === 'apple' ? source : destination,
   )
-  await assert.rejects(
-    resolveMatch(plan.id, 'one', 'injected-id'),
-    /search results/,
-  )
+  await assert.rejects(resolveMatch(plan.id, 'one', 'injected-id'), /search results/)
   const resolved = await resolveMatch(plan.id, 'one', 'b')
   assert.notEqual(resolved.id, plan.id)
   assert.equal(resolved.additions[0].target?.id, 'b')
@@ -214,20 +177,13 @@ test('lock fails closed instead of allowing simultaneous remote writes', async (
 test('credentials and sync state are private on disk', async () => {
   await saveCredentials({})
   assert.equal(
-    (await fs.stat(path.join(directory, 'bridge', 'credentials.json'))).mode &
-      0o777,
+    (await fs.stat(path.join(directory, 'bridge', 'credentials.json'))).mode & 0o777,
     0o600,
   )
-  assert.equal(
-    (await fs.stat(path.join(directory, 'bridge', 'state.json'))).mode & 0o777,
-    0o600,
-  )
+  assert.equal((await fs.stat(path.join(directory, 'bridge', 'state.json'))).mode & 0o777, 0o600)
 })
 test('fingerprints detect reordering and playlist entry replacement', () => {
-  assert.notEqual(
-    fingerprint([track('a'), track('b')]),
-    fingerprint([track('b'), track('a')]),
-  )
+  assert.notEqual(fingerprint([track('a'), track('b')]), fingerprint([track('b'), track('a')]))
   assert.notEqual(
     fingerprint([{ ...track('a'), entryId: 'old' }]),
     fingerprint([{ ...track('a'), entryId: 'new' }]),

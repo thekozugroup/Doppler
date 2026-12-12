@@ -22,11 +22,11 @@ function Toaster(props: React.ComponentProps<typeof Sonner>) {
       // The variables above follow the page theme by themselves.
       theme="light"
       style={TOKENS}
+      // Clear of the tab bar that sits at the bottom of narrower windows.
+      offset={{ bottom: '5rem' }}
+      mobileOffset={{ bottom: 'calc(4.5rem + env(safe-area-inset-bottom))' }}
       toastOptions={{
-        classNames: {
-          toast: 'toast-flat',
-          description: 'toast-description',
-        },
+        classNames: { toast: 'toast-flat' },
       }}
       {...props}
     />

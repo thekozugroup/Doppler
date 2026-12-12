@@ -21,7 +21,7 @@ export async function GET() {
   } catch (error) {
     return NextResponse.json(
       { ok: false, detail: error instanceof Error ? error.message : String(error) },
-      { status: 500 }
+      { status: 500 },
     )
   }
 }

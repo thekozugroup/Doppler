@@ -25,8 +25,7 @@ async function read<T>(response: Response, fallback: string): Promise<T> {
     throw new Error('Your session ended. Sign in again.')
   }
   const body = await response.json().catch(() => null)
-  if (!response.ok || body === null)
-    throw new Error((body && body.error) || fallback)
+  if (!response.ok || body === null) throw new Error((body && body.error) || fallback)
   return body as T
 }
 export async function getJson<T>(query = ''): Promise<T> {

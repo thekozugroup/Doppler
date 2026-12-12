@@ -8,12 +8,23 @@ import path from 'path'
 const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'gamdl-store-'))
 process.env.CONFIG_DIR = tmpRoot
 
-const { addPlaylistUrl, readNameCache, readPlaylistUrls, removePlaylistUrl, scanM3uDir, writeNameCacheEntry, writePlaylistUrls } =
-  await import('../lib/store.ts')
+const {
+  addPlaylistUrl,
+  readNameCache,
+  readPlaylistUrls,
+  removePlaylistUrl,
+  scanM3uDir,
+  writeNameCacheEntry,
+  writePlaylistUrls,
+} = await import('../lib/store.ts')
 
 const PLAYLISTS_FILE = path.join(tmpRoot, 'playlists.txt')
 
-const HEADER = ['# Apple Music playlists, one per line.', '# Lines starting with # are ignored.', '']
+const HEADER = [
+  '# Apple Music playlists, one per line.',
+  '# Lines starting with # are ignored.',
+  '',
+]
 const A = 'https://music.apple.com/us/playlist/chill/pl.aaaa1111'
 const B = 'https://music.apple.com/us/playlist/focus/pl.bbbb2222'
 

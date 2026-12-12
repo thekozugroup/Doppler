@@ -131,7 +131,9 @@ function asPath(value: unknown, fallback: string): string {
 
 function normalizeLyricsFormat(value: unknown, fallback: string): string {
   // The legacy 'txt' value has no gamdl equivalent; translate rather than fail.
-  const text = String(value ?? '').trim().toLowerCase()
+  const text = String(value ?? '')
+    .trim()
+    .toLowerCase()
   if (text === 'txt') return 'lrc'
   return asChoice(text, LYRICS_FORMATS, fallback)
 }
@@ -144,7 +146,10 @@ function templatesFromOutputStructure(structure: string): Partial<SettingsV2> {
     .split('/')
     .filter((p) => p.trim())
   if (parts.length < 2) return {}
-  const folder = parts.slice(0, -1).join('/').replace(/\{artist\}/g, '{album_artist}')
+  const folder = parts
+    .slice(0, -1)
+    .join('/')
+    .replace(/\{artist\}/g, '{album_artist}')
   const filePart = parts[parts.length - 1]
   const single = filePart.includes('{track') ? filePart : '{track:02d} ' + filePart
   const multi = single.includes('{disc}') ? single : '{disc}-' + single.replace(/^\s+/, '')
@@ -193,13 +198,15 @@ export function envSettings(env: NodeJS.ProcessEnv = process.env): SettingsV2 {
   if (language !== undefined) out.language = language.trim()
 
   const downloadMode = get('DOWNLOAD_MODE')
-  if (downloadMode !== undefined) out.downloadMode = asChoice(downloadMode, DOWNLOAD_MODES, out.downloadMode)
+  if (downloadMode !== undefined)
+    out.downloadMode = asChoice(downloadMode, DOWNLOAD_MODES, out.downloadMode)
 
   const songCodec = get('SONG_CODEC')
   if (songCodec !== undefined) out.songCodec = asChoice(songCodec, SONG_CODECS, out.songCodec)
 
   const lyricsFormat = get('LYRICS_FORMAT')
-  if (lyricsFormat !== undefined) out.lyricsFormat = normalizeLyricsFormat(lyricsFormat, out.lyricsFormat)
+  if (lyricsFormat !== undefined)
+    out.lyricsFormat = normalizeLyricsFormat(lyricsFormat, out.lyricsFormat)
 
   const concurrency = get('CONCURRENCY')
   if (concurrency !== undefined) out.concurrency = asInt(concurrency, out.concurrency, 1, 8)
@@ -223,7 +230,8 @@ export function envSettings(env: NodeJS.ProcessEnv = process.env): SettingsV2 {
   }
 
   const outputStructure = get('OUTPUT_STRUCTURE')
-  if (outputStructure !== undefined) Object.assign(out, templatesFromOutputStructure(outputStructure))
+  if (outputStructure !== undefined)
+    Object.assign(out, templatesFromOutputStructure(outputStructure))
 
   return out
 }
@@ -262,14 +270,21 @@ export function normalizeSettings(input: unknown): SettingsV2 {
     if (has(key)) (out[key] as string) = String(data[key]).trim()
   }
 
-  if (has('downloadMode')) out.downloadMode = asChoice(data.downloadMode, DOWNLOAD_MODES, out.downloadMode)
-  if (has('coverFormat')) out.coverFormat = asChoice(data.coverFormat, COVER_FORMATS, out.coverFormat)
-  if (has('lyricsFormat')) out.lyricsFormat = normalizeLyricsFormat(data.lyricsFormat, out.lyricsFormat)
+  if (has('downloadMode'))
+    out.downloadMode = asChoice(data.downloadMode, DOWNLOAD_MODES, out.downloadMode)
+  if (has('coverFormat'))
+    out.coverFormat = asChoice(data.coverFormat, COVER_FORMATS, out.coverFormat)
+  if (has('lyricsFormat'))
+    out.lyricsFormat = normalizeLyricsFormat(data.lyricsFormat, out.lyricsFormat)
   if (has('coverSize')) out.coverSize = asInt(data.coverSize, out.coverSize, 64, 10000)
   if (has('truncate')) out.truncate = asInt(data.truncate, out.truncate ?? 0, 20, 255)
   if (has('concurrency')) out.concurrency = asInt(data.concurrency, out.concurrency, 1, 8)
   if (has('autoUpdateInterval')) {
-    out.autoUpdateInterval = asInt(data.autoUpdateInterval, out.autoUpdateInterval, MIN_UPDATE_INTERVAL)
+    out.autoUpdateInterval = asInt(
+      data.autoUpdateInterval,
+      out.autoUpdateInterval,
+      MIN_UPDATE_INTERVAL,
+    )
   }
 
   const boolKeys: Array<keyof SettingsV2> = [
@@ -298,7 +313,11 @@ export function normalizeSettings(input: unknown): SettingsV2 {
   }
   if (codec) out.songCodec = codec
 
-  if (has('outputStructure') && !('albumFolderTemplate' in data) && !('singleDiscFileTemplate' in data)) {
+  if (
+    has('outputStructure') &&
+    !('albumFolderTemplate' in data) &&
+    !('singleDiscFileTemplate' in data)
+  ) {
     Object.assign(out, templatesFromOutputStructure(String(data.outputStructure)))
   }
 
@@ -321,12 +340,16 @@ export function validateSettingsInput(input: unknown): string[] {
   }
   const fileFormat = 'fileFormat' in data ? String(data.fileFormat).trim().toLowerCase() : ''
   if (fileFormat === 'mp3' || fileFormat === 'flac') {
-    errors.push(`${fileFormat.toUpperCase()} files cannot be made from Apple Music, which supplies M4A. Choose an audio quality instead`)
+    errors.push(
+      `${fileFormat.toUpperCase()} files cannot be made from Apple Music, which supplies M4A. Choose an audio quality instead`,
+    )
   }
   if ('songCodec' in data && data.songCodec !== '' && data.songCodec !== null) {
     const codec = String(data.songCodec).trim().toLowerCase()
     if (!(SONG_CODECS as readonly string[]).includes(codec)) {
-      errors.push(`the audio quality "${codec}" is not available. Choose one of ${SONG_CODECS.join(', ')}`)
+      errors.push(
+        `the audio quality "${codec}" is not available. Choose one from the Audio quality list in Settings`,
+      )
     }
   }
   return errors

@@ -115,16 +115,23 @@ export function SettingSwitch({
   description,
   checked,
   onChange,
+  error,
 }: {
   label: string
   description?: React.ReactNode
   checked: boolean
   onChange: (value: boolean) => void
+  error?: string
 }) {
   const id = React.useId()
   return (
-    <SettingRow label={label} description={description} htmlFor={id} inline>
-      <Switch id={id} aria-describedby={description ? `${id}-description` : undefined} checked={checked} onCheckedChange={onChange} />
+    <SettingRow label={label} description={description} htmlFor={id} error={error} inline>
+      <Switch
+        id={id}
+        aria-describedby={description ? `${id}-description` : undefined}
+        checked={checked}
+        onCheckedChange={onChange}
+      />
     </SettingRow>
   )
 }
@@ -132,25 +139,19 @@ export function SettingSwitch({
 /*
  * A segmented picker, built as a radiogroup so the selected option is
  * announced and not only shown by its fill. Inside a SettingRow it takes its
- * name and description from the row; elsewhere pass `label`.
+ * name and description from the row; elsewhere pass `labelledBy`.
  */
 export function SegmentedControl<T extends string>({
-  label,
   value,
   options,
   onChange,
-  columns,
   labelledBy,
-  describedBy,
 }: {
-  label?: string
-  /** The id of visible text that names the group, when it is not in a SettingRow. */
-  labelledBy?: string
   value: T
   options: { value: T; label: string; hint?: string }[]
   onChange: (value: T) => void
-  columns?: boolean
-  describedBy?: string
+  /** The id of visible text that names the group, when it is not in a SettingRow. */
+  labelledBy?: string
 }) {
   const groupId = React.useId()
   const row = React.useContext(RowIds)
@@ -180,19 +181,16 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       role="radiogroup"
-      aria-label={labelledBy || row.labelledBy ? undefined : label}
       aria-labelledby={labelledBy ?? row.labelledBy}
-      aria-describedby={describedBy ?? row.describedBy}
+      aria-describedby={row.describedBy}
       className={cn(
         'max-w-full gap-1 rounded-3xl bg-muted p-1',
         // A row of many options does not fit a phone: even columns there.
-        columns
-          ? 'flex w-full flex-col'
-          : options.length > 4
-            ? 'grid grid-cols-3 sm:inline-flex'
-            : options.length > 3
-              ? 'grid grid-cols-2 min-[23rem]:inline-flex'
-              : 'inline-flex',
+        options.length > 4
+          ? 'grid grid-cols-3 sm:inline-flex'
+          : options.length > 3
+            ? 'grid grid-cols-2 min-[23rem]:inline-flex'
+            : 'inline-flex',
       )}
     >
       {options.map((option, index) => {
@@ -245,8 +243,6 @@ export function NumberField({
   onCommit,
   min,
   max,
-  suffix,
-  className,
 }: {
   id?: string
   describedBy?: string
@@ -254,8 +250,6 @@ export function NumberField({
   onCommit: (value: number) => void
   min?: number
   max?: number
-  suffix?: string
-  className?: string
 }) {
   const [draft, setDraft] = React.useState(String(value))
   const [editing, setEditing] = React.useState(false)
@@ -279,24 +273,21 @@ export function NumberField({
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <Input
-        id={id}
-        type="number"
-        inputMode="numeric"
-        aria-describedby={describedBy}
-        value={draft}
-        min={min}
-        max={max}
-        onFocus={() => setEditing(true)}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-        }}
-        className={cn('tnum w-20', className)}
-      />
-      {suffix ? <span className="text-footnote text-muted-foreground">{suffix}</span> : null}
-    </div>
+    <Input
+      id={id}
+      type="number"
+      inputMode="numeric"
+      aria-describedby={describedBy}
+      value={draft}
+      min={min}
+      max={max}
+      onFocus={() => setEditing(true)}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+      className="tnum w-20"
+    />
   )
 }

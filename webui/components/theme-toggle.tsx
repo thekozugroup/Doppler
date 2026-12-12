@@ -49,7 +49,10 @@ export function ThemeToggle() {
     return () => query.removeEventListener('change', onChange)
   }, [mode])
 
-  const index = Math.max(0, MODES.findIndex((m) => m.value === mode))
+  const index = Math.max(
+    0,
+    MODES.findIndex((m) => m.value === mode),
+  )
   const active = MODES[index]
   const next = MODES[(index + 1) % MODES.length]
   const Icon = active.icon

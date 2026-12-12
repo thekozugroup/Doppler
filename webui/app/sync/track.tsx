@@ -1,6 +1,7 @@
 import { BadgeCheck, Check, WarningTriangle } from '@/components/icons'
 import { releaseLine } from '@/lib/bridge/era'
 import type { Track, Verdict } from '@/lib/bridge/types'
+import { cn } from '@/lib/utils'
 
 /** Title, then artist and release on one quieter line. */
 export function TrackText({ track, fallback }: { track?: Track; fallback?: string }) {
@@ -11,7 +12,7 @@ export function TrackText({ track, fallback }: { track?: Track; fallback?: strin
       <p className="track-title">{track.title}</p>
       <p className="track-meta">
         {track.artist || 'Unknown artist'}
-        {release && <span> · {release}</span>}
+        {release ? <span> · {release}</span> : null}
       </p>
     </div>
   )
@@ -23,23 +24,19 @@ export function VerdictNote({ verdict }: { verdict?: Verdict }) {
   const original = [verdict.originalAlbum, verdict.originalYear].filter(Boolean).join(', ')
   if (verdict.status === 'suspect')
     return (
-      <p className={`verdict ${verdict.accepted ? 'verdict-kept' : 'verdict-suspect'}`}>
+      <p className={cn('verdict', verdict.accepted ? 'verdict-kept' : 'verdict-suspect')}>
         <WarningTriangle />
         <span>
           {verdict.accepted ? 'Kept anyway: ' : 'Not the original release: '}
           {verdict.issues.join(', ').toLowerCase() || 'flagged'}
-          {original && `. Original: ${original}`}
-          {verdict.by === 'model' && ' (verifier model)'}
+          {original ? `. Original: ${original}` : null}
+          {verdict.by === 'model' ? ' (verifier model)' : null}
         </span>
       </p>
     )
   return (
     <p className="verdict verdict-ok">
-      {verdict.status === 'verified' ? (
-        <BadgeCheck />
-      ) : (
-        <Check />
-      )}
+      {verdict.status === 'verified' ? <BadgeCheck /> : <Check />}
       <span>
         {verdict.status === 'verified'
           ? `Original release confirmed by the verifier model${original ? ` (${original})` : ''}`

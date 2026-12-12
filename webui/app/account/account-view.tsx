@@ -9,7 +9,6 @@ import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -18,7 +17,9 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { refreshStatus } from '@/hooks/use-status'
 import { api, ApiError, type CookieState } from '@/lib/api'
+import { focusContent } from '@/lib/focus'
 import { formatRelativeInline } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -30,6 +31,10 @@ export function AccountPage() {
   const [uploadError, setUploadError] = React.useState('')
   const [uploaded, setUploaded] = React.useState<'' | 'checking' | 'saved'>('')
   const inputRef = React.useRef<HTMLInputElement>(null)
+  // The confirmation stays open while the removal runs, and shows why it failed.
+  const [confirming, setConfirming] = React.useState(false)
+  const [removing, setRemoving] = React.useState(false)
+  const [removeError, setRemoveError] = React.useState('')
 
   const load = React.useCallback(async () => {
     try {
@@ -58,7 +63,8 @@ export function AccountPage() {
         () => false,
       )
       setUploaded(started ? 'checking' : 'saved')
-      await load()
+      // The top bar and Library read the sign-in state from the shared status.
+      await Promise.all([load(), refreshStatus()])
     } catch (err) {
       setUploadError(
         err instanceof ApiError
@@ -72,20 +78,31 @@ export function AccountPage() {
   }
 
   const remove = async () => {
+    setRemoving(true)
+    setRemoveError('')
     try {
       await api.deleteCookies()
       setUploaded('')
+      await Promise.all([load(), refreshStatus()])
+      setConfirming(false)
       toast.success('Sign-in removed')
-      await load()
+      // The button that opened the dialog is gone, so focus moves to the page content.
+      focusContent()
     } catch (err) {
-      toast.error('The sign-in was not removed', {
-        description: err instanceof ApiError ? err.message : undefined,
-      })
+      setRemoveError(
+        err instanceof ApiError
+          ? err.message
+          : 'The sign-in was not removed, because the web UI did not answer. Try again.',
+      )
+    } finally {
+      setRemoving(false)
     }
   }
 
   const expiring =
-    typeof state?.daysUntilExpiry === 'number' && state.daysUntilExpiry >= 0 && state.daysUntilExpiry < 7
+    typeof state?.daysUntilExpiry === 'number' &&
+    state.daysUntilExpiry >= 0 &&
+    state.daysUntilExpiry < 7
   const expired = state?.expired ?? false
   const healthy = state?.exists && !expired
 
@@ -107,7 +124,9 @@ export function AccountPage() {
       <section aria-label="Sign-in status" className="flex flex-col gap-4">
         {loadError && !state ? (
           <div role="alert">
-            <p className="status status-bad text-callout font-medium">Sign-in status could not be loaded</p>
+            <p className="status status-bad text-callout font-medium">
+              Sign-in status could not be loaded
+            </p>
             <p className="form-help mt-1">{loadError}</p>
             <Button variant="secondary" className="mt-3" onClick={() => void load()}>
               Try again
@@ -116,7 +135,7 @@ export function AccountPage() {
         ) : !state ? (
           <Skeleton className="h-12" />
         ) : (
-          <div role="status">
+          <div>
             <p
               className={cn(
                 'status text-callout font-medium',
@@ -156,43 +175,59 @@ export function AccountPage() {
           />
           <Button onClick={() => inputRef.current?.click()} pending={uploading}>
             {uploading ? null : <Upload />}
-            {uploading ? 'Uploading…' : state?.exists ? 'Replace cookies.txt' : 'Upload cookies.txt'}
+            {uploading
+              ? 'Uploading…'
+              : state?.exists
+                ? 'Replace cookies.txt'
+                : 'Upload cookies.txt'}
           </Button>
 
           {state?.exists ? (
-            <Dialog>
+            <Dialog
+              open={confirming}
+              onOpenChange={(open) => {
+                if (removing) return
+                setConfirming(open)
+                setRemoveError('')
+              }}
+            >
               <DialogTrigger asChild>
-                <Button variant="ghost">Remove sign-in</Button>
+                <Button variant="secondary">Remove sign-in</Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                   <DialogTitle>Remove the stored sign-in?</DialogTitle>
                   <DialogDescription>
-                    Downloads stop until a new cookies.txt is uploaded. Music already on disk is
-                    not touched.
+                    Downloads stop until a new cookies.txt is uploaded. Music already on disk is not
+                    touched.
                   </DialogDescription>
                 </DialogHeader>
+                {removeError ? (
+                  <p role="alert" className="form-error">
+                    {removeError}
+                  </p>
+                ) : null}
                 <DialogFooter>
-                  <DialogClose asChild>
-                    <Button variant="secondary">Cancel</Button>
-                  </DialogClose>
-                  <DialogClose asChild>
-                    <Button variant="destructive" onClick={() => void remove()}>
-                      Remove sign-in
-                    </Button>
-                  </DialogClose>
+                  <Button variant="secondary" busy={removing} onClick={() => setConfirming(false)}>
+                    Cancel
+                  </Button>
+                  <Button variant="destructive" pending={removing} onClick={() => void remove()}>
+                    {removing ? 'Removing…' : 'Remove sign-in'}
+                  </Button>
                 </DialogFooter>
               </DialogContent>
             </Dialog>
           ) : null}
         </div>
-        <div className="empty:hidden">
-          {uploadError ? (
-            <p role="alert" className="form-error">
-              {uploadError}
-            </p>
-          ) : uploaded ? (
-            <p role="status" className="form-result">
+        {uploadError ? (
+          <p role="alert" className="form-error">
+            {uploadError}
+          </p>
+        ) : null}
+        {/* Always on the page, so a result that appears later is announced. */}
+        <div role="status" className="empty:hidden">
+          {uploaded && !uploadError ? (
+            <p className="form-result">
               <Check className="mt-0.5 size-4" />
               <span>
                 {uploaded === 'checking'
@@ -221,15 +256,15 @@ export function AccountPage() {
             “cookies.txt”.
           </li>
           <li>
-            With <span translate="no">music.apple.com</span> open, export the cookies for that
-            site in Netscape format.
+            With <span translate="no">music.apple.com</span> open, export the cookies for that site
+            in Netscape format.
           </li>
           <li>Upload the exported .txt file here.</li>
         </ol>
         <p className="form-help mt-4 max-w-[60ch]">
-          The file is stored on the Gamdl server at <code>/config/cookies.txt</code>, readable only by
-          its owner, and is sent nowhere except Apple. It gives access to your Apple Music account,
-          so treat it like a password.
+          The file is stored in the config folder at <code>/config/cookies.txt</code>, readable only
+          by its owner, and is sent nowhere except Apple. It gives access to your Apple Music
+          account, so treat it like a password.
         </p>
       </section>
     </div>

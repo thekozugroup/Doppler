@@ -11,7 +11,8 @@ export const metadata: Metadata = {
     default: 'Gamdl',
     template: '%s · Gamdl',
   },
-  description: 'Keep your playlists in step across Apple Music, YouTube Music and your local library.',
+  description:
+    'Keep your playlists in step across Apple Music, YouTube Music and your local library.',
   applicationName: 'Gamdl',
   // The UI is entirely private state behind an optional token; nothing here
   // belongs in a search index.
@@ -30,7 +31,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${GeistSans.variable} ${GeistMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <ThemeScript />
       </head>

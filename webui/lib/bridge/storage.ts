@@ -96,9 +96,7 @@ export async function locked<T>(fn: () => Promise<T>): Promise<T> {
     await fs.mkdir(lock)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST')
-      throw new Error(
-        'Another sync operation is running. Try again when it finishes.',
-      )
+      throw new Error('Another sync operation is running. Try again when it finishes.')
     throw error
   }
   try {

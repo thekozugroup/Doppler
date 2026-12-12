@@ -146,5 +146,4 @@ export const otherProvider = (provider: Provider): Provider =>
   provider === 'apple' ? 'youtube' : 'apple'
 /** An addition is ready when it has a recording and nothing is in doubt. */
 export const additionReady = (match: Match): boolean =>
-  Boolean(match.target) &&
-  (match.verdict?.status !== 'suspect' || Boolean(match.verdict.accepted))
+  Boolean(match.target) && (match.verdict?.status !== 'suspect' || Boolean(match.verdict.accepted))

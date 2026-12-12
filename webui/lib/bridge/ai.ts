@@ -21,15 +21,59 @@ export interface AiPreset {
   note?: string
 }
 export const AI_PRESETS: AiPreset[] = [
-  { id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'openai/gpt-4o-mini',
+  },
   { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-  { id: 'gemini', name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
-  { id: 'groq', name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
-  { id: 'together', name: 'Together AI', baseUrl: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
-  { id: 'mistral', name: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
-  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-  { id: 'ollama', name: 'Ollama (local)', baseUrl: 'http://localhost:11434/v1', model: 'llama3.1', keyless: true, note: 'From Docker, use the host address instead of localhost.' },
-  { id: 'lmstudio', name: 'LM Studio (local)', baseUrl: 'http://localhost:1234/v1', model: '', keyless: true, note: 'From Docker, use the host address instead of localhost.' },
+  {
+    id: 'gemini',
+    name: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-2.5-flash',
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    model: 'llama-3.3-70b-versatile',
+  },
+  {
+    id: 'together',
+    name: 'Together AI',
+    baseUrl: 'https://api.together.xyz/v1',
+    model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+  },
+  {
+    id: 'mistral',
+    name: 'Mistral',
+    baseUrl: 'https://api.mistral.ai/v1',
+    model: 'mistral-small-latest',
+  },
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+  },
+  {
+    id: 'ollama',
+    name: 'Ollama (local)',
+    baseUrl: 'http://localhost:11434/v1',
+    model: 'llama3.1',
+    keyless: true,
+    note: 'From Docker, use the host address instead of localhost.',
+  },
+  {
+    id: 'lmstudio',
+    name: 'LM Studio (local)',
+    baseUrl: 'http://localhost:1234/v1',
+    model: '',
+    keyless: true,
+    note: 'From Docker, use the host address instead of localhost.',
+  },
   { id: 'custom', name: 'Custom endpoint', baseUrl: '', model: '' },
 ]
 
@@ -87,9 +131,7 @@ export function validBaseUrl(value: string): string {
     throw new Error('Put the API key in its own field, not in the URL.')
   return (url.origin + url.pathname).replace(/\/+$/, '')
 }
-export async function saveAi(
-  input: Partial<AiConfig> & { clearKey?: boolean },
-): Promise<AiConfig> {
+export async function saveAi(input: Partial<AiConfig> & { clearKey?: boolean }): Promise<AiConfig> {
   const current = await readAi()
   const next: AiConfig = {
     enabled: input.enabled ?? current.enabled,
@@ -123,23 +165,31 @@ async function post(config: AiConfig, route: string, body?: unknown): Promise<un
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
-    throw new Error(`Could not reach ${new URL(config.baseUrl).host}. Check the URL, and that the Gamdl server can reach it.`)
+    throw new Error(
+      `Could not reach ${new URL(config.baseUrl).host}. Check the URL, and that the machine that runs the web UI can reach it.`,
+    )
   }
   if (response.status === 401 || response.status === 403)
     throw new Error('The endpoint rejected the API key. Check the key and its permissions.')
   if (response.status === 404)
-    throw new Error('The endpoint returned 404. Check the base URL (it usually ends in /v1) and the model name.')
+    throw new Error(
+      'The endpoint returned 404. Check the base URL (it usually ends in /v1) and the model name.',
+    )
   if (response.status === 429)
     throw new Error('The endpoint’s rate limit or credit was reached. Try again later.')
   if (!response.ok) {
-    const error = new Error(`The endpoint returned an error (${response.status}).`) as Error & { status?: number }
+    const error = new Error(`The endpoint returned an error (${response.status}).`) as Error & {
+      status?: number
+    }
     error.status = response.status
     throw error
   }
   try {
     return await response.json()
   } catch {
-    throw new Error('The endpoint returned an unreadable response. Is this an OpenAI-compatible API?')
+    throw new Error(
+      'The endpoint returned an unreadable response. Is this an OpenAI-compatible API?',
+    )
   }
 }
 export async function listModels(config: AiConfig): Promise<string[]> {
@@ -174,24 +224,48 @@ async function chat(config: AiConfig, system: string, user: string): Promise<unk
   }
   let body: unknown
   try {
-    body = await post(config, '/chat/completions', { ...request, response_format: { type: 'json_object' } })
+    body = await post(config, '/chat/completions', {
+      ...request,
+      response_format: { type: 'json_object' },
+    })
   } catch (error) {
     // Some servers reject response_format or a fixed temperature outright.
-    if ((error as { status?: number }).status !== 400 && (error as { status?: number }).status !== 422) throw error
-    body = await post(config, '/chat/completions', { model: request.model, messages: request.messages })
+    if (
+      (error as { status?: number }).status !== 400 &&
+      (error as { status?: number }).status !== 422
+    )
+      throw error
+    body = await post(config, '/chat/completions', {
+      model: request.model,
+      messages: request.messages,
+    })
   }
-  const content = (body as { choices?: Array<{ message?: { content?: unknown } }> })?.choices?.[0]?.message?.content
+  const content = (body as { choices?: Array<{ message?: { content?: unknown } }> })?.choices?.[0]
+    ?.message?.content
   if (typeof content !== 'string')
     throw new Error('The model returned no text. Try a different model.')
   return extractJson(content)
 }
 export async function testAi(config: AiConfig): Promise<string> {
   const [result] = await verifyTracks(
-    [{ track: { id: 'test', title: 'Billie Jean', artist: 'Michael Jackson', album: 'Number Ones', releaseDate: '2003' }, candidates: [] }],
+    [
+      {
+        track: {
+          id: 'test',
+          title: 'Billie Jean',
+          artist: 'Michael Jackson',
+          album: 'Number Ones',
+          releaseDate: '2003',
+        },
+        candidates: [],
+      },
+    ],
     config,
   )
   if (!result)
-    throw new Error('The model replied, but not in the expected format. Try a larger or newer model.')
+    throw new Error(
+      'The model replied, but not in the expected format. Try a larger or newer model.',
+    )
   return result.status === 'suspect'
     ? `Working. ${config.model} flagged the test compilation and named ${result.originalAlbum || 'the original album'}${result.originalYear ? ` (${result.originalYear})` : ''}.`
     : `Connected, but ${config.model} did not flag a known compilation track. Consider a stronger model.`
@@ -254,7 +328,10 @@ export async function verifyTracks(
       const confidence = Number(raw.confidence)
       if (!Number.isFinite(confidence) || confidence < CONFIDENT) continue
       const issues = Array.isArray(raw.issues)
-        ? raw.issues.filter((value): value is string => typeof value === 'string').map((value) => value.slice(0, 80)).slice(0, 4)
+        ? raw.issues
+            .filter((value): value is string => typeof value === 'string')
+            .map((value) => value.slice(0, 80))
+            .slice(0, 4)
         : []
       const year = Number(raw.originalYear)
       const pick = Number(raw.pick)
@@ -262,9 +339,13 @@ export async function verifyTracks(
         status: raw.original ? 'verified' : 'suspect',
         by: 'model',
         issues: raw.original ? [] : issues.length ? issues : ['Not the original release'],
-        originalAlbum: typeof raw.originalAlbum === 'string' ? raw.originalAlbum.slice(0, 200) : undefined,
+        originalAlbum:
+          typeof raw.originalAlbum === 'string' ? raw.originalAlbum.slice(0, 200) : undefined,
         originalYear: Number.isInteger(year) && year >= 1880 && year <= 2200 ? year : undefined,
-        pick: Number.isInteger(pick) && pick >= 1 && pick <= item.candidates.length ? pick - 1 : undefined,
+        pick:
+          Number.isInteger(pick) && pick >= 1 && pick <= item.candidates.length
+            ? pick - 1
+            : undefined,
       }
     }
   }

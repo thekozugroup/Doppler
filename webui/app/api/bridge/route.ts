@@ -22,6 +22,7 @@ import {
 } from '@/lib/bridge/ai'
 import { addPlaylistUrl, writeNameCacheEntry } from '@/lib/store'
 import { AppleProvider, providerFor } from '@/lib/bridge/providers'
+import { explain } from '@/lib/bridge/errors'
 import { beginOAuth, OAUTH_COOKIE, OAUTH_COOKIE_PATH } from '@/lib/bridge/oauth'
 import {
   disconnect,
@@ -59,19 +60,12 @@ export async function GET(request: Request) {
   try {
     const service = new URL(request.url).searchParams.get('playlists')
     if (service) {
-      if (!validProvider(service))
-        return json({ error: 'Choose a supported music service.' }, 400)
-      return json(
-        await locked(async () => (await providerFor(service)).listPlaylists()),
-      )
+      if (!validProvider(service)) return json({ error: 'Choose a supported music service.' }, 400)
+      return json(await locked(async () => (await providerFor(service)).listPlaylists()))
     }
     const compared = new URL(request.url).searchParams.get('compare')
     if (compared) return json(compare(await readMemory(compared)))
-    const [state, credentials, ai] = await Promise.all([
-      readState(),
-      readCredentials(),
-      readAi(),
-    ])
+    const [state, credentials, ai] = await Promise.all([readState(), readCredentials(), readAi()])
     return json({
       ...state,
       ai: aiStatus(ai),
@@ -82,15 +76,14 @@ export async function GET(request: Request) {
       },
       youtubeConfigured: Boolean(
         process.env.GOOGLE_CLIENT_ID &&
-          process.env.GOOGLE_CLIENT_SECRET &&
-          process.env.WEBUI_BASE_URL,
+        process.env.GOOGLE_CLIENT_SECRET &&
+        process.env.WEBUI_BASE_URL,
       ),
     })
   } catch (error) {
     return json(
       {
-        error:
-          error instanceof Error ? error.message : 'Playlist sync could not be loaded. Try again.',
+        error: explain(error, 'Playlist sync could not be loaded. Try again.'),
       },
       400,
     )
@@ -100,7 +93,10 @@ export async function POST(request: Request) {
   try {
     const raw = await request.text()
     if (raw.length > 30_000)
-      return json({ error: 'That request is too large to accept. Reload the page, then try again.' }, 413)
+      return json(
+        { error: 'That request is too large to accept. Reload the page, then try again.' },
+        413,
+      )
     const body = JSON.parse(raw) as Record<string, unknown>
     const id = typeof body.id === 'string' ? body.id : ''
     switch (body.action) {
@@ -140,8 +136,7 @@ export async function POST(request: Request) {
         return json({ connected: true })
       }
       case 'disconnect':
-        if (!validProvider(body.provider))
-          throw new Error('Choose a supported music service.')
+        if (!validProvider(body.provider)) throw new Error('Choose a supported music service.')
         await disconnect(body.provider)
         return json({ disconnected: true })
       case 'create': {
@@ -162,9 +157,7 @@ export async function POST(request: Request) {
             (await providerFor(otherProvider(source))).listPlaylists(),
           ])
           const from = sources.find((p) => p.id === body.sourceId)
-          const to = destinations.find(
-            (p) => p.id === body.destinationId && p.editable,
-          )
+          const to = destinations.find((p) => p.id === body.destinationId && p.editable)
           if (!from || !to)
             throw new Error(
               'One of those playlists is no longer in your account, or cannot be edited. Reload the playlists and choose again.',
@@ -174,8 +167,7 @@ export async function POST(request: Request) {
             state.pairs.some(
               (p) =>
                 (p.source === source && p.destinationId === to.id) ||
-                (p.source !== source &&
-                  (p.sourceId === to.id || p.destinationId === from.id)),
+                (p.source !== source && (p.sourceId === to.id || p.destinationId === from.id)),
             )
           )
             throw new Error(
@@ -196,10 +188,7 @@ export async function POST(request: Request) {
             eraCheck: body.eraCheck !== false,
           }
           if (body.download === true)
-            pair.downloadUrl = await linkDownload(
-              pair,
-              (source === 'apple' ? from : to).url,
-            )
+            pair.downloadUrl = await linkDownload(pair, (source === 'apple' ? from : to).url)
           state.pairs.push(pair)
           await saveState(state)
         })
@@ -254,9 +243,7 @@ export async function POST(request: Request) {
       case 'find-replacements':
       case 'keep': {
         if (typeof body.issueId !== 'string') throw new Error('Choose an entry.')
-        return json(
-          await (body.action === 'keep' ? keepIssue : findReplacements)(id, body.issueId),
-        )
+        return json(await (body.action === 'keep' ? keepIssue : findReplacements)(id, body.issueId))
       }
       case 'repair': {
         if (typeof body.issueId !== 'string' || typeof body.targetId !== 'string')
@@ -299,10 +286,7 @@ export async function POST(request: Request) {
       case 'preview':
         return json(await previewPair(id))
       case 'resolve':
-        if (
-          typeof body.sourceId !== 'string' ||
-          typeof body.targetId !== 'string'
-        )
+        if (typeof body.sourceId !== 'string' || typeof body.targetId !== 'string')
           throw new Error('Choose a recording.')
         return json(
           await resolveMatch(
@@ -315,15 +299,15 @@ export async function POST(request: Request) {
       case 'apply':
         return json({ applied: true, ...(await applyPlan(id)) })
       default:
-        return json({ error: 'The web UI did not recognise that request. Reload the page, then try again.' }, 400)
+        return json(
+          { error: 'The web UI did not recognise that request. Reload the page, then try again.' },
+          400,
+        )
     }
   } catch (error) {
     return json(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : 'That did not work. Try again.',
+        error: explain(error, 'That did not work. Try again.'),
       },
       400,
     )

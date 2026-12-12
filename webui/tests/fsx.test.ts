@@ -3,7 +3,13 @@ import assert from 'node:assert/strict'
 import fsp from 'fs/promises'
 import os from 'os'
 import path from 'path'
-import { atomicWriteJson, atomicWriteText, readJson, readTextTail, withFileLock } from '../lib/fsx.ts'
+import {
+  atomicWriteJson,
+  atomicWriteText,
+  readJson,
+  readTextTail,
+  withFileLock,
+} from '../lib/fsx.ts'
 
 async function tmpDir(): Promise<string> {
   return fsp.mkdtemp(path.join(os.tmpdir(), 'gamdl-fsx-'))
@@ -96,7 +102,7 @@ test('withFileLock releases on error', async () => {
     withFileLock(file, async () => {
       throw new Error('boom')
     }),
-    /boom/
+    /boom/,
   )
   // The lockfile must be gone, so the next writer does not wait for staleness.
   await assert.rejects(fsp.stat(file + '.webui.lock'), /ENOENT/)

@@ -37,7 +37,7 @@ function pick(saved: Settings, changes: Partial<Settings>): Partial<Settings> {
   return Object.fromEntries(keys.map((key) => [key, saved[key]])) as Partial<Settings>
 }
 
-type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind: 'failed'; reason: string }
+type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
 
 const PATH_FIELDS = {
   outputLocation: 'Enter the folder the music is stored in.',
@@ -55,8 +55,9 @@ type PathField = keyof typeof PATH_FIELDS
 export function SettingsPage() {
   const [settings, setSettings] = React.useState<Settings | null>(null)
   const [loadFailed, setLoadFailed] = React.useState(false)
-  const [saveState, setSaveState] = React.useState<SaveState>({ kind: 'idle' })
-  const [errors, setErrors] = React.useState<Partial<Record<PathField, string>>>({})
+  const [saveState, setSaveState] = React.useState<SaveState>('idle')
+  // Why a value was not saved, by setting. Shown under the control it belongs to.
+  const [errors, setErrors] = React.useState<Partial<Record<keyof Settings, string>>>({})
   // What the server last confirmed. A failed save returns the form to this.
   const stored = React.useRef<Settings | null>(null)
   // Saves run one after another, so an earlier answer cannot overwrite a later choice.
@@ -80,7 +81,7 @@ export function SettingsPage() {
   }, [load])
 
   const persist = (changes: Partial<Settings>, typed = false) => {
-    setSaveState({ kind: 'saving' })
+    setSaveState('saving')
     queue.current = queue.current.then(async () => {
       try {
         // The route answers with the stored settings. Show them: it clamps and
@@ -88,22 +89,29 @@ export function SettingsPage() {
         const { reloadRequested: _reload, ...saved } = await api.saveSettings(changes)
         stored.current = saved
         setSettings((current) => (current ? { ...current, ...pick(saved, changes) } : saved))
-        setSaveState({ kind: 'saved' })
+        setErrors((current) => {
+          const next = { ...current }
+          for (const key of Object.keys(changes) as (keyof Settings)[]) delete next[key]
+          return next
+        })
+        setSaveState('saved')
       } catch (err) {
-        const reason = err instanceof ApiError ? err.message : 'The web UI did not answer.'
-        if (typed) {
-          // What was typed stays in the field, marked as not saved, so it can
-          // be corrected or sent again by leaving the field once more.
-          setErrors((current) => ({
-            ...current,
-            ...Object.fromEntries(Object.keys(changes).map((key) => [key, `Not saved. ${reason}`])),
-          }))
-        } else if (stored.current) {
-          // A switch or a choice goes back to what is stored.
+        const reason =
+          err instanceof ApiError
+            ? err.message
+            : 'Not saved, because the web UI did not answer. Check that it is running, then try again.'
+        // The reason goes under the control that was changed. What was typed
+        // stays in its field, to correct or to send again by leaving the field
+        // once more; a switch or a choice goes back to what is stored.
+        setErrors((current) => ({
+          ...current,
+          ...Object.fromEntries(Object.keys(changes).map((key) => [key, reason])),
+        }))
+        if (!typed && stored.current) {
           const back = pick(stored.current, changes)
           setSettings((current) => (current ? { ...current, ...back } : current))
         }
-        setSaveState({ kind: 'failed', reason })
+        setSaveState('failed')
       }
     })
   }
@@ -121,14 +129,19 @@ export function SettingsPage() {
   /** A text field when focus leaves it: saved if it changed and is not empty. */
   const commitPaths = () => {
     if (!settings || !stored.current) return
-    const nextErrors: Partial<Record<PathField, string>> = {}
+    const nextErrors: Partial<Record<keyof Settings, string>> = {}
     const changes: Partial<Settings> = {}
     for (const field of Object.keys(PATH_FIELDS) as PathField[]) {
       const value = settings[field].trim()
       if (!value) nextErrors[field] = `${PATH_FIELDS[field]} The previous value is still in use.`
       else if (value !== stored.current[field]) changes[field] = value
     }
-    setErrors(nextErrors)
+    setErrors((current) => {
+      const next = { ...current, ...nextErrors }
+      for (const field of Object.keys(PATH_FIELDS) as PathField[])
+        if (!nextErrors[field] && !changes[field]) delete next[field]
+      return next
+    })
     if (Object.keys(changes).length > 0) persist(changes, true)
   }
 
@@ -155,9 +168,7 @@ export function SettingsPage() {
         <PageHeader title="Settings" />
         <div className="empty-state" role="alert">
           <p className="empty-title">Settings could not be loaded</p>
-          <p>
-            Nothing has been changed. Check that the web UI is running, then try again.
-          </p>
+          <p>Nothing has been changed. Check that the web UI is running, then try again.</p>
           <Button variant="secondary" onClick={() => void load()}>
             Try again
           </Button>
@@ -186,30 +197,28 @@ export function SettingsPage() {
         <p
           role="status"
           className={
-            saveState.kind === 'failed'
+            saveState === 'failed'
               ? 'status status-bad'
-              : saveState.kind === 'saved'
+              : saveState === 'saved'
                 ? 'status status-ok'
-                : saveState.kind === 'saving'
+                : saveState === 'saving'
                   ? 'status status-busy'
                   : 'sr-only'
           }
         >
-          {saveState.kind === 'saving'
+          {saveState === 'saving'
             ? 'Saving'
-            : saveState.kind === 'saved'
+            : saveState === 'saved'
               ? 'Saved'
-              : saveState.kind === 'failed'
-                ? `Not saved. ${saveState.reason}`
+              : saveState === 'failed'
+                ? 'Not saved'
                 : ''}
         </p>
       </PageHeader>
 
-      <SettingGroup
-        title="Schedule"
-        description="How often the downloader checks your playlists for changes."
-      >
+      <SettingGroup title="Schedule">
         <SettingRow
+          error={errors.frequency}
           label="Check for changes every"
           description="Shorter intervals notice changes sooner. They do not download more."
         >
@@ -221,6 +230,7 @@ export function SettingsPage() {
         </SettingRow>
 
         <SettingRow
+          error={errors.concurrency}
           htmlFor="concurrency-field"
           label="Playlists at a time"
           description="1 to 8. A higher number finishes sooner but makes more requests to Apple at once. Leave it at 1 unless you have many playlists."
@@ -236,19 +246,21 @@ export function SettingsPage() {
         </SettingRow>
       </SettingGroup>
 
-      <SettingGroup title="Audio" description="What gets downloaded, and in what quality.">
+      <SettingGroup title="Audio">
         <SettingRow
+          error={errors.songCodec}
           label="Quality"
           description="Lossless and Atmos need a Widevine device file at /config/device.wvd. Without one, tracks fall back to AAC automatically."
         >
           <SegmentedControl
             value={settings.songCodec}
-            options={CODECS.map((c) => ({ value: c.value, label: c.label, hint: c.hint }))}
+            options={[...CODECS]}
             onChange={(value) => update('songCodec', value)}
           />
         </SettingRow>
 
         <SettingRow
+          error={errors.downloadMode}
           label="Download engine"
           description="N_m3u8DL-RE is faster and more reliable. Switch to yt-dlp only if it is failing."
         >
@@ -263,6 +275,7 @@ export function SettingsPage() {
         </SettingRow>
 
         <SettingSwitch
+          error={errors.downloadLyrics}
           label="Download synced lyrics"
           description="Saves a lyrics file alongside each track."
           checked={settings.downloadLyrics}
@@ -270,7 +283,11 @@ export function SettingsPage() {
         />
 
         {settings.downloadLyrics ? (
-          <SettingRow label="Lyrics format" description="LRC works in most players.">
+          <SettingRow
+            error={errors.lyricsFormat}
+            label="Lyrics format"
+            description="LRC works in most players."
+          >
             <SegmentedControl
               value={settings.lyricsFormat}
               options={[
@@ -284,6 +301,7 @@ export function SettingsPage() {
         ) : null}
 
         <SettingSwitch
+          error={errors.saveCover}
           label="Save cover art as a separate file"
           description="Artwork is embedded in the audio file either way. This adds a standalone image next to it."
           checked={settings.saveCover}
@@ -291,6 +309,7 @@ export function SettingsPage() {
         />
 
         <SettingSwitch
+          error={errors.overwrite}
           label="Re-download existing files"
           description="Off means tracks already on disk are skipped, which suits a scheduled check."
           checked={settings.overwrite}
@@ -315,7 +334,8 @@ export function SettingsPage() {
               // The playlist folder normally lives inside the library. Keep it
               // following along unless it has been pointed somewhere else.
               const wasDefault =
-                settings.playlistM3uDir === `${settings.outputLocation.replace(/\/$/, '')}/playlists`
+                settings.playlistM3uDir ===
+                `${settings.outputLocation.replace(/\/$/, '')}/playlists`
               edit({
                 outputLocation: next,
                 playlistM3uDir: wasDefault
@@ -366,6 +386,7 @@ export function SettingsPage() {
         </SettingRow>
 
         <SettingSwitch
+          error={errors.prunePlaylistEntries}
           label="Remove missing tracks from playlist files"
           description="Tracks that could not be downloaded are left out of the .m3u8, so players never show dead entries."
           checked={settings.prunePlaylistEntries}
@@ -373,6 +394,7 @@ export function SettingsPage() {
         />
 
         <SettingSwitch
+          error={errors.safeFilenames}
           label="ASCII-only filenames"
           description="Strips emoji and accents from filenames. Only needed for legacy SMB or exFAT shares that mishandle UTF-8."
           checked={settings.safeFilenames}
@@ -385,6 +407,7 @@ export function SettingsPage() {
         description="Apple changes its web player often, so keeping the tools current is what keeps downloads working."
       >
         <SettingSwitch
+          error={errors.autoUpdate}
           label="Keep tools updated"
           description="Checks for new gamdl and N_m3u8DL-RE releases on a schedule."
           checked={settings.autoUpdate}
@@ -394,12 +417,13 @@ export function SettingsPage() {
         {settings.autoUpdate ? (
           <>
             <SettingSwitch
+              error={errors.autoUpdateGamdl}
               label="Update gamdl automatically"
               description="A failed upgrade rolls back to the previous version automatically."
               checked={settings.autoUpdateGamdl}
               onChange={(value) => update('autoUpdateGamdl', value)}
             />
-            <SettingRow label="Check for updates every">
+            <SettingRow error={errors.autoUpdateInterval} label="Check for updates every">
               <SegmentedControl
                 value={String(settings.autoUpdateInterval)}
                 options={intervalOptions(UPDATE_INTERVALS, settings.autoUpdateInterval)}

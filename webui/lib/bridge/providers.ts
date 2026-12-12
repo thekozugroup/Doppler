@@ -1,3 +1,4 @@
+import { unreachable } from './errors.ts'
 import type { Credentials } from './storage.ts'
 import { readCredentials, saveCredentials } from './storage.ts'
 import type { Playlist, Provider, Track } from './types.ts'
@@ -28,12 +29,18 @@ type AppleItem = {
   relationships?: { catalog?: { data?: AppleItem[] } }
 }
 type ApplePage = { data?: AppleItem[]; next?: string }
-async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    ...init,
-    cache: 'no-store',
-    signal: AbortSignal.timeout(30_000),
-  })
+/** `service` is the name used in messages, so an error says which side failed. */
+async function requestJson<T>(service: string, url: string, init: RequestInit): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(url, {
+      ...init,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(30_000),
+    })
+  } catch (error) {
+    throw unreachable(error, service)
+  }
   if (!response.ok) {
     // Provider responses can echo access tokens or account data; do not relay them.
     if (response.status === 403) {
@@ -54,20 +61,20 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
         )
       ) {
         throw new Error(
-          'The music service’s daily request limit was reached. Wait for it to reset, then select Check now. Reconnecting does not reset the limit.',
+          `${service}’s daily request limit was reached. Wait for it to reset, then select Check now. Reconnecting does not reset the limit.`,
         )
       }
     }
     if (response.status === 401 || response.status === 403)
       throw new Error(
-        'The music service refused access. Disconnect and reconnect the account, and allow the playlist permissions it asks for.',
+        `${service} refused access. Disconnect and reconnect it on the Playlist sync page, and allow the playlist permissions it asks for.`,
       )
     if (response.status === 429)
       throw new Error(
-        'The music service is receiving too many requests. Wait a few minutes, then select Check now.',
+        `${service} is receiving too many requests. Wait a few minutes, then select Check now.`,
       )
     throw new Error(
-      `The music service answered with an error (${response.status}). No further changes were sent. Select Check now again later.`,
+      `${service} answered with an error (${response.status}). No further changes were sent. Select Check now again later.`,
     )
   }
   if (response.status === 204) return {} as T
@@ -75,7 +82,7 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
     return (await response.json()) as T
   } catch {
     throw new Error(
-      'The music service sent an answer that could not be read. Select Check now again later.',
+      `${service} sent an answer that could not be read. Select Check now again later.`,
     )
   }
 }
@@ -90,9 +97,7 @@ function appleTrack(item: AppleItem, entry = false): Track {
     title: attributes.name || 'Unavailable track',
     artist: attributes.artistName || '',
     isrc: attributes.isrc,
-    duration: attributes.durationInMillis
-      ? attributes.durationInMillis / 1000
-      : undefined,
+    duration: attributes.durationInMillis ? attributes.durationInMillis / 1000 : undefined,
     album: attributes.albumName,
     releaseDate: attributes.releaseDate,
   }
@@ -114,7 +119,7 @@ export class AppleProvider implements MusicProvider {
   readonly canRemove = false
   private async call<T>(route: string, init: RequestInit = {}): Promise<T> {
     if (!route.startsWith('/v1/')) throw new Error('That Apple Music request is not allowed.')
-    return requestJson(`https://api.music.apple.com${route}`, {
+    return requestJson('Apple Music', `https://api.music.apple.com${route}`, {
       ...init,
       headers: {
         Authorization: `Bearer ${this.credentials.developerToken}`,
@@ -126,7 +131,9 @@ export class AppleProvider implements MusicProvider {
   async verify(): Promise<void> {
     const page = await this.call<ApplePage>('/v1/me/storefront')
     if (!page.data?.[0]?.id)
-      throw new Error('Apple Music did not say which country this account belongs to. Check that the account has an active subscription, then reconnect.')
+      throw new Error(
+        'Apple Music did not say which country this account belongs to. Check that the account has an active subscription, then reconnect.',
+      )
     this.credentials.storefront = page.data[0].id
   }
   private async all(route: string): Promise<AppleItem[]> {
@@ -134,7 +141,9 @@ export class AppleProvider implements MusicProvider {
     const seen = new Set<string>()
     while (route) {
       if (seen.has(route))
-        throw new Error('Apple Music sent the same page of results twice, so the list could not be read. Select Check now again later.')
+        throw new Error(
+          'Apple Music sent the same page of results twice, so the list could not be read. Select Check now again later.',
+        )
       seen.add(route)
       const page = await this.call<ApplePage>(route)
       if (!Array.isArray(page.data))
@@ -196,13 +205,10 @@ export class AppleProvider implements MusicProvider {
     return (page.results?.songs?.data || []).map((item) => appleTrack(item))
   }
   async add(playlistId: string, track: Track): Promise<void> {
-    await this.call(
-      `/v1/me/library/playlists/${encodeURIComponent(playlistId)}/tracks`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ data: [{ id: track.id, type: 'songs' }] }),
-      },
-    )
+    await this.call(`/v1/me/library/playlists/${encodeURIComponent(playlistId)}/tracks`, {
+      method: 'POST',
+      body: JSON.stringify({ data: [{ id: track.id, type: 'songs' }] }),
+    })
   }
   async remove(): Promise<void> {
     throw new Error(
@@ -263,37 +269,26 @@ function youtubeTrack(item: YouTubeItem): Track {
   // Do not invent an artist from arbitrary video titles. The review handles uncertainty.
   const split = title.match(/^(.+?)\s[-–—]\s(.+)$/)
   return {
-    id:
-      item.contentDetails?.videoId ||
-      item.snippet?.resourceId?.videoId ||
-      item.id,
+    id: item.contentDetails?.videoId || item.snippet?.resourceId?.videoId || item.id,
     entryId: item.snippet?.resourceId ? item.id : undefined,
     title: split?.[2] || title,
     artist:
       split?.[1] ||
-      (
-        item.snippet?.videoOwnerChannelTitle ||
-        item.snippet?.channelTitle ||
-        ''
-      ).replace(/ - Topic$/, ''),
+      (item.snippet?.videoOwnerChannelTitle || item.snippet?.channelTitle || '').replace(
+        / - Topic$/,
+        '',
+      ),
   }
 }
-export async function refreshYoutube(): Promise<
-  NonNullable<Credentials['youtube']>
-> {
+export async function refreshYoutube(): Promise<NonNullable<Credentials['youtube']>> {
   const credentials = await readCredentials()
   const youtube = credentials.youtube
   if (!youtube) throw new Error('Connect YouTube Music first.')
   if (youtube.expiresAt > Date.now() + 60_000) return youtube
-  if (
-    !youtube.refreshToken ||
-    !process.env.GOOGLE_CLIENT_ID ||
-    !process.env.GOOGLE_CLIENT_SECRET
-  )
-    throw new Error(
-      'The YouTube Music session expired. Disconnect and reconnect YouTube Music.',
-    )
+  if (!youtube.refreshToken || !process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET)
+    throw new Error('The YouTube Music session expired. Disconnect and reconnect YouTube Music.')
   const token = await requestJson<{ access_token: string; expires_in: number }>(
+    'YouTube Music',
     'https://oauth2.googleapis.com/token',
     {
       method: 'POST',
@@ -360,6 +355,7 @@ export class YoutubeProvider implements MusicProvider {
     init: RequestInit = {},
   ): Promise<T> {
     return requestJson(
+      'YouTube Music',
       `https://www.googleapis.com/youtube/v3/${resource}?${new URLSearchParams(params)}`,
       {
         ...init,
@@ -370,16 +366,15 @@ export class YoutubeProvider implements MusicProvider {
       },
     )
   }
-  private async all(
-    resource: string,
-    params: Record<string, string>,
-  ): Promise<YouTubeItem[]> {
+  private async all(resource: string, params: Record<string, string>): Promise<YouTubeItem[]> {
     const items: YouTubeItem[] = []
     let token = ''
     const seen = new Set<string>()
     do {
       if (seen.has(token))
-        throw new Error('YouTube sent the same page of results twice, so the list could not be read. Select Check now again later.')
+        throw new Error(
+          'YouTube sent the same page of results twice, so the list could not be read. Select Check now again later.',
+        )
       seen.add(token)
       const page = await this.call<YouTubePage>(resource, {
         ...params,
@@ -463,17 +458,14 @@ export class YoutubeProvider implements MusicProvider {
   }
   async remove(_playlistId: string, track: Track): Promise<void> {
     if (!track.entryId)
-      throw new Error('That entry is no longer in the YouTube playlist. Select Check now to see the current list.')
-    await this.call(
-      'playlistItems',
-      { id: track.entryId },
-      { method: 'DELETE' },
-    )
+      throw new Error(
+        'That entry is no longer in the YouTube playlist. Select Check now to see the current list.',
+      )
+    await this.call('playlistItems', { id: track.entryId }, { method: 'DELETE' })
   }
 }
 export async function providerFor(provider: Provider): Promise<MusicProvider> {
-  if (provider === 'youtube')
-    return new YoutubeProvider((await refreshYoutube()).accessToken)
+  if (provider === 'youtube') return new YoutubeProvider((await refreshYoutube()).accessToken)
   const credentials = (await readCredentials()).apple
   if (!credentials) throw new Error('Connect Apple Music first.')
   return new AppleProvider(credentials)

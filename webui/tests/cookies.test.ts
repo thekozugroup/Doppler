@@ -11,7 +11,11 @@ process.env.CONFIG_DIR = tmpRoot
 const { readCookieStatus, soonestExpiry } = await import('../lib/store.ts')
 
 function jar(lines: string[]): string {
-  return ['# Netscape HTTP Cookie File', '# https://curl.se/docs/http-cookies.html', '', ...lines].join('\n') + '\n'
+  return (
+    ['# Netscape HTTP Cookie File', '# https://curl.se/docs/http-cookies.html', '', ...lines].join(
+      '\n',
+    ) + '\n'
+  )
 }
 
 function cookieLine(domain: string, name: string, expiry: number): string {
@@ -49,19 +53,31 @@ test('readCookieStatus reports absence, then presence with expiry', async () => 
   assert.equal(empty.activeFile, null)
 
   const inAWeek = Math.floor(Date.now() / 1000) + 7 * 86400
-  await fsp.writeFile(path.join(tmpRoot, 'cookies.txt'), jar([cookieLine('.apple.com', 'x', inAWeek)]), 'utf-8')
+  await fsp.writeFile(
+    path.join(tmpRoot, 'cookies.txt'),
+    jar([cookieLine('.apple.com', 'x', inAWeek)]),
+    'utf-8',
+  )
 
   const present = await readCookieStatus()
   assert.equal(present.exists, true)
   assert.equal(present.activeFile, 'cookies.txt')
   assert.equal(present.expired, false)
-  assert.ok(present.daysUntilExpiry !== null && present.daysUntilExpiry >= 6 && present.daysUntilExpiry <= 7)
+  assert.ok(
+    present.daysUntilExpiry !== null &&
+      present.daysUntilExpiry >= 6 &&
+      present.daysUntilExpiry <= 7,
+  )
   assert.equal(present.soonestExpiry, new Date(inAWeek * 1000).toISOString())
 })
 
 test('readCookieStatus flags an expired jar', async () => {
   const lastYear = Math.floor(Date.now() / 1000) - 365 * 86400
-  await fsp.writeFile(path.join(tmpRoot, 'cookies.txt'), jar([cookieLine('.apple.com', 'x', lastYear)]), 'utf-8')
+  await fsp.writeFile(
+    path.join(tmpRoot, 'cookies.txt'),
+    jar([cookieLine('.apple.com', 'x', lastYear)]),
+    'utf-8',
+  )
   const status = await readCookieStatus()
   assert.equal(status.expired, true)
   assert.ok(status.daysUntilExpiry !== null && status.daysUntilExpiry < 0)

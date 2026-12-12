@@ -149,7 +149,10 @@ function safeCodePoint(code: number): string {
 
 // The only place in the server layer allowed to talk to Apple. Called once
 // when a playlist is added and on explicit re-resolve — never from a poll.
-export async function fetchPlaylistMetadata(url: string, timeoutMs = 5000): Promise<ResolvedPlaylistMeta> {
+export async function fetchPlaylistMetadata(
+  url: string,
+  timeoutMs = 5000,
+): Promise<ResolvedPlaylistMeta> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
