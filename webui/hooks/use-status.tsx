@@ -21,6 +21,8 @@ const HIDDEN_MS = 60_000
 interface Snapshot {
   data: StatusSnapshot | null
   error: string | null
+  /** The request got no answer at all, as opposed to an error answer. */
+  unreachable: boolean
   /** True only before the first answer, so skeletons show once. */
   loading: boolean
 }
@@ -30,7 +32,7 @@ interface StatusState extends Snapshot {
   mutate: (update: (previous: StatusSnapshot) => StatusSnapshot) => void
 }
 
-const INITIAL: Snapshot = { data: null, error: null, loading: true }
+const INITIAL: Snapshot = { data: null, error: null, unreachable: false, loading: true }
 let state: Snapshot = INITIAL
 const listeners = new Set<() => void>()
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -43,11 +45,13 @@ function set(next: Snapshot) {
 /** Reads the status again now. Called after a change made on another screen. */
 export async function refreshStatus() {
   try {
-    set({ data: await api.status(), error: null, loading: false })
+    set({ data: await api.status(), error: null, unreachable: false, loading: false })
   } catch (err) {
     set({
       ...state,
       error: err instanceof ApiError ? err.message : 'The web UI did not answer.',
+      // Status 0 is how the request helper marks a failed connection.
+      unreachable: !(err instanceof ApiError) || err.status === 0,
       loading: false,
     })
   }

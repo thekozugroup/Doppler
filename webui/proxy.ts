@@ -1,8 +1,8 @@
 // Optional authentication. With no auth env vars set the UI stays open, which
 // is today's behavior for LAN-only deployments. Setting WEBUI_AUTH_TOKEN
 // and/or WEBUI_USERNAME+WEBUI_PASSWORD gates every route; either credential
-// type is accepted when both are configured (the token also works as ?token=
-// so EventSource, which cannot send headers, can reach the log stream).
+// type is accepted when both are configured. On the log stream only, the token
+// also works as ?token=, because EventSource cannot send headers.
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 
@@ -147,7 +147,7 @@ export async function proxy(request: NextRequest) {
     {
       error:
         'Sign-in required. Send the access token or the username and password set for the web UI.',
-      detail: 'Accepted: a Bearer token, ?token= in the address, or Basic auth.',
+      detail: 'Accepted: a Bearer token or Basic auth. The log stream also accepts ?token=.',
     },
     { status: 401, headers },
   )

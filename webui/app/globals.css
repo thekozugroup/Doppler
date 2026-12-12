@@ -84,6 +84,8 @@
   color-scheme: dark;
 }
 
+@custom-variant short (@media (max-height: 26rem));
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -245,6 +247,9 @@
   .status { @apply inline-flex items-start gap-1.5 text-footnote text-muted-foreground; }
   /* The dot sits at the middle of the first line, also when the words wrap. */
   .status::before { content: ""; margin-top: calc((1lh - 0.375rem) / 2); @apply size-1.5 shrink-0 rounded-full bg-muted-foreground; }
+  /* On one line beside other controls: centred, not aligned to the first line. */
+  .status-center { @apply items-center; }
+  .status-center::before { margin-top: 0; }
   .status-ok::before { @apply bg-success; }
   .status-warn, .status-bad, .status-busy { @apply text-foreground; }
   .status-warn::before { @apply bg-warning; }
@@ -292,7 +297,12 @@
   .choice { @apply flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-subhead transition-colors duration-150 hover:bg-muted; }
   .choice-selected { @apply border-foreground; }
   .choice:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
-  .choice input { accent-color: var(--foreground); }
+  /* Drawn here, not by the browser, so it is the same ring in both themes. */
+  .choice input { @apply mt-1 grid size-4 shrink-0 appearance-none place-content-center rounded-full border border-input bg-transparent; }
+  .choice input::before { content: ""; @apply size-2 scale-0 rounded-full bg-foreground transition-transform duration-150; }
+  .choice input:checked { @apply border-foreground; }
+  .choice input:checked::before { @apply scale-100; }
+  .choice input:focus-visible { outline: none; }
   /* Setting rows inside a dialog: ruled, with no box of their own. */
   .option-list { @apply divide-y border-y; }
 

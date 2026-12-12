@@ -320,15 +320,22 @@ export function ReviewPanel({
   // row, or to the row that took its place, and only failing those to the dialog.
   const body = React.useRef<HTMLDivElement>(null)
   const acted = React.useRef<{ key: string; index: number } | null>(null)
+  const wasBusy = React.useRef(false)
   React.useEffect(() => {
     const dialog = body.current?.closest<HTMLElement>('[role="dialog"]')
     if (!dialog) return
     const rows = () => [...dialog.querySelectorAll<HTMLElement>('[data-row]')]
     if (busy) {
-      const row = document.activeElement?.closest<HTMLElement>('[data-row]')
-      acted.current = row ? { key: row.dataset.row || '', index: rows().indexOf(row) } : null
+      // Noted once, as the action starts. The list is read again while the
+      // action is still running, and by then the control may be gone.
+      if (!wasBusy.current) {
+        const row = document.activeElement?.closest<HTMLElement>('[data-row]')
+        acted.current = row ? { key: row.dataset.row || '', index: rows().indexOf(row) } : null
+      }
+      wasBusy.current = true
       return
     }
+    wasBusy.current = false
     if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return
     const last = acted.current
     const list = rows()

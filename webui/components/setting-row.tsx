@@ -66,9 +66,13 @@ export function SettingRow({
   const ids = React.useMemo(
     () => ({
       labelledBy: htmlFor ? undefined : labelId,
-      describedBy: description ? descriptionId : undefined,
+      // The error is part of the description, so it is read again on
+      // returning to the control and not only when it appears.
+      describedBy:
+        [description ? descriptionId : '', error ? errorId : ''].filter(Boolean).join(' ') ||
+        undefined,
     }),
-    [htmlFor, labelId, description, descriptionId],
+    [htmlFor, labelId, description, descriptionId, error, errorId],
   )
   return (
     <div
@@ -126,13 +130,30 @@ export function SettingSwitch({
   const id = React.useId()
   return (
     <SettingRow label={label} description={description} htmlFor={id} error={error} inline>
-      <Switch
-        id={id}
-        aria-describedby={description ? `${id}-description` : undefined}
-        checked={checked}
-        onCheckedChange={onChange}
-      />
+      <RowSwitch id={id} checked={checked} onChange={onChange} />
     </SettingRow>
+  )
+}
+
+/** The switch of a SettingSwitch. Separate, so it can read the ids of its row. */
+function RowSwitch({
+  id,
+  checked,
+  onChange,
+}: {
+  id: string
+  checked: boolean
+  onChange: (value: boolean) => void
+}) {
+  const row = React.useContext(RowIds)
+  return (
+    <Switch
+      id={id}
+      aria-describedby={row.describedBy}
+      aria-invalid={row.describedBy?.includes('-error') || undefined}
+      checked={checked}
+      onCheckedChange={onChange}
+    />
   )
 }
 
@@ -156,6 +177,10 @@ export function SegmentedControl<T extends string>({
   const groupId = React.useId()
   const row = React.useContext(RowIds)
   const refs = React.useRef<(HTMLButtonElement | null)[]>([])
+  // Choosing the option that is already chosen changes nothing, so nothing is sent.
+  const choose = (next: T) => {
+    if (next !== value) onChange(next)
+  }
   const selectedIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -174,7 +199,7 @@ export function SegmentedControl<T extends string>({
         : event.key === 'End'
           ? options.length - 1
           : (index + (forward ? 1 : -1) + options.length) % options.length
-    onChange(options[next].value)
+    choose(options[next].value)
     refs.current[next]?.focus()
   }
 
@@ -209,7 +234,7 @@ export function SegmentedControl<T extends string>({
               // Roving tabindex: the group is one stop, arrows move within it.
               tabIndex={index === selectedIndex ? 0 : -1}
               onKeyDown={(event) => onKeyDown(event, index)}
-              onClick={() => onChange(option.value)}
+              onClick={() => choose(option.value)}
               className={cn(
                 'min-h-8 rounded-full px-3 text-footnote whitespace-nowrap transition-colors pointer-coarse:min-h-11',
                 selected
@@ -238,19 +263,18 @@ export function SegmentedControl<T extends string>({
  */
 export function NumberField({
   id,
-  describedBy,
   value,
   onCommit,
   min,
   max,
 }: {
   id?: string
-  describedBy?: string
   value: number
   onCommit: (value: number) => void
   min?: number
   max?: number
 }) {
+  const row = React.useContext(RowIds)
   const [draft, setDraft] = React.useState(String(value))
   const [editing, setEditing] = React.useState(false)
 
@@ -277,7 +301,7 @@ export function NumberField({
       id={id}
       type="number"
       inputMode="numeric"
-      aria-describedby={describedBy}
+      aria-describedby={row.describedBy}
       value={draft}
       min={min}
       max={max}

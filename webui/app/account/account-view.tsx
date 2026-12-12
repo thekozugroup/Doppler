@@ -17,10 +17,11 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
-import { refreshStatus } from '@/hooks/use-status'
+import { refreshStatus, useStatus } from '@/hooks/use-status'
 import { api, ApiError, type CookieState } from '@/lib/api'
 import { focusContent } from '@/lib/focus'
 import { formatRelativeInline } from '@/lib/format'
+import { waitingFor } from '@/lib/readiness'
 import { cn } from '@/lib/utils'
 
 export function AccountPage() {
@@ -31,6 +32,8 @@ export function AccountPage() {
   const [uploadError, setUploadError] = React.useState('')
   const [uploaded, setUploaded] = React.useState<'' | 'checking' | 'saved'>('')
   const inputRef = React.useRef<HTMLInputElement>(null)
+  // What still stands between the new sign-in and a download, if anything.
+  const waiting = waitingFor(useStatus().data)
   // The confirmation stays open while the removal runs, and shows why it failed.
   const [confirming, setConfirming] = React.useState(false)
   const [removing, setRemoving] = React.useState(false)
@@ -230,9 +233,11 @@ export function AccountPage() {
             <p className="form-result">
               <Check className="mt-0.5 size-4" />
               <span>
-                {uploaded === 'checking'
-                  ? 'Signed in. All playlists are being checked now.'
-                  : 'Signed in. Downloads start at the next scheduled check.'}{' '}
+                {waiting
+                  ? `Signed in. Playlists will be checked once ${waiting}.`
+                  : uploaded === 'checking'
+                    ? 'Signed in. All playlists are being checked now.'
+                    : 'Signed in. Downloads start at the next scheduled check.'}{' '}
                 <Link href="/" className="text-link text-foreground">
                   Go to Library
                 </Link>

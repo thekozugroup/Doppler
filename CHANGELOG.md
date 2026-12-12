@@ -44,6 +44,17 @@
 - The top bar reports a missing or expired Apple Music sign-in and links to
   the sign-in page.
 - Web UI sources are formatted with Prettier (`npm run format`).
+- Asking for a check no longer says it has started when the downloader is
+  offline or the Apple Music sign-in is missing; it says what it is waiting for.
+- A playlist that was downloading when the downloader stopped is shown as
+  "Download interrupted" and can be checked again.
+- Dialogs return keyboard focus to the button that opened them, and long
+  dialogs keep their buttons in view.
+
+### Fixed
+
+- Clearing the Music folder in Settings no longer saves `/playlists` as the
+  Playlist folder.
 
 - Matching accepts different artist credits ("A & B" and "A") and ignores
   featured-artist and remaster notes in titles. Live, remix and cover versions

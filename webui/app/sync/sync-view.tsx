@@ -118,6 +118,7 @@ function PairRow({
             {changes
               ? `Review ${formatCount(changes, 'change')}`
               : `Review ${formatCount(problems, 'problem')}`}
+            <span className="sr-only">: {pair.name}</span>
           </Button>
         ) : (
           <Button
@@ -187,8 +188,12 @@ export function SyncPage() {
     if (query.get('connectionError')) setError(query.get('connectionError')!)
     if (query.size) window.history.replaceState(null, '', '/sync')
   }, [])
-  /** Runs one action. `starting` is shown while it runs, in place of the last notice. */
-  const run = async (key: string, fn: () => Promise<void>, starting = '') => {
+  /**
+   * Runs one action. `starting` is shown while it runs, in place of the last
+   * notice. `subject` names the pair in the error, for actions started from
+   * the list, where the banner is not next to the pair it is about.
+   */
+  const run = async (key: string, fn: () => Promise<void>, starting = '', subject = '') => {
     setError('')
     setNotice(starting)
     setReviewNote('')
@@ -198,7 +203,8 @@ export function SyncPage() {
     } catch (err) {
       // The "starting" notice would otherwise stay, reading as if it had worked.
       setNotice('')
-      setError(message(err, 'That did not work. Try again.'))
+      const reason = message(err, 'That did not work. Try again.')
+      setError(subject ? `“${subject}”: ${reason}` : reason)
     } finally {
       await refreshBridge()
       setBusy('')
@@ -214,6 +220,11 @@ export function SyncPage() {
     setPanel(null)
     setReviewNote('')
   }
+  /** Opens a dialog. An error from an earlier action is not about what it shows. */
+  const open = (next: Panel) => {
+    setError('')
+    setPanel(next)
+  }
   const pairs = snapshot?.pairs || []
   const plans = snapshot?.plans || []
   const planFor = (id: string) => plans.find((plan) => plan.pairId === id)
@@ -221,18 +232,20 @@ export function SyncPage() {
   const active =
     panel && 'pairId' in panel ? pairs.find((pair) => pair.id === panel.pairId) : undefined
   const activePlan = active ? planFor(active.id) : undefined
-  const check = (pair: Pair, starting = '') =>
+  const check = (pair: Pair, starting = `Checking “${pair.name}”…`) =>
     run(
       pair.id,
       async () => {
         const plan = await action<Plan>('preview', { id: pair.id })
         const problems = plan.issues?.length || 0
         if (plan.additions.length + plan.removals.length + problems) {
+          setNotice('')
           setPanel({ kind: 'review', pairId: pair.id })
         } else
           setNotice(`“${pair.name}” is the same on both services. Nothing to add, remove or fix.`)
       },
       starting,
+      pair.name,
     )
   const toggle = (pair: Pair) =>
     run(
@@ -242,6 +255,7 @@ export function SyncPage() {
         setNotice(`Hourly checks ${pair.enabled ? 'paused' : 'resumed'} for “${pair.name}”.`)
       },
       `${pair.enabled ? 'Pausing' : 'Resuming'} hourly checks for “${pair.name}”…`,
+      pair.name,
     )
   const saved = (text: string, createdId?: string) => {
     close()
@@ -279,7 +293,7 @@ export function SyncPage() {
                   size="sm"
                   busy={Boolean(busy)}
                   aria-label={`${connected ? 'Manage' : 'Connect'} ${providerName(provider)}`}
-                  onClick={() => setPanel({ kind: 'connect', provider })}
+                  onClick={() => open({ kind: 'connect', provider })}
                 >
                   {connected ? 'Manage' : 'Connect'}
                 </Button>
@@ -299,7 +313,7 @@ export function SyncPage() {
               variant={snapshot.ai.baseUrl ? 'ghost' : 'secondary'}
               size="sm"
               aria-label={`${snapshot.ai.baseUrl ? 'Manage' : 'Set up'} verifier model`}
-              onClick={() => setPanel({ kind: 'verifier' })}
+              onClick={() => open({ kind: 'verifier' })}
             >
               {snapshot.ai.baseUrl ? 'Manage' : 'Set up'}
             </Button>
@@ -334,7 +348,7 @@ export function SyncPage() {
           <Button
             busy={!ready || Boolean(busy)}
             aria-describedby={ready ? undefined : 'reconnect-note'}
-            onClick={() => setPanel({ kind: 'create' })}
+            onClick={() => open({ kind: 'create' })}
           >
             <Plus />
             Create pair
@@ -399,7 +413,7 @@ export function SyncPage() {
                 : 'Connect Apple Music and YouTube Music above. Then link a playlist on one service to a playlist on the other.'}
             </p>
             {ready ? (
-              <Button onClick={() => setPanel({ kind: 'create' })}>
+              <Button onClick={() => open({ kind: 'create' })}>
                 <Plus />
                 Create pair
               </Button>
@@ -426,7 +440,7 @@ export function SyncPage() {
                   ready={ready}
                   busy={busy}
                   onCheck={() => void check(pair)}
-                  onOpen={(kind) => setPanel({ kind, pairId: pair.id })}
+                  onOpen={(kind) => open({ kind, pairId: pair.id })}
                   onToggle={() => void toggle(pair)}
                 />
               ))}
@@ -534,10 +548,11 @@ export function SyncPage() {
                 onClick={() =>
                   void run('remove', async () => {
                     await action('remove', { id: active.id })
+                    // The list is read again first. The row that opened this
+                    // dialog is then gone, so closing sends focus to the page content.
+                    await refreshBridge()
                     close()
                     setNotice(`“${active.name}” removed.`)
-                    // The row that opened this dialog is gone, so focus moves to the page content.
-                    focusContent()
                   })
                 }
               >

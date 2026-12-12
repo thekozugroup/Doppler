@@ -36,7 +36,9 @@ export function VerifierPanel({
   onClose(): void
   onSaved(): void
 }) {
-  const [preset, setPreset] = React.useState(status.baseUrl ? status.preset : 'openrouter')
+  const [preset, setPreset] = React.useState(
+    status.baseUrl ? status.preset : presets[0]?.id || 'custom',
+  )
   const [baseUrl, setBaseUrl] = React.useState(status.baseUrl || presets[0]?.baseUrl || '')
   const [model, setModel] = React.useState(status.model || presets[0]?.model || '')
   const [apiKey, setApiKey] = React.useState('')
@@ -60,6 +62,8 @@ export function VerifierPanel({
           : 'Enter a model name, or select List models to choose one.',
     }
     setMissing(next)
+    // Focus goes to the first field that still needs an answer.
+    if (next.url || next.model) document.getElementById(next.url ? 'ai-url' : 'ai-model')?.focus()
     return !next.url && !next.model
   }
   const run = async (

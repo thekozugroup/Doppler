@@ -14,6 +14,7 @@ import {
 } from '@/components/setting-row'
 import { api, ApiError, type Settings } from '@/lib/api'
 import { formatInterval } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 const CODECS = [
   { value: 'aac-legacy', label: 'AAC', hint: 'Default. 256 kbps, works without a device file.' },
@@ -38,6 +39,12 @@ function pick(saved: Settings, changes: Partial<Settings>): Partial<Settings> {
 }
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
+const SAVE_LABEL: Record<SaveState, string> = {
+  idle: '',
+  saving: 'Saving',
+  saved: 'Saved',
+  failed: 'Not saved',
+}
 
 const PATH_FIELDS = {
   outputLocation: 'Enter the folder the music is stored in.',
@@ -55,7 +62,9 @@ type PathField = keyof typeof PATH_FIELDS
 export function SettingsPage() {
   const [settings, setSettings] = React.useState<Settings | null>(null)
   const [loadFailed, setLoadFailed] = React.useState(false)
-  const [saveState, setSaveState] = React.useState<SaveState>('idle')
+  // Saves sent and not yet answered, and whether any has been answered.
+  const [pending, setPending] = React.useState(0)
+  const [savedOnce, setSavedOnce] = React.useState(false)
   // Why a value was not saved, by setting. Shown under the control it belongs to.
   const [errors, setErrors] = React.useState<Partial<Record<keyof Settings, string>>>({})
   // What the server last confirmed. A failed save returns the form to this.
@@ -81,7 +90,7 @@ export function SettingsPage() {
   }, [load])
 
   const persist = (changes: Partial<Settings>, typed = false) => {
-    setSaveState('saving')
+    setPending((count) => count + 1)
     queue.current = queue.current.then(async () => {
       try {
         // The route answers with the stored settings. Show them: it clamps and
@@ -89,12 +98,17 @@ export function SettingsPage() {
         const { reloadRequested: _reload, ...saved } = await api.saveSettings(changes)
         stored.current = saved
         setSettings((current) => (current ? { ...current, ...pick(saved, changes) } : saved))
+        // A save that worked shows the web UI is answering again, so the
+        // reasons left under switches and choices, which went back to their
+        // stored values, no longer apply. A text field keeps its reason while
+        // it still holds text that was not saved.
         setErrors((current) => {
           const next = { ...current }
-          for (const key of Object.keys(changes) as (keyof Settings)[]) delete next[key]
+          for (const key of Object.keys(next) as (keyof Settings)[])
+            if (key in changes || !(key in PATH_FIELDS)) delete next[key]
           return next
         })
-        setSaveState('saved')
+        setSavedOnce(true)
       } catch (err) {
         const reason =
           err instanceof ApiError
@@ -111,7 +125,8 @@ export function SettingsPage() {
           const back = pick(stored.current, changes)
           setSettings((current) => (current ? { ...current, ...back } : current))
         }
-        setSaveState('failed')
+      } finally {
+        setPending((count) => count - 1)
       }
     })
   }
@@ -131,19 +146,37 @@ export function SettingsPage() {
     if (!settings || !stored.current) return
     const nextErrors: Partial<Record<keyof Settings, string>> = {}
     const changes: Partial<Settings> = {}
+    // The playlist folder follows the music folder while that is typed. With
+    // the music folder emptied, what followed is not a folder anyone chose, so
+    // it goes back to the stored one and is not saved.
+    const followed = !settings.outputLocation.trim() && settings.playlistM3uDir === '/playlists'
+    const current = followed
+      ? { ...settings, playlistM3uDir: stored.current.playlistM3uDir }
+      : settings
+    if (followed) setSettings(current)
     for (const field of Object.keys(PATH_FIELDS) as PathField[]) {
-      const value = settings[field].trim()
+      const value = current[field].trim()
       if (!value) nextErrors[field] = `${PATH_FIELDS[field]} The previous value is still in use.`
       else if (value !== stored.current[field]) changes[field] = value
     }
-    setErrors((current) => {
-      const next = { ...current, ...nextErrors }
+    setErrors((shown) => {
+      const next = { ...shown, ...nextErrors }
       for (const field of Object.keys(PATH_FIELDS) as PathField[])
         if (!nextErrors[field] && !changes[field]) delete next[field]
       return next
     })
     if (Object.keys(changes).length > 0) persist(changes, true)
   }
+
+  // One status for the page: still sending, something shown as not saved, or all saved.
+  const saveState: SaveState =
+    pending > 0
+      ? 'saving'
+      : Object.keys(errors).length > 0
+        ? 'failed'
+        : savedOnce
+          ? 'saved'
+          : 'idle'
 
   const pathProps = (field: PathField, id: string, described: boolean) => ({
     id,
@@ -196,23 +229,15 @@ export function SettingsPage() {
       <PageHeader title="Settings" lede="Changes are saved as you make them.">
         <p
           role="status"
-          className={
-            saveState === 'failed'
-              ? 'status status-bad'
-              : saveState === 'saved'
-                ? 'status status-ok'
-                : saveState === 'saving'
-                  ? 'status status-busy'
-                  : 'sr-only'
-          }
+          className={cn(
+            'status',
+            saveState === 'saving' && 'status-busy',
+            saveState === 'failed' && 'status-bad',
+            saveState === 'saved' && 'status-ok',
+            saveState === 'idle' && 'sr-only',
+          )}
         >
-          {saveState === 'saving'
-            ? 'Saving'
-            : saveState === 'saved'
-              ? 'Saved'
-              : saveState === 'failed'
-                ? 'Not saved'
-                : ''}
+          {SAVE_LABEL[saveState]}
         </p>
       </PageHeader>
 
@@ -237,7 +262,6 @@ export function SettingsPage() {
         >
           <NumberField
             id="concurrency-field"
-            describedBy="concurrency-field-description"
             value={settings.concurrency}
             min={1}
             max={8}

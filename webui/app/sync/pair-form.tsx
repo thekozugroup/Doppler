@@ -205,7 +205,6 @@ export function PairForm({
                     { value: 'youtube', label: providerName('youtube') },
                   ]}
                   onChange={(service) => {
-                    if (service === source) return
                     setSource(service)
                     setSourceId('')
                     setDestinationId('')

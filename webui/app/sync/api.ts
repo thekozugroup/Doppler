@@ -21,7 +21,9 @@ async function send(input: string, init: RequestInit): Promise<Response> {
 async function read<T>(response: Response, fallback: string): Promise<T> {
   // The session ended while the page was open: go back to sign-in.
   if (response.status === 401) {
-    window.location.assign(`/sign-in?next=${encodeURIComponent(window.location.pathname)}`)
+    window.location.assign(
+      `/sign-in?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+    )
     throw new Error('Your session ended. Sign in again.')
   }
   const body = await response.json().catch(() => null)

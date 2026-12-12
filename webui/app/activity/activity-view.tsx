@@ -162,11 +162,24 @@ export function ActivityPage() {
               spellCheck={false}
             />
           </Field>
-          <Button variant="secondary" size="field" onClick={() => setPaused((value) => !value)}>
+          <Button
+            variant="secondary"
+            size="field"
+            // The two buttons share a row on a phone, so the log keeps its height.
+            className="flex-1 sm:flex-none"
+            onClick={() => setPaused((value) => !value)}
+          >
             {paused ? <Play /> : <Pause />}
-            {paused ? 'Resume updates' : 'Pause updates'}
+            {paused ? 'Resume' : 'Pause'}
+            <span className="sr-only"> updates</span>
           </Button>
-          <Button variant="secondary" size="field" onClick={download} disabled={lines.length === 0}>
+          <Button
+            variant="secondary"
+            size="field"
+            className="flex-1 sm:flex-none"
+            onClick={download}
+            disabled={lines.length === 0}
+          >
             <Download />
             Download log
           </Button>

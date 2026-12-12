@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
@@ -6,6 +7,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { describedBy, Field } from '@/components/ui/field'
 import { SESSION_COOKIE } from '@/proxy'
+
+/** Compares digests in constant time, so neither length nor a matching prefix shows in the timing. */
+function sameSecret(a: string, b: string): boolean {
+  const digest = (value: string) => createHash('sha256').update(value).digest()
+  return timingSafeEqual(digest(a), digest(b))
+}
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Sign in' }
@@ -32,7 +39,7 @@ export default async function SignInPage({
     // Only same-origin paths, so a crafted link cannot bounce someone offsite.
     const target = next.startsWith('/') && !next.startsWith('//') ? next : '/'
 
-    if (!token || supplied !== token) {
+    if (!token || !sameSecret(supplied, token)) {
       redirect(`/sign-in?error=1&next=${encodeURIComponent(target)}`)
     }
 

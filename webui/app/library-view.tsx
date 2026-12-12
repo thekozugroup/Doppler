@@ -15,6 +15,7 @@ import { useStatus } from '@/hooks/use-status'
 import { api, ApiError } from '@/lib/api'
 import { focusContent } from '@/lib/focus'
 import { formatCount, formatEvery } from '@/lib/format'
+import { waitingFor } from '@/lib/readiness'
 
 export function LibraryPage() {
   const { data, error, loading, refresh, mutate } = useStatus()
@@ -25,14 +26,19 @@ export function LibraryPage() {
   const [checking, setChecking] = React.useState(false)
   // The playlist whose own check was asked for, until the downloader picks it up.
   const [checkingUrl, setCheckingUrl] = React.useState<string | null>(null)
+  // Why a playlist was not removed, shown on its row until the next attempt.
+  const [removeErrors, setRemoveErrors] = React.useState<Record<string, string>>({})
 
   const playlists = data?.playlists ?? []
+  // What stands between a request and a download, if anything.
+  const waiting = waitingFor(data)
 
   const addPlaylist = async () => {
     const trimmed = url.trim()
     if (adding) return
     if (!trimmed) {
       setUrlError('Paste an Apple Music playlist link first.')
+      document.getElementById('playlist-url')?.focus()
       return
     }
     setUrlError(null)
@@ -43,13 +49,11 @@ export function LibraryPage() {
       toast.success(result.name ? `Added “${result.name}”` : 'Playlist added', {
         // Only promise a download that can happen: the downloader has to be
         // running, signed in, and told about the new playlist.
-        description: !data?.downloader.alive
-          ? 'It will be downloaded once the downloader is running.'
-          : !data.cookies.exists || data.cookies.expired
-            ? 'It will be downloaded once Apple Music sign-in is set up.'
-            : result.syncRequested
-              ? 'The download is starting now.'
-              : 'It will be downloaded at the next scheduled check.',
+        description: waiting
+          ? `It will be downloaded once ${waiting}.`
+          : result.syncRequested
+            ? 'The download is starting now.'
+            : 'It will be downloaded at the next scheduled check.',
       })
       await refresh()
     } catch (err) {
@@ -66,6 +70,7 @@ export function LibraryPage() {
 
   const removePlaylist = async (target: string) => {
     setRemoving(target)
+    setRemoveErrors(({ [target]: _cleared, ...rest }) => rest)
     // Optimistic: the row disappears immediately and comes back if the server
     // disagrees, so the UI never feels like it ignored the click.
     const previous = data
@@ -82,11 +87,22 @@ export function LibraryPage() {
       await refresh()
     } catch (err) {
       if (previous) mutate(() => previous)
-      toast.error('The playlist was not removed', {
-        description: err instanceof ApiError ? err.message : undefined,
-      })
+      // The reason stays on the row, which is back in the list.
+      setRemoveErrors((current) => ({
+        ...current,
+        [target]:
+          err instanceof ApiError
+            ? `Not removed. ${err.message}`
+            : 'Not removed, because the web UI did not answer. Try again.',
+      }))
     } finally {
       setRemoving(null)
+      // Focus returns to the button that was used, once its row is back.
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(`[data-playlist="${CSS.escape(target)}"] [data-remove]`)
+          ?.focus(),
+      )
     }
   }
 
@@ -96,7 +112,8 @@ export function LibraryPage() {
     try {
       await api.sync([target])
       const name = playlists.find((p) => p.url === target)?.name
-      toast.success(name ? `Checking “${name}” now` : 'Checking that playlist now')
+      if (waiting) toast.message(`The check will start once ${waiting}.`)
+      else toast.success(name ? `Checking “${name}” now` : 'Checking that playlist now')
       // The downloader takes a moment to start; the row then says Downloading.
       await new Promise((resolve) => setTimeout(resolve, 1500))
       await refresh()
@@ -113,7 +130,8 @@ export function LibraryPage() {
     setChecking(true)
     try {
       await api.sync()
-      toast.success('Checking all playlists now')
+      if (waiting) toast.message(`The check will start once ${waiting}.`)
+      else toast.success('Checking all playlists now')
       await new Promise((resolve) => setTimeout(resolve, 1500))
       await refresh()
     } catch (err) {
@@ -200,7 +218,7 @@ export function LibraryPage() {
 
         {/* Announce list changes without stealing focus. */}
         <div aria-live="polite" className="sr-only">
-          {loading ? 'Loading playlists' : formatCount(playlists.length, 'playlist')}
+          {loading ? 'Loading playlists' : error ? '' : formatCount(playlists.length, 'playlist')}
         </div>
 
         {loading ? (
@@ -239,8 +257,14 @@ export function LibraryPage() {
                   playlist={playlist}
                   onRemove={(target) => void removePlaylist(target)}
                   onCheck={(target) => void checkOne(target)}
-                  busy={removing === playlist.url}
+                  removing={removing === playlist.url}
                   checking={checkingUrl === playlist.url}
+                  checkBusy={Boolean(checkingUrl) || checking}
+                  offline={!data?.downloader.alive}
+                  signInNoticed={Boolean(
+                    data?.downloader.alive && (!data.cookies.exists || data.cookies.expired),
+                  )}
+                  removeError={removeErrors[playlist.url]}
                 />
               ))}
           </ul>

@@ -1,0 +1,15 @@
+import type { StatusSnapshot } from '@/lib/api'
+
+/**
+ * What a download is waiting for, as the end of a sentence that starts
+ * "It will start once …", or null when nothing stands in its way. Asking for a
+ * check always succeeds, because the request is only left for the downloader
+ * to pick up, so a message must not promise a check that cannot run yet.
+ */
+export function waitingFor(status: StatusSnapshot | null): string | null {
+  if (!status) return null
+  if (!status.downloader.alive) return 'the downloader is running'
+  if (!status.cookies.exists) return 'Apple Music sign-in is set up'
+  if (status.cookies.expired) return 'the Apple Music sign-in is replaced'
+  return null
+}

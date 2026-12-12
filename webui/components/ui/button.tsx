@@ -79,7 +79,7 @@ function Button({
   // exactly one child to merge with.
   if (asChild) {
     return (
-      <Slot className={classes} {...props}>
+      <Slot className={classes} aria-disabled={inactive || undefined} {...props}>
         {children}
       </Slot>
     )

@@ -50,7 +50,9 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
     <TooltipProvider delayDuration={300}>
       <div className="flex min-h-dvh flex-col">
         <header
-          className="sticky top-0 z-30 border-b bg-background"
+          // On a very short screen, or at high zoom, the bars scroll with the page
+          // so they do not take most of the height.
+          className="sticky top-0 z-30 border-b bg-background short:static"
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
         >
           <div className="mx-auto flex h-14 w-full max-w-[68rem] items-center gap-3 px-4 sm:gap-6 lg:px-8">
@@ -97,14 +99,14 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
           // Focusable from script, so focus has somewhere to go when the
           // control that held it is removed.
           tabIndex={-1}
-          className="mx-auto w-full max-w-[68rem] flex-1 outline-none px-4 pt-8 pb-28 lg:px-8 lg:pt-12 lg:pb-16"
+          className="mx-auto w-full max-w-[68rem] flex-1 outline-none px-4 pt-8 pb-28 short:pb-8 lg:px-8 lg:pt-12 lg:pb-16"
         >
           {children}
         </main>
 
         <nav
           aria-label="Main"
-          className="fixed inset-x-0 bottom-0 z-30 border-t bg-background lg:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 border-t bg-background short:static lg:hidden"
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
           <ul className="mx-auto grid max-w-md grid-cols-5">
@@ -169,7 +171,7 @@ function ReviewMark({ count }: { count: number }) {
  * word. It links to the page where the next question gets answered.
  */
 function DownloaderStatus() {
-  const { data, error } = useStatus()
+  const { data, error, unreachable } = useStatus()
 
   let tone = ''
   let label = 'Connecting…'
@@ -195,7 +197,8 @@ function DownloaderStatus() {
     }
   } else if (error) {
     tone = 'status-bad'
-    label = 'Web UI unreachable'
+    // An error answer means the web UI is there, so it is not called unreachable.
+    label = unreachable ? 'Web UI unreachable' : 'Status unavailable'
   }
 
   return (
@@ -203,7 +206,7 @@ function DownloaderStatus() {
       <Link
         href={target.href}
         className={cn(
-          'status min-h-9 min-w-0 rounded-full px-2.5 hover:bg-accent pointer-coarse:min-h-11',
+          'status status-center min-h-9 min-w-0 rounded-full px-2.5 hover:bg-accent pointer-coarse:min-h-11',
           tone,
         )}
       >
