@@ -20,9 +20,9 @@ import { cn } from '@/lib/utils'
  */
 const buttonVariants = cva(
   [
-    'inline-flex shrink-0 items-center justify-center gap-2 rounded-[4px] whitespace-nowrap select-none',
+    'inline-flex shrink-0 items-center justify-center gap-2 rounded-sm whitespace-nowrap select-none',
     'text-[0.75rem] leading-none font-normal tracking-[0.07em] uppercase',
-    'transition-[color,background-color,border-color,transform] duration-150 ease-standard active:scale-[0.97]',
+    'transition-[color,background-color,transform] duration-150 ease-standard active:scale-[0.97]',
     'disabled:pointer-events-none disabled:opacity-45 aria-disabled:pointer-events-none aria-disabled:opacity-45',
     // A button showing its own spinner stays at full strength; only held ones dim.
     'aria-busy:aria-disabled:opacity-100',
@@ -42,7 +42,7 @@ const buttonVariants = cva(
         default: 'h-8 px-3.5',
         sm: 'h-8 px-3',
         // The height of a text field, for a button that sits beside one.
-        field: 'h-11 rounded-[6px] px-[1.125rem]',
+        field: 'h-11 rounded-md px-[1.125rem]',
         // A link in a sentence takes no box of its own.
         none: '',
         icon: 'size-8 pointer-coarse:size-11',

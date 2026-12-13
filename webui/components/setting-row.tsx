@@ -92,7 +92,7 @@ export function SettingRow({
   return (
     <div
       className={cn(
-        'gap-x-6 gap-y-3 px-4 py-3.5',
+        'gap-x-6 gap-y-3 py-3.5',
         stacked
           ? 'flex flex-col'
           : inline
@@ -277,7 +277,7 @@ export function SegmentedControl<T extends string>({
       aria-describedby={row.describedBy}
       aria-invalid={row.invalid || undefined}
       className={cn(
-        'max-w-full gap-1 rounded-[6px] bg-secondary p-1',
+        'max-w-full gap-1 rounded-md bg-secondary p-1',
         // Four options do not fit the narrowest phones in a row: even columns there.
         options.length > 3 ? 'grid grid-cols-2 min-[23rem]:inline-flex' : 'inline-flex',
       )}
@@ -300,7 +300,7 @@ export function SegmentedControl<T extends string>({
               onKeyDown={(event) => onKeyDown(event, index)}
               onClick={() => choose(option.value)}
               className={cn(
-                'min-h-8 rounded-[4px] px-3 text-footnote whitespace-nowrap transition-colors pointer-coarse:min-h-11',
+                'min-h-8 rounded-sm px-3 text-footnote whitespace-nowrap transition-colors pointer-coarse:min-h-11',
                 selected
                   ? 'bg-primary text-primary-foreground'
                   : 'text-muted-foreground hover:text-foreground',

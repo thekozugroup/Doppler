@@ -47,7 +47,7 @@ export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
         <p className="wordmark" translate="no">
           Gamdl
         </p>
-        <h1 className="mt-6 text-title1">Sign in</h1>
+        <h1 className="page-title mt-6">Sign in</h1>
       </div>
 
       {/* Arriving here in the middle of something needs a reason. */}

@@ -53,13 +53,13 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
           // A dark panel that floats over the page. On a very short screen, or
           // at high zoom, the bars scroll with the page so they do not take
           // most of the height.
-          className="pointer-events-none sticky top-0 z-30 px-2 pb-2 short:static sm:px-4 lg:px-6"
+          className="pointer-events-none sticky top-0 z-30 px-4 pb-2 short:static lg:px-6"
           style={{ paddingTop: 'calc(0.5rem + env(safe-area-inset-top))' }}
         >
           <div className="dark panel pointer-events-auto mx-auto flex h-12 w-full max-w-[68rem] items-center gap-3 pr-2 pl-4 sm:gap-5">
             <Link
               href="/"
-              className="wordmark inline-flex min-h-8 items-center pointer-coarse:min-h-11"
+              className="wordmark inline-flex min-h-8 items-center max-[22rem]:hidden pointer-coarse:min-h-11"
               translate="no"
             >
               Gamdl
@@ -74,9 +74,10 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
-                      'inline-flex h-8 items-center gap-2 rounded-[4px] px-3 text-footnote whitespace-nowrap transition-colors',
+                      'inline-flex h-8 items-center gap-2 rounded-sm px-3 text-footnote whitespace-nowrap transition-colors',
+                      // The current page is a filled link, as strong as a main button.
                       active
-                        ? 'bg-secondary text-foreground'
+                        ? 'bg-primary text-primary-foreground'
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
@@ -106,7 +107,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
 
         <nav
           aria-label="Main"
-          className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2 short:static lg:hidden"
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 short:static lg:hidden"
           style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }}
         >
           <ul className="dark panel pointer-events-auto mx-auto grid max-w-md grid-cols-5 gap-1 p-1">
@@ -119,16 +120,20 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
-                      'flex h-12 flex-col items-center justify-center gap-1 rounded-[4px] text-caption2 -outline-offset-2',
-                      // A fill marks the current tab as well as colour does.
-                      active ? 'bg-secondary text-foreground' : 'text-muted-foreground',
+                      'flex h-12 flex-col items-center justify-center gap-1 rounded-sm text-caption2 -outline-offset-2',
+                      // The current tab is filled, so it differs by more than text colour.
+                      active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
                     )}
                   >
                     <span className="relative">
                       <Icon className="size-5" />
                       {item.href === '/sync' && toReview > 0 ? (
                         <span
-                          className="absolute -top-0.5 -right-1.5 size-2 rounded-full bg-brand"
+                          className={cn(
+                            'absolute -top-0.5 -right-1.5 size-2 rounded-full bg-brand',
+                            // On the filled tab the dot gets a dark edge to stand off the light fill.
+                            active && 'outline-2 outline-primary-foreground',
+                          )}
                           aria-hidden="true"
                         />
                       ) : null}
@@ -201,7 +206,7 @@ function DownloaderStatus() {
       <Link
         href={target.href}
         className={cn(
-          'status status-center min-h-8 min-w-0 rounded-[4px] px-2.5 hover:bg-accent pointer-coarse:min-h-11',
+          'status status-center min-h-8 min-w-0 rounded-sm px-2.5 hover:bg-accent pointer-coarse:min-h-11',
           tone,
         )}
       >

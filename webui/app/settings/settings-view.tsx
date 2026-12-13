@@ -445,7 +445,7 @@ export function SettingsPage() {
         <SettingSwitch
           error={errors.overwrite}
           label="Re-download existing files"
-          description="Off skips tracks already on disk."
+          description="When off, tracks already on disk are skipped."
           checked={settings.overwrite}
           onChange={(value) => update('overwrite', value)}
         />
@@ -536,11 +536,7 @@ export function SettingsPage() {
         <SettingSwitch
           error={errors.prunePlaylistEntries}
           label="Remove missing tracks from playlist files"
-          description={
-            <>
-              Leaves tracks that could not be downloaded out of the <code>.m3u8</code>.
-            </>
-          }
+          description={<>Missing means a track that could not be downloaded.</>}
           checked={settings.prunePlaylistEntries}
           onChange={(value) => update('prunePlaylistEntries', value)}
         />

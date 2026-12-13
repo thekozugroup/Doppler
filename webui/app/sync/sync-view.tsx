@@ -98,8 +98,17 @@ function PairRow({
   const behaviour = `${pair.mode === 'mirror' ? 'Additions and removals' : 'Additions only'}, ${autoLabel(pair)}`
   const exceptions = [
     pair.enabled ? null : 'Hourly checks are paused',
-    pair.eraCheck === false ? 'Original-release check is off' : null,
-  ].filter(Boolean)
+    pair.eraCheck === false ? 'original-release check is off' : null,
+  ].filter(Boolean) as string[]
+  // A check or a pause started from the menu has no button of its own to show it running.
+  const running =
+    checking && (changes || problems)
+      ? 'Checking…'
+      : busy === `toggle:${pair.id}`
+        ? pair.enabled
+          ? 'Pausing hourly checks…'
+          : 'Resuming hourly checks…'
+        : ''
   // Order is information, not a problem: sync does not reorder tracks.
   const outOfOrder = plan?.state === 'pending' ? plan.outOfOrder || 0 : 0
   return (
@@ -117,13 +126,16 @@ function PairRow({
         <p className="pair-facts tnum">
           {behaviour}
           {pair.checkedAt
-            ? ` · checked ${formatRelativeInline(pair.checkedAt)}`
+            ? ` · ${pair.error ? 'last check failed' : 'checked'} ${formatRelativeInline(pair.checkedAt)}`
             : ' · not checked yet'}
           {outOfOrder > 0 ? ` · ${formatCount(outOfOrder, 'track')} in a different position` : ''}
         </p>
         {exceptions.length > 0 ? (
-          <p className="status status-warn mt-1.5">{exceptions.join(' · ')}</p>
+          <p className="status status-warn mt-1.5">
+            {exceptions.join(' · ').replace(/^./, (first) => first.toUpperCase())}
+          </p>
         ) : null}
+        {running ? <p className="status status-busy mt-1.5">{running}</p> : null}
         {pair.error ? (
           <p className="row-error">{pair.error}</p>
         ) : plan?.error && plan.state !== 'pending' ? (
@@ -203,6 +215,8 @@ export function SyncPage() {
   const [busyInReview, setBusyInReview] = React.useState(false)
   // One action at a time: a second one is not started, so it cannot clear the first one's state.
   const running = React.useRef(false)
+  // A new pair waiting for the running action to end before its first check.
+  const queued = React.useRef('')
   const [panel, setPanel] = React.useState<Panel | null>(null)
   // Shown inside the review dialog, where a toast would wait until it closes.
   const [reviewNote, setReviewNote] = React.useState('')
@@ -296,6 +310,10 @@ export function SyncPage() {
       }
       running.current = false
       setBusy('')
+      // A pair created while this ran gets its first check now.
+      const next = latest?.pairs.find((pair) => pair.id === queued.current)
+      queued.current = ''
+      if (next) void check(next)
     }
   }
   const close = () => {
@@ -406,10 +424,11 @@ export function SyncPage() {
       const created = latest?.pairs.find((pair) => pair.id === createdId)
       // A new pair shows nothing useful until it has been checked once. One
       // toast says what happens next, once it is known whether the check can start.
-      if (created && running.current)
-        setNotice('Pair created. Select Check now when the running check finishes.')
-      else if (created) {
-        setNotice('Pair created. Checking it now.')
+      if (created && running.current) {
+        queued.current = created.id
+        setNotice('Pair created. It is checked when the running action finishes.')
+      } else if (created) {
+        setNotice('Checking the new pair now.')
         void check(created)
       } else
         setNotice('Pair created. It appears here when the page updates. Then select Check now.')

@@ -29,9 +29,8 @@
   --muted: rgb(0 0 0 / 0.05);
   --muted-foreground: rgb(0 0 0 / 0.6);
   --border: rgb(0 0 0 / 0.1);
-  --border-strong: rgb(0 0 0 / 0.3);
   /* The rule under a field needs 3:1 against the page to be found (WCAG 1.4.11). */
-  --input: #8c8c8c;
+  --input: #858585;
   --ring: #000000;
   --overlay: rgb(0 0 0 / 0.6);
 
@@ -66,7 +65,6 @@
   --muted: rgb(255 255 255 / 0.1);
   --muted-foreground: rgb(255 255 255 / 0.6);
   --border: rgb(255 255 255 / 0.2);
-  --border-strong: rgb(255 255 255 / 0.3);
   --input: #8a8a8a;
   --ring: #ffffff;
   --overlay: rgb(0 0 0 / 0.7);
@@ -75,13 +73,12 @@
   --primary-hover: #ffffff;
   --primary-foreground: #000000;
   --secondary: rgb(128 128 128 / 0.25);
-  --secondary-hover: rgb(128 128 128 / 0.5);
+  --secondary-hover: rgb(128 128 128 / 0.4);
   --secondary-foreground: #ffffff;
   --accent: rgb(128 128 128 / 0.25);
 
   --popover: #1a1a1a;
   --popover-foreground: #ffffff;
-  --panel: rgb(0 0 0 / 0.8);
 
   --brand: #fc4c02;
   --warning: #ff8a52;
@@ -95,7 +92,7 @@
 }
 
 /* In the dark theme a panel is a lighter grey than a dialog, so it shows on both. */
-html.dark, html.dark .dark { --panel: #2b2b2b; }
+html.dark, html.dark .dark { --panel: #383838; }
 
 @custom-variant short (@media (max-height: 26rem));
 
@@ -105,7 +102,6 @@ html.dark, html.dark .dark { --panel: #2b2b2b; }
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
-  --color-border-strong: var(--border-strong);
   --color-panel: var(--panel);
   --color-input: var(--input);
   --color-primary: var(--primary);
@@ -126,8 +122,8 @@ html.dark, html.dark .dark { --panel: #2b2b2b; }
   --color-success: var(--success);
 
   /*
-   * Bundled with the app (the geist package), so the build and the page never
-   * reach another origin. The emoji families matter: playlist names often
+   * Bundled with the app (the @fontsource packages, and geist for the mono
+   * face), so the build and the page never reach another origin. The emoji families matter: playlist names often
    * contain emoji.
    */
   --font-sans: "Open Runde", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
@@ -143,6 +139,8 @@ html.dark, html.dark .dark { --panel: #2b2b2b; }
    * stands out by being in the text colour beside grey.
    */
   --font-weight-medium: 400;
+  /* Radii: 3px small buttons and marks, 4px buttons, 6px fields, 8px panels and blocks. */
+  --radius-xs: 0.1875rem;
   --text-title1: 1.5rem;
   --text-title1--line-height: 1.2;
   --text-title3: 1.125rem;
@@ -243,16 +241,19 @@ html.dark, html.dark .dark { --panel: #2b2b2b; }
   .page-wide { @apply max-w-none; }
   /* A page whose one surface fills the window height, such as the log. */
   .page-fill { @apply h-[calc(100dvh-12.5rem)] min-h-96 lg:h-[calc(100dvh-10.5rem)]; }
-  .nav-count { @apply inline-flex h-5 min-w-5 items-center justify-center rounded-[3px] bg-primary px-1.5 text-caption text-primary-foreground tabular-nums; }
   .page-fill-body { @apply flex min-h-0 flex-1 flex-col gap-4; }
   .page-header { @apply flex flex-wrap items-end justify-between gap-x-6 gap-y-3; }
   .page-title { @apply font-display text-title1 tracking-[-0.04em]; }
   /* The product name, in the top bar and on the sign-in page. */
   .wordmark { @apply font-display text-[1.0625rem] leading-none tracking-[-0.04em]; }
 
+  .page-lede { @apply mt-2 max-w-[60ch] text-subhead text-muted-foreground; @apply text-pretty; }
+
   /* A floating layer: the top bar, the tab bar, a menu, a tooltip. Used with the class `dark`. */
   .panel { @apply rounded-lg bg-panel text-foreground; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
-  .page-lede { @apply mt-2 max-w-[60ch] text-subhead text-muted-foreground; @apply text-pretty; }
+  /* The number of pairs to review, beside the navigation link. Inverted on the current page's filled link. */
+  .nav-count { @apply inline-flex h-5 min-w-5 items-center justify-center rounded-xs bg-primary px-1.5 text-caption text-primary-foreground tabular-nums; }
+  [aria-current='page'] .nav-count { @apply bg-primary-foreground text-foreground; }
 
   .section-title { @apply mb-4 flex items-center gap-2 text-title3; @apply text-balance; }
   .section-bar { @apply mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-2; }
@@ -289,7 +290,7 @@ html.dark, html.dark .dark { --panel: #2b2b2b; }
   .status-busy::before { @apply bg-brand; animation: pulse-dot 1.4s var(--ease-standard) infinite; }
 
   .tab-count { @apply ml-1.5 text-caption text-muted-foreground; @apply tabular-nums; }
-  .text-link { @apply underline underline-offset-4 decoration-muted-foreground/60 hover:decoration-foreground; }
+  .text-link { @apply underline underline-offset-4 decoration-muted-foreground hover:decoration-foreground; }
 
   /* A notice states one problem and offers one fix. */
   .notice { @apply flex flex-col gap-3 rounded-lg bg-muted px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4; }
@@ -333,8 +334,8 @@ html.dark, html.dark .dark { --panel: #2b2b2b; }
   .form-help { @apply text-footnote text-muted-foreground; @apply text-pretty; }
   .form-error { @apply text-subhead wrap-anywhere text-destructive; }
   .form-result { @apply flex items-start gap-2 text-subhead text-success; }
-  .inline-note { @apply rounded-[6px] bg-muted px-3 py-2.5 text-footnote; }
-  .choice { @apply flex cursor-pointer items-start gap-3 rounded-[6px] bg-secondary px-3 py-2.5 text-subhead transition-colors duration-150 hover:bg-secondary-hover; }
+  .inline-note { @apply rounded-md bg-muted px-3 py-2.5 text-footnote; }
+  .choice { @apply flex cursor-pointer items-start gap-3 rounded-md bg-secondary px-3 py-2.5 text-subhead transition-colors duration-150 hover:bg-secondary-hover; }
   /* The filled radio marks the choice; the stronger fill repeats it. */
   .choice-selected { @apply bg-secondary-hover; }
   .choice:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -397,37 +398,33 @@ html.dark, html.dark .dark { --panel: #2b2b2b; }
  * class or a library stylesheet.
  */
 
-/* Setting rows in a dialog line up with the dialog's edge, not a box's padding. */
-.option-list > * { padding-inline: 0; }
 /* At the end of a dialog's fields the footer's rule follows, so the list does not draw its own. */
 .dialog-body > .option-list:last-child { border-bottom: 0; }
 
 /* A note inside a dialog is tinted from the text colour, so it stands off the surface in both themes. */
 .dialog .inline-note { background: var(--secondary); }
 
-/* A lone text button starts at the column's edge: its label lines up with the text above it. */
-.review-actions > button[data-variant='ghost']:first-of-type { margin-left: -0.75rem; }
+/* A text button on a line of its own starts at the column's edge: its label lines up with the text above it. */
+.review-actions > :not([data-variant]) + button[data-variant='ghost'] { margin-left: -0.75rem; }
 
 /* What scrolls in a dialog is cut off at the footer's rule, not above it. */
 .dialog-body + .dialog-footer, .review-body + .dialog-footer { margin-top: -1.25rem; }
 .dialog-body:has(+ .dialog-footer) { padding-bottom: 1.25rem; }
 .review-body:has(+ .dialog-footer) .review-scroll { padding-bottom: 1rem; }
 
-/* Rows of a ruled list start at the page edge, like the rule above them. */
-.group-list > * { padding-inline: 0; }
 
 /* How far toasts sit from the bottom: above the tab bar where it is fixed, in the corner where it is not. */
 :root { --toast-bottom: calc(5rem + env(safe-area-inset-bottom)); }
 @media (min-width: 64rem) { :root { --toast-bottom: 1.5rem; } }
 @media (max-height: 26rem) { :root { --toast-bottom: 1rem; } }
 
-/* Sonner draws a shadow under each toast and greys its second line; this interface uses neither. */
-.toast-flat[data-sonner-toast][data-styled='true'] { box-shadow: none; border: 0; border-radius: 0.5rem; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+/* A toast is a dark panel. Its colours are set here, on the element that carries `dark`, so the dark tokens apply. Sonner's shadow and border are not used. */
+.toast-flat[data-sonner-toast][data-styled='true'] { color: var(--foreground); background: var(--panel); box-shadow: none; border: 0; border-radius: 0.5rem; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 .toast-flat[data-sonner-toast][data-styled='true'] [data-description] { color: var(--muted-foreground); }
 /* A toast is a sentence, set in the text weight like the same message on a row. */
 .toast-flat[data-sonner-toast][data-styled='true'] [data-title] { font-weight: 400; }
 /* Sonner draws focus as a shadow, which is removed above, and switches the outline off. */
-.toast-flat[data-sonner-toast]:focus-visible, [data-sonner-toaster]:focus-visible [data-sonner-toast][data-front='true'] { outline: 2px solid var(--ring); outline-offset: 2px; }
+.toast-flat[data-sonner-toast]:focus-visible, [data-sonner-toaster]:focus-visible [data-sonner-toast][data-front='true'] { outline: 2px solid var(--ring); outline-offset: -2px; }
 /* The list itself has no height to draw a ring around; the ring is on its front toast. */
 [data-sonner-toaster]:focus-visible { outline: none; }
 /* The icon sits on the first line of a long toast, as it does in every other message. */
@@ -523,11 +520,25 @@ html.dark, html.dark .dark { --panel: #2b2b2b; }
   text-overflow: clip;
   white-space: normal;
 }
-@media (pointer: coarse) {
-  .review-select { min-height: 2.75rem; }
-}
 
 /* On a very narrow screen each footer button takes a whole line, so a wrapped footer has one edge. */
 @media (max-width: 22rem) {
   .dialog-footer > button { flex: 1 1 100%; }
+}
+
+/*
+ * Forced colours (Windows High Contrast) remove fills and shadows, which is
+ * all a borderless surface is made of. Each one gets an edge here, and each
+ * state shown by a fill gets the system's highlight colours.
+ */
+@media (forced-colors: active) {
+  .panel, .dialog, .toast-flat, .notice, .empty-state, .connection-list, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
+  button[data-variant]:not([data-variant='link']), .field-rule { border: 1px solid ButtonText; }
+  [role='switch'] { border: 1px solid ButtonText; }
+  [role='switch'] > span { background: ButtonText; forced-color-adjust: none; }
+  [role='switch'][data-state='checked'] { background: Highlight; forced-color-adjust: none; }
+  [role='switch'][data-state='checked'] > span { background: HighlightText; }
+  .choice input:checked::before { background: Highlight; forced-color-adjust: none; }
+  [role='radio'][aria-checked='true'], nav [aria-current='page'], [data-highlighted] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .status::before { background: CanvasText; forced-color-adjust: none; }
 }

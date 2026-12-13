@@ -101,7 +101,7 @@ function DialogContent({
           aria-label="Close"
           // Closing waits for a request that is running, and the button shows that it does.
           aria-disabled={busy || undefined}
-          className="dialog-close aria-disabled:opacity-50 absolute top-3.5 right-3.5 grid size-8 place-items-center rounded-[4px] text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground pointer-coarse:size-11"
+          className="dialog-close aria-disabled:opacity-50 absolute top-3.5 right-3.5 grid size-8 place-items-center rounded-sm text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground pointer-coarse:size-11"
         >
           <Xmark className="size-4.5" />
         </DialogPrimitive.Close>

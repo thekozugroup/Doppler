@@ -103,6 +103,14 @@
 
 ### Fixed
 
+- Toasts are readable in the light theme (their text was black on the dark
+  panel), and their focus ring shows.
+- Windows High Contrast (forced colours): switches, fields, selected options,
+  the menu highlight and the current page are visible again.
+- A check or pause started from a pair's menu shows on that pair's row, and a
+  pair created while another action runs is checked when it ends.
+- The Recording list in Review is as wide as its field.
+
 - Playlist sync runs one action at a time, so a check started from Compare or
   after creating a pair can no longer clear another check's "Checking…" state.
 - Compare no longer says a pair "has not been checked yet" when its checks

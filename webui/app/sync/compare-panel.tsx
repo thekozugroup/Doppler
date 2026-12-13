@@ -99,8 +99,7 @@ export function ComparePanel({
             {data && !data.checkedAt
               ? ''
               : `Both playlists as they were at the last check that finished${data?.checkedAt ? `, ${formatRelativeInline(data.checkedAt)}` : ''}. `}
-            Track order is shown for information. Sync adds and removes tracks, and does not reorder
-            them.
+            Track order is shown for information. Playlist sync does not reorder tracks.
           </DialogDescription>
         </DialogHeader>
         {error ? (
@@ -121,7 +120,7 @@ export function ComparePanel({
         {data && !data.checkedAt ? (
           <div className="review-empty">
             <p>No check of this pair has finished yet, so there is nothing to compare.</p>
-            {pair.error ? <p className="form-error mt-2">{pair.error}</p> : null}
+            {pair.error && !reconnect ? <p className="form-error mt-2">{pair.error}</p> : null}
             {reconnect ? (
               <p className="mt-2">
                 Close this dialog and reconnect {reconnect} under Connections, then select Check
@@ -139,7 +138,7 @@ export function ComparePanel({
                 </Button>
                 {held ? (
                   <p id="compare-held" className="mt-2">
-                    Another check is running. Check this pair when it finishes.
+                    Another action is running. Check this pair when it finishes.
                   </p>
                 ) : null}
               </>

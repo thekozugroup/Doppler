@@ -13,7 +13,7 @@ test('actionError says what did not happen, then why', () => {
   // An error answer without a reason of its own.
   assert.equal(
     actionError(
-      new ApiError('The web UI answered with an error (502). Try again.', 502, undefined, true),
+      new ApiError('The request failed with an error (502). Try again.', 502, undefined, true),
       what,
     ),
     'The playlist was not removed. Try again.',

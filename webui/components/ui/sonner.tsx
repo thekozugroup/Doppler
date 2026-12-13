@@ -6,17 +6,11 @@ import { Toaster as Sonner, toast } from 'sonner'
 import { Check, WarningCircle } from '@/components/icons'
 
 /*
- * Toasts take their surface from the same tokens as every other popover.
- * Sonner styles itself from CSS variables, so the tokens are passed in as
- * those variables; class names would lose to its own stylesheet.
+ * A toast is a dark panel in both themes. Each toast carries the class
+ * `dark`, and its colours are set on it in globals.css (`.toast-flat`), not
+ * through Sonner's variables: those are read on the list, outside `dark`.
  */
-const TOKENS = {
-  '--normal-bg': 'var(--panel)',
-  '--normal-text': 'var(--foreground)',
-  '--normal-border': 'transparent',
-  '--border-radius': '0.75rem',
-  fontFamily: 'var(--font-sans)',
-} as React.CSSProperties
+const TOKENS = { fontFamily: 'var(--font-sans)' } as React.CSSProperties
 
 function Toaster(props: React.ComponentProps<typeof Sonner>) {
   // Escape puts a toast away, so one that covers something can be removed
@@ -38,7 +32,7 @@ function Toaster(props: React.ComponentProps<typeof Sonner>) {
   }, [])
   return (
     <Sonner
-      // The variables above follow the page theme by themselves.
+      // Sonner's own theme is not used; see `.toast-flat`.
       theme="light"
       style={TOKENS}
       // Clear of the tab bar where there is one: see --toast-bottom in globals.css.

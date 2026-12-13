@@ -124,7 +124,7 @@ function Addition({
                 <SelectTrigger id={selectId} busy={working} className="review-select">
                   <SelectValue placeholder="Choose a recording" />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="w-(--radix-select-trigger-width)">
                   {match.candidates.map((candidate) => (
                     <SelectItem key={candidate.id} value={candidate.id}>
                       {candidateLabel(candidate)}
@@ -187,6 +187,10 @@ function Problem({
   const [choice, setChoice] = React.useState('')
   const [unchosen, setUnchosen] = React.useState(false)
   const working = Boolean(busy)
+  // Once any action runs, the reminder to choose first is out of date.
+  React.useEffect(() => {
+    if (busy) setUnchosen(false)
+  }, [busy])
   const selectId = React.useId()
   const service = issue.side === 'source' ? pair.source : otherProvider(pair.source)
   const known = issue.was || issue.now
@@ -229,7 +233,7 @@ function Problem({
                   >
                     <SelectValue placeholder="Choose a replacement" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent className="w-(--radix-select-trigger-width)">
                     {issue.candidates.map((candidate) => (
                       <SelectItem key={candidate.id} value={candidate.id}>
                         {candidateLabel(candidate)}
@@ -433,13 +437,13 @@ export function ReviewPanel({
           {note ? <p className="inline-note">{note}</p> : null}
           {held ? (
             <p id="review-held" className="inline-note">
-              Another check is running. You can decide on tracks when it finishes.
+              Another action is running. You can decide on tracks when it finishes.
             </p>
           ) : null}
           {remembered ? (
             <p className="form-help">
               A track you skipped or kept is not offered again. To undo that, open Change options
-              for this pair and turn on Forget remembered decisions.
+              for this pair and forget its remembered decisions.
             </p>
           ) : null}
         </div>
@@ -534,23 +538,21 @@ export function ReviewPanel({
           <p id="apply-note" className="track-meta mr-auto tnum">
             {!ready
               ? `Close this dialog and reconnect ${reconnect} under Connections to check or apply.`
-              : held
-                ? 'Waiting for the running check.'
-                : stale
-                  ? 'These changes are out of date. Select Check now.'
-                  : aged
-                    ? 'These changes are more than 30 minutes old. Select Check now before applying.'
-                    : undecided > 0
-                      ? `Decide on ${formatCount(undecided, 'track')} before applying.`
-                      : plan.blocked
-                        ? 'Changes cannot be applied until the listed removals are made in Apple Music.'
-                        : `${formatCount(plan.unchanged, 'track')} already the same on both.`}
+              : stale
+                ? 'These changes are out of date. Select Check now.'
+                : aged
+                  ? 'These changes are more than 30 minutes old. Select Check now before applying.'
+                  : undecided > 0
+                    ? `Decide on ${formatCount(undecided, 'track')} before applying.`
+                    : plan.blocked
+                      ? 'Changes cannot be applied until the listed removals are made in Apple Music.'
+                      : `${formatCount(plan.unchanged, 'track')} already the same on both.`}
           </p>
           <Button
             variant="secondary"
             busy={working || held || !ready}
             pending={busy === 'recheck'}
-            aria-describedby={ready ? undefined : 'apply-note'}
+            aria-describedby={!ready ? 'apply-note' : held ? 'review-held' : undefined}
             onClick={handlers.onRecheck}
           >
             {busy === 'recheck' ? null : <Refresh />}
@@ -560,7 +562,7 @@ export function ReviewPanel({
             <Button
               busy={working || held || !applicable || !ready}
               pending={busy === 'apply'}
-              aria-describedby="apply-note"
+              aria-describedby={held ? 'apply-note review-held' : 'apply-note'}
               onClick={handlers.onApply}
             >
               {busy === 'apply' ? 'Applying…' : `Apply ${formatCount(changes, 'change')}`}

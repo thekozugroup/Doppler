@@ -234,7 +234,7 @@ export function LibraryPage() {
         {loading ? (
           <ul className="group-list" aria-hidden="true">
             {Array.from({ length: 3 }, (_, i) => (
-              <li key={i} className="space-y-2 px-4 py-4">
+              <li key={i} className="space-y-2 py-4">
                 <Skeleton className="h-4 w-2/5" />
                 <Skeleton className="h-3 w-3/5" />
               </li>

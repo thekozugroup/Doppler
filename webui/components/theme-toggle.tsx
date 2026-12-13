@@ -3,6 +3,7 @@
 import * as React from 'react'
 
 import { Computer, HalfMoon, SunLight } from '@/components/icons'
+import { THEME_COLORS } from '@/components/theme-script'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
@@ -27,7 +28,7 @@ function apply(mode: ThemeMode) {
   // The browser's own chrome (the status bar on a phone) follows the theme chosen here.
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', dark ? '#000000' : '#ffffff')
+    ?.setAttribute('content', THEME_COLORS[dark ? 'dark' : 'light'])
 }
 
 export function ThemeToggle() {
@@ -73,7 +74,9 @@ export function ThemeToggle() {
           <Icon />
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">Appearance: {active.label}</TooltipContent>
+      <TooltipContent side="bottom" sideOffset={14}>
+        Appearance: {active.label}
+      </TooltipContent>
     </Tooltip>
   )
 }
