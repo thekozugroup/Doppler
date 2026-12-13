@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Toaster as Sonner } from 'sonner'
+import { Toaster as Sonner, toast } from 'sonner'
 
 import { Check, WarningCircle } from '@/components/icons'
 
@@ -19,14 +19,30 @@ const TOKENS = {
 } as React.CSSProperties
 
 function Toaster(props: React.ComponentProps<typeof Sonner>) {
+  // Escape puts a toast away, so one that covers something can be removed
+  // from the keyboard. A dialog, menu or list that is open takes Escape itself.
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      )
+        return
+      toast.dismiss()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
   return (
     <Sonner
       // The variables above follow the page theme by themselves.
       theme="light"
       style={TOKENS}
-      // Clear of the tab bar that sits at the bottom of narrower windows.
-      offset={{ bottom: '5rem' }}
-      mobileOffset={{ bottom: 'calc(4.5rem + env(safe-area-inset-bottom))' }}
+      // Clear of the tab bar where there is one: see --toast-bottom in globals.css.
+      offset={{ bottom: 'var(--toast-bottom)' }}
+      mobileOffset={{ bottom: 'var(--toast-bottom)' }}
       // The same outline icons as every other status in the interface.
       icons={{
         success: <Check className="size-4 text-success" />,

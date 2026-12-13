@@ -21,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { actionError, errorMessage, whileRetrying } from '@/lib/api'
+import { actionError, whileRetrying } from '@/lib/api'
 import {
   otherProvider,
   providerName,
@@ -30,7 +30,7 @@ import {
   type Provider,
 } from '@/lib/bridge/types'
 import { restoreLostFocus } from '@/lib/focus'
-import { notifyError } from '@/lib/notify'
+import { ERROR_TOAST_MS, notifyError, notifySuccess } from '@/lib/notify'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
@@ -40,6 +40,14 @@ import { ConnectionPanel } from './connection-panel'
 import { PairForm } from './pair-form'
 import { ReviewPanel } from './review-panel'
 import { VerifierPanel } from './verifier-panel'
+
+/** Why connecting YouTube Music did not finish, by the code the sign-in callback sends. */
+const CONNECTION_ERRORS: Record<string, string> = {
+  cancelled: 'Sign-in was cancelled. Your playlists were not changed.',
+  'no-code': 'Google did not return an authorization code. Try connecting again.',
+  expired: 'Your sign-in session expired. Try connecting again.',
+  failed: 'YouTube Music sign-in did not finish. Try connecting again.',
+}
 
 type Panel =
   | { kind: 'connect'; provider: Provider }
@@ -214,16 +222,33 @@ export function SyncPage() {
     if (panelRef.current) waiting.current.push(show)
     else show()
   }
-  const setNotice = (text: string) => say(() => toast.success(text))
-  const setError = (text: string) => say(() => notifyError(text))
+  // Error toasts on screen, with when each was raised.
+  const raised = React.useRef<{ text: string; at: number }[]>([])
+  const setNotice = (text: string) => say(() => notifySuccess(text))
+  const setError = (text: string) =>
+    say(() => {
+      raised.current.push({ text, at: Date.now() })
+      notifyError(text)
+    })
+  const open = panel !== null
   React.useEffect(() => {
-    if (!panel) for (const show of waiting.current.splice(0)) show()
-  }, [panel])
+    if (!open) {
+      for (const show of waiting.current.splice(0)) show()
+      return
+    }
+    // A dialog that opens takes the screen. Toasts still up are put away, and
+    // an error that has not had its time comes back when the dialog closes.
+    const unread = raised.current.filter((item) => Date.now() - item.at < ERROR_TOAST_MS)
+    raised.current = []
+    toast.dismiss()
+    for (const item of unread) setError(item.text)
+  }, [open])
   React.useEffect(() => {
     const query = new URLSearchParams(window.location.search)
-    if (query.get('connected')) toast.success('YouTube Music is connected.')
+    // The callback sends a code, never a sentence, so a link cannot put words on this page.
     const failed = query.get('connectionError')
-    if (failed) notifyError(failed)
+    if (failed) notifyError(CONNECTION_ERRORS[failed] || CONNECTION_ERRORS.failed)
+    else if (query.get('connected')) toast.success('YouTube Music is connected.')
     if (query.size) window.history.replaceState(null, '', '/sync')
   }, [])
   /**
@@ -231,12 +256,7 @@ export function SyncPage() {
    * list: its failure is reported on the page. Without it the action was
    * taken in the review dialog and reports there.
    */
-  const run = async (
-    key: string,
-    fn: () => Promise<void>,
-    subject?: Pair,
-    what = 'That did not work.',
-  ) => {
+  const run = async (key: string, fn: () => Promise<void>, what: string, subject?: Pair) => {
     if (subject) setRowAlert(null)
     setReviewError('')
     setReviewNote('')
@@ -309,8 +329,8 @@ export function SyncPage() {
         } else
           setNotice(`“${pair.name}” is the same on both services. Nothing to add, remove or fix.`)
       },
-      pair,
       'The check did not finish.',
+      pair,
     )
   // A dialog is about one pair, and Review about its saved changes. If either
   // is gone after a read (removed elsewhere, or a check that failed and left
@@ -340,7 +360,7 @@ export function SyncPage() {
       setRowAlert(null)
       setNotice(`“${pair.name}” removed.`)
     } catch (err) {
-      setRemoveError(errorMessage(err, 'The pair was not removed. Try again.'))
+      setRemoveError(actionError(err, 'The pair was not removed.'))
     } finally {
       setRemoving(false)
     }
@@ -352,8 +372,8 @@ export function SyncPage() {
         await action('toggle', { id: pair.id })
         setNotice(`Hourly checks ${pair.enabled ? 'paused' : 'resumed'} for “${pair.name}”.`)
       },
-      pair,
       'Hourly checks were not changed.',
+      pair,
     )
   const saved = (text: string, createdId?: string) => {
     close()
@@ -406,7 +426,12 @@ export function SyncPage() {
           <li className="connection">
             <div className="min-w-0 flex-1">
               <p className="text-subhead font-medium">Verifier model</p>
-              <p className={cn('status mt-0.5 min-w-0', snapshot.ai.enabled && 'status-ok')}>
+              <p
+                className={cn(
+                  'status mt-0.5 flex w-full min-w-0',
+                  snapshot.ai.enabled && 'status-ok',
+                )}
+              >
                 <span className="truncate" translate="no">
                   {snapshot.ai.enabled ? snapshot.ai.model : 'Off. Built-in rules only'}
                 </span>
@@ -559,12 +584,13 @@ export function SyncPage() {
           pair={active}
           verifierOn={Boolean(snapshot?.ai.enabled)}
           onClose={close}
+          // Saving options discards the changes that were waiting, because
+          // they were worked out under the old options. The dialog says so.
+          waiting={changeCount(activePlan) + problemCount(activePlan)}
           onSaved={(text) =>
-            // Saving options discards the changes that were waiting, because
-            // they were worked out under the old options.
             saved(
               changeCount(activePlan) + problemCount(activePlan) > 0
-                ? `${text} The changes waiting for review were cleared. Select Check now to list them again.`
+                ? `${text} The waiting changes were cleared.`
                 : text,
             )
           }
@@ -647,17 +673,25 @@ export function SyncPage() {
           handlers={{
             onClose: close,
             onRecheck: () =>
-              void run('recheck', async () => void (await action('preview', { id: active.id }))),
+              void run(
+                'recheck',
+                async () => void (await action('preview', { id: active.id })),
+                'The check did not finish.',
+              ),
             onApply: () =>
-              void run('apply', async () => {
-                const result = await action<{ added: number; removed: number }>('apply', {
-                  id: activePlan.id,
-                })
-                close()
-                setNotice(
-                  `“${active.name}”: added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${active.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
-                )
-              }),
+              void run(
+                'apply',
+                async () => {
+                  const result = await action<{ added: number; removed: number }>('apply', {
+                    id: activePlan.id,
+                  })
+                  close()
+                  setNotice(
+                    `“${active.name}”: added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${active.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
+                  )
+                },
+                'The changes were not applied.',
+              ),
             onChoose: (match, index, targetId) =>
               void run(
                 `choose:${index}`,
@@ -668,6 +702,7 @@ export function SyncPage() {
                     targetId,
                     index,
                   })),
+                'Your choice was not saved.',
               ),
             onAccept: (match, index) =>
               void run(
@@ -678,6 +713,7 @@ export function SyncPage() {
                     sourceId: match.source.id,
                     index,
                   })),
+                'The recording was not kept.',
               ),
             onSkip: (match, index) =>
               void run(
@@ -688,6 +724,7 @@ export function SyncPage() {
                     sourceId: match.source.id,
                     index,
                   })),
+                'The track was not skipped.',
               ),
             onFind: (issue) =>
               void run(
@@ -697,25 +734,31 @@ export function SyncPage() {
                     id: activePlan.id,
                     issueId: issue.id,
                   })),
+                'The search did not finish.',
               ),
             onKeep: (issue) =>
               void run(
                 `keep:${issue.id}`,
                 async () => void (await action('keep', { id: activePlan.id, issueId: issue.id })),
+                'The entry was not kept.',
               ),
             onRepair: (issue, targetId) =>
-              void run(`repair:${issue.id}`, async () => {
-                const result = await action<{ manualRemoval: boolean }>('repair', {
-                  id: activePlan.id,
-                  issueId: issue.id,
-                  targetId,
-                })
-                setReviewNote(
-                  result.manualRemoval
-                    ? 'Replacement added. Apple Music does not let apps remove playlist tracks, so remove the old entry yourself in Apple Music.'
-                    : 'Entry replaced.',
-                )
-              }),
+              void run(
+                `repair:${issue.id}`,
+                async () => {
+                  const result = await action<{ manualRemoval: boolean }>('repair', {
+                    id: activePlan.id,
+                    issueId: issue.id,
+                    targetId,
+                  })
+                  setReviewNote(
+                    result.manualRemoval
+                      ? 'Replacement added. Apple Music does not let apps remove playlist tracks, so remove the old entry yourself in Apple Music.'
+                      : 'Entry replaced.',
+                  )
+                },
+                'The entry was not replaced.',
+              ),
           }}
         />
       ) : null}

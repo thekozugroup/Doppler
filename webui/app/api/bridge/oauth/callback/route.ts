@@ -17,19 +17,23 @@ export async function GET(request: NextRequest) {
   }
   const destination = new URL('/sync', base)
   try {
-    if (request.nextUrl.searchParams.has('error'))
-      throw new Error('Sign-in was cancelled. Your playlists were not changed.')
+    if (request.nextUrl.searchParams.has('error')) throw new Error('cancelled')
     const code = request.nextUrl.searchParams.get('code') || ''
     const state = request.nextUrl.searchParams.get('state') || ''
-    if (!code) throw new Error('Google did not return an authorization code. Try connecting again.')
+    if (!code) throw new Error('no-code')
     await finishOAuth(code, state, request.cookies.get(OAUTH_COOKIE)?.value || '')
     destination.searchParams.set('connected', 'youtube')
   } catch (error) {
+    // A code, which the page turns into its own sentence. Sentences are not
+    // passed in the address, where anyone could write one.
+    const reason = error instanceof Error ? error.message : ''
     destination.searchParams.set(
       'connectionError',
-      error instanceof Error
-        ? error.message
-        : 'YouTube Music sign-in did not finish. Try connecting again.',
+      reason === 'cancelled' || reason === 'no-code'
+        ? reason
+        : /session expired/.test(reason)
+          ? 'expired'
+          : 'failed',
     )
   }
   const response = NextResponse.redirect(destination)

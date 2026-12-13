@@ -310,8 +310,11 @@
   .track-meta { @apply text-footnote break-words text-muted-foreground; }
   .verdict { @apply mt-1 flex items-start gap-1.5 text-footnote; }
   .verdict svg { @apply mt-0.5 size-3.5; }
-  .verdict-ok { @apply text-success; }
-  .verdict-suspect { @apply text-warning; }
+  /* Only the icon is coloured, as with a status dot: the sentence stays readable text. */
+  .verdict-ok { @apply text-muted-foreground; }
+  .verdict-ok svg { @apply text-success; }
+  .verdict-suspect { @apply text-foreground; }
+  .verdict-suspect svg { @apply text-warning; }
   .verdict-kept { @apply text-muted-foreground; }
 
   /*
@@ -361,9 +364,16 @@
 /* A note inside a dialog is tinted from the text colour, so it stands off the surface in both themes. */
 .dialog .inline-note { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 
+/* How far toasts sit from the bottom: above the tab bar where it is fixed, in the corner where it is not. */
+:root { --toast-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+@media (min-width: 64rem) { :root { --toast-bottom: 1.5rem; } }
+@media (max-height: 26rem) { :root { --toast-bottom: 1rem; } }
+
 /* Sonner draws a shadow under each toast and greys its second line; this interface uses neither. */
 .toast-flat[data-sonner-toast][data-styled='true'] { box-shadow: none; }
-.toast-flat[data-sonner-toast] [data-description] { color: var(--muted-foreground); }
+.toast-flat[data-sonner-toast][data-styled='true'] [data-description] { color: var(--muted-foreground); }
+/* A toast is a sentence, set in the text weight like the same message on a row. */
+.toast-flat[data-sonner-toast][data-styled='true'] [data-title] { font-weight: 400; }
 /* The icon sits on the first line of a long toast, as it does in every other message. */
 .toast-flat[data-sonner-toast][data-styled='true'] { align-items: flex-start; }
 .toast-flat[data-sonner-toast][data-styled='true'] [data-icon] { margin-top: 0.0625rem; }
@@ -459,4 +469,9 @@
 }
 @media (pointer: coarse) {
   .review-select { min-height: 2.75rem; }
+}
+
+/* On a very narrow screen each footer button takes a whole line, so a wrapped footer has one edge. */
+@media (max-width: 22rem) {
+  .dialog-footer > button { flex: 1 1 100%; }
 }

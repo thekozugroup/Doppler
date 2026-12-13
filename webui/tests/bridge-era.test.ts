@@ -199,7 +199,10 @@ test('automatic apply adds only verified recordings and holds everything else', 
     ['two', 'three'],
   )
   assert.equal(plan.removals.length, 1)
-  assert.match(state.events[0].message, /Automatically added 1, removed 0\. 3 waiting/)
+  assert.match(
+    state.events[0].message,
+    /Automatically added 1 track, removed 0 tracks\. 3 changes waiting for review\./,
+  )
   assert.equal((await readMemory(pair.id)).links.one, 'c-one')
 })
 test('automatic removals stop when they would take too much of the playlist', async () => {

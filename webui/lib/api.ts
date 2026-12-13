@@ -51,12 +51,15 @@ export class ShownError extends Error {}
 export class ApiError extends ShownError {
   readonly status: number
   readonly detail?: string
+  /** The server answered with an error and no sentence of its own, so the message only gives the status. */
+  readonly generic: boolean
 
-  constructor(message: string, status: number, detail?: string) {
+  constructor(message: string, status: number, detail?: string, generic = false) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.detail = detail
+    this.generic = generic
   }
 }
 
@@ -82,6 +85,8 @@ export const errorMessage = (error: unknown, fallback: string) =>
  */
 export function actionError(error: unknown, what: string): string {
   if (error instanceof ApiError && error.status === 0) return `${what} ${error.message}`
+  // An answer without a reason: what did not happen is all there is to say.
+  if (error instanceof ApiError && error.generic) return `${what} Try again.`
   return errorMessage(error, `${what} Try again.`)
 }
 
@@ -127,6 +132,7 @@ export async function request<T>(path: string, init?: RequestInit, fallback?: st
         `The web UI answered with an error (${response.status}). Try again.`,
       response.status,
       body.detail,
+      !body.error && !fallback,
     )
   }
 

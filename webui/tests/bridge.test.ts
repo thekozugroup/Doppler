@@ -170,7 +170,7 @@ test('lock fails closed instead of allowing simultaneous remote writes', async (
   await locked(async () => {
     await assert.rejects(
       locked(async () => {}),
-      /Another sync operation/,
+      /Another check or change is still running/,
     )
   })
 })

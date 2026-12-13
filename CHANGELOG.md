@@ -150,6 +150,27 @@
   first choice again for a moment when the first save is answered.
 - A failed action says what did not happen before it says why.
 - "Reload playlists" in Create pair keeps focus and shows that it is working.
+- Signing in with the access token works over plain HTTP. The session cookie
+  was marked Secure in every production build, so a browser reaching the web
+  UI as `http://host:3000` dropped it and was sent back to Sign in without a
+  message. It is now Secure only when `WEBUI_BASE_URL` is https or the reverse
+  proxy reports https.
+- Saving a pair's options without changing any no longer clears the changes
+  waiting for review. The dialog says beforehand when a save will clear them.
+- A failure that comes without a reason says what did not happen ("The pair
+  was not removed. Try again.") instead of "That did not work".
+- A notification no longer stays on top of a dialog that opens after it. An
+  error comes back when the dialog closes. Escape puts notifications away.
+- Notifications sit in the corner on wide screens and clear of the content in
+  short windows. Their second line is readable in the dark theme.
+- A long verifier model name is cut short instead of running over "Manage".
+- The original-release verdict colours only its icon, like every other status.
+- A removed playlist no longer reappears for a moment while it is being removed.
+- A Settings field emptied while its earlier save was on its way keeps its error.
+- An empty downloader log shows "Nothing logged yet" instead of a blank box.
+- A link cannot put its own sentence into the YouTube Music connection message.
+- Being sent to Sign in keeps the query of the page that was asked for.
+- A malformed verifier base URL is reported under its field.
 - Activity no longer shows the end of the log twice: the live stream is the
   one source of the history, and the 10-second read replaces it only when the
   stream cannot be opened.

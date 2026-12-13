@@ -4,7 +4,7 @@
 // Only whole lines are sent: a line still being written waits for its newline,
 // so the page never shows one line as two.
 import fsp from 'fs/promises'
-import { readTextTail } from '@/lib/fsx'
+import { readWholeTail, wholeLines } from '@/lib/fsx'
 import { LOG_HISTORY_LINES } from '@/lib/log'
 import { DOWNLOADER_LOG } from '@/lib/paths'
 
@@ -25,18 +25,6 @@ function sseEvent(event: string, data: string): string {
   return `event: ${event}\n${body}\n\n`
 }
 
-async function endsWithNewline(file: string, size: number): Promise<boolean> {
-  const handle = await fsp.open(file, 'r').catch(() => null)
-  if (!handle) return true
-  try {
-    const byte = Buffer.alloc(1)
-    await handle.read(byte, 0, 1, size - 1)
-    return byte[0] === 0x0a
-  } finally {
-    await handle.close()
-  }
-}
-
 export async function GET(request: Request) {
   const encoder = new TextEncoder()
   let offset = 0
@@ -49,20 +37,14 @@ export async function GET(request: Request) {
         controller.enqueue(encoder.encode(sseEvent(event, data)))
       }
 
-      const initial = await readTextTail(DOWNLOADER_LOG, LOG_HISTORY_LINES)
-      if (initial === null) {
+      const history = await readWholeTail(DOWNLOADER_LOG, LOG_HISTORY_LINES)
+      if (history === null) {
         send('info', `No log file at ${DOWNLOADER_LOG} yet. Waiting for the downloader to start.`)
       } else {
-        // The history ends at the last newline. Anything after it is a line
-        // still being written, which the first tick sends once it is whole.
-        const size = (await fsp.stat(DOWNLOADER_LOG).catch(() => null))?.size ?? 0
-        const last = initial.slice(initial.lastIndexOf('\n') + 1)
-        const partial = size > 0 && !(await endsWithNewline(DOWNLOADER_LOG, size)) ? last : ''
-        offset = size - Buffer.byteLength(partial)
-        const whole = partial
-          ? initial.slice(0, Math.max(0, initial.length - partial.length - 1))
-          : initial
-        if (whole || !partial) send('log', whole)
+        // A line still being written lies after `end`; the first tick that
+        // finds it whole sends it. An empty log sends nothing.
+        offset = history.end
+        if (history.text) send('log', history.text)
       }
 
       const tick = async () => {
@@ -80,15 +62,10 @@ export async function GET(request: Request) {
               try {
                 const buffer = Buffer.alloc(want)
                 const { bytesRead } = await handle.read(buffer, 0, want, offset)
-                const end = buffer.subarray(0, bytesRead).lastIndexOf(0x0a)
-                if (end >= 0) {
-                  // Up to the last newline, without it: each frame is whole lines.
-                  offset += end + 1
-                  send('log', buffer.toString('utf-8', 0, end))
-                } else if (bytesRead === MAX_CHUNK_BYTES) {
-                  // One line longer than a whole chunk: sent in pieces instead of never.
-                  offset += bytesRead
-                  send('log', buffer.toString('utf-8', 0, bytesRead))
+                const lines = wholeLines(buffer.subarray(0, bytesRead), MAX_CHUNK_BYTES)
+                if (lines) {
+                  offset += lines.bytes
+                  send('log', lines.text)
                 }
               } finally {
                 await handle.close()

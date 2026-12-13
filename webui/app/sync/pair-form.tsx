@@ -22,7 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { errorMessage } from '@/lib/api'
+import { actionError, errorMessage } from '@/lib/api'
 import {
   otherProvider,
   providerName,
@@ -79,11 +79,14 @@ function Choice<T extends string>({
 /** Create a pair, or edit the options of an existing one. */
 export function PairForm({
   pair,
+  waiting = 0,
   verifierOn,
   onClose,
   onSaved,
 }: {
   pair?: Pair
+  /** Changes and problems waiting for review on this pair. Saving its options clears them. */
+  waiting?: number
   verifierOn: boolean
   onClose(): void
   /** `createdId` is set when a new pair was made, so its first check can start. */
@@ -148,8 +151,18 @@ export function PairForm({
       ;(list?.matches(':disabled') ? document.getElementById('reload-playlists') : list)?.focus()
       return
     }
-    setBusy(true)
     const options = { mode, auto: applying === 'off' ? null : applying, eraCheck, download }
+    // Nothing was changed: nothing is sent, so the changes waiting for review are kept.
+    if (
+      pair &&
+      !forget &&
+      options.mode === (pair.mode || 'mirror') &&
+      options.auto === (pair.auto || null) &&
+      options.eraCheck === (pair.eraCheck !== false) &&
+      options.download === Boolean(pair.downloadUrl)
+    )
+      return onClose()
+    setBusy(true)
     try {
       if (pair) {
         await action('update', {
@@ -168,7 +181,7 @@ export function PairForm({
         onSaved('Pair created. Checking it now.', created.id)
       }
     } catch (err) {
-      setError(errorMessage(err, 'The pair was not saved. Try again.'))
+      setError(actionError(err, pair ? 'The options were not saved.' : 'The pair was not created.'))
     } finally {
       setBusy(false)
     }
@@ -188,7 +201,7 @@ export function PairForm({
           <DialogDescription>
             {pair ? (
               <>
-                <span translate="no">{providerName(pair.source)}</span> leads;{' '}
+                <span translate="no">{providerName(pair.source)}</span> leads,{' '}
                 <span translate="no">{providerName(destination)}</span> follows. To change the
                 playlists or the direction, remove this pair and create a new one.
               </>
@@ -428,6 +441,12 @@ export function PairForm({
                 />
               ) : null}
             </div>
+            {pair && waiting > 0 ? (
+              <p className="inline-note">
+                Saving a change here clears the changes and problems waiting for review. Select
+                Check now afterwards to list them again.
+              </p>
+            ) : null}
             {error ? (
               <p role="alert" className="form-error">
                 {error}

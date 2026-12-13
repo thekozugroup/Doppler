@@ -154,3 +154,53 @@ export async function readTextTail(filePath: string, lines: number): Promise<str
     await handle.close()
   }
 }
+
+/**
+ * The last `lines` whole lines of a file, and the byte offset just after
+ * them. A line still being written (no newline yet) is left out and lies
+ * after `end`, so a reader that continues from `end` gets it once it is
+ * whole. One read of one handle, so the text and the offset always agree.
+ * Null when the file cannot be opened.
+ */
+export async function readWholeTail(
+  filePath: string,
+  lines: number,
+): Promise<{ text: string; end: number } | null> {
+  let handle: fsp.FileHandle
+  try {
+    handle = await fsp.open(filePath, 'r')
+  } catch {
+    return null
+  }
+  try {
+    const { size } = await handle.stat()
+    const want = Math.min(size, Math.min(TAIL_MAX_BYTES, Math.max(1, lines) * TAIL_BYTES_PER_LINE))
+    const start = size - want
+    const buffer = Buffer.alloc(want)
+    const { bytesRead } = await handle.read(buffer, 0, want, start)
+    const lastBreak = buffer.subarray(0, bytesRead).lastIndexOf(0x0a)
+    if (lastBreak < 0) return { text: '', end: start }
+    let text = buffer.toString('utf-8', 0, lastBreak)
+    if (start > 0) {
+      // The read started mid-line; drop the partial first line.
+      const firstBreak = text.indexOf('\n')
+      text = firstBreak >= 0 ? text.slice(firstBreak + 1) : ''
+    }
+    return { text: text.split('\n').slice(-lines).join('\n'), end: start + lastBreak + 1 }
+  } finally {
+    await handle.close()
+  }
+}
+
+/**
+ * The whole lines at the start of `chunk`, without the final newline, and how
+ * many bytes they take. Null when the chunk holds no complete line yet. A
+ * chunk of `limit` bytes with no newline is one line longer than a chunk: it
+ * is passed on in pieces instead of never.
+ */
+export function wholeLines(chunk: Buffer, limit: number): { text: string; bytes: number } | null {
+  const lastBreak = chunk.lastIndexOf(0x0a)
+  if (lastBreak >= 0) return { text: chunk.toString('utf-8', 0, lastBreak), bytes: lastBreak + 1 }
+  if (chunk.length >= limit) return { text: chunk.toString('utf-8'), bytes: chunk.length }
+  return null
+}

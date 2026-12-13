@@ -137,7 +137,7 @@ export async function proxy(request: NextRequest) {
     const signIn = request.nextUrl.clone()
     signIn.pathname = '/sign-in'
     signIn.search = ''
-    signIn.searchParams.set('next', request.nextUrl.pathname)
+    signIn.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search)
     return NextResponse.redirect(signIn)
   }
 

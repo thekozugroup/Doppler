@@ -320,6 +320,15 @@ export function ReviewPanel({
   const [tab, setTab] = React.useState(changes || !issues.length ? 'changes' : 'problems')
   const working = Boolean(busy)
   const ready = !reconnect
+  // How to undo a skip is said once a track has been skipped here, not before.
+  const [skipped, setSkipped] = React.useState(false)
+  const rowHandlers: ReviewHandlers = {
+    ...handlers,
+    onSkip: (match, index) => {
+      setSkipped(true)
+      handlers.onSkip(match, index)
+    },
+  }
   // After an apply that failed, the saved changes no longer match the
   // playlists. Nothing in the list can be acted on until a new check.
   const stale = plan.state !== 'pending'
@@ -412,7 +421,7 @@ export function ReviewPanel({
                 {formatCount(plan.unchanged, 'track')}.
               </p>
             )}
-            {plan.additions.length > 0 ? (
+            {skipped ? (
               <p className="form-help pb-1">
                 A skipped track is not offered again. To undo that, open Change options for this
                 pair and turn on Forget remembered decisions.
@@ -431,7 +440,7 @@ export function ReviewPanel({
                       match={match}
                       index={index}
                       busy={rowBusy}
-                      handlers={handlers}
+                      handlers={rowHandlers}
                     />
                   ))}
                 </ul>
@@ -491,7 +500,7 @@ export function ReviewPanel({
                 : undecided > 0
                   ? `Decide on ${formatCount(undecided, 'track')} before applying.`
                   : plan.blocked
-                    ? 'Changes cannot be applied yet. The note above says why.'
+                    ? 'Changes cannot be applied until the listed removals are made in Apple Music.'
                     : changes
                       ? `${formatCount(plan.unchanged, 'track')} already the same on both.`
                       : 'Nothing to add or remove.'}

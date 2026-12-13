@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { requestSync } from '../control.ts'
 import { readAi, verifyTracks, type AiConfig } from './ai.ts'
 import { ruleVerdict } from './era.ts'
+import { formatCount } from '../format.ts'
 import { explain } from './errors.ts'
 import { chooseMatch, fingerprint, sameTrack } from './matching.ts'
 import { providerFor, type MusicProvider } from './providers.ts'
@@ -623,7 +624,7 @@ export async function repairIssue(
     log(
       state,
       pair,
-      `Replaced “${(issue.was || issue.now)?.title || 'an unavailable entry'}” with the ${target.album ? `“${target.album}” ` : ''}recording${provider.canRemove ? '' : '. Remove the old entry in Apple Music'}`,
+      `Replaced “${(issue.was || issue.now)?.title || 'an unavailable entry'}” with the ${target.album ? `“${target.album}” ` : ''}recording.${provider.canRemove ? '' : ' Remove the old entry in Apple Music.'}`,
       'success',
     )
     const fresh = await check(state, pair, factory)
@@ -720,7 +721,7 @@ export async function applyPlan(
       log(
         state,
         pair,
-        `${options.auto ? 'Automatically added' : 'Added'} ${added}, removed ${removed}${left ? `. ${left} waiting for review` : ''}`,
+        `${options.auto ? 'Automatically added' : 'Added'} ${formatCount(added, 'track')}, removed ${formatCount(removed, 'track')}.${left ? ` ${formatCount(left, 'change')} waiting for review.` : ''}`,
         'success',
       )
       return { added, removed, left }

@@ -278,7 +278,7 @@ export async function POST(request: Request) {
                 ? ''
                 : saved.apiKey,
         }
-        if (!config.baseUrl) throw new Error('Enter the endpoint’s base URL first.')
+        if (!config.baseUrl) throw new Error('Enter the base URL first.')
         if (body.action === 'ai-models') return json({ models: await listModels(config) })
         if (!config.model) throw new Error('Enter a model name first.')
         return json({ message: await testAi(config) })
@@ -307,7 +307,7 @@ export async function POST(request: Request) {
   } catch (error) {
     return json(
       {
-        error: explain(error, 'That did not work. Try again.'),
+        error: explain(error, 'The web UI hit an unexpected error. Try again.'),
       },
       400,
     )

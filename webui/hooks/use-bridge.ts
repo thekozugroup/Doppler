@@ -36,12 +36,21 @@ function set(next: BridgeStore) {
 
 let reading: Promise<Snapshot | null> | undefined
 
+// Reads are numbered, so an answer that arrives after a later read's answer
+// (a poll overtaken by the read that follows an action) is not shown over it.
+let asked = 0
+let shown = 0
+
 async function readNow(): Promise<Snapshot | null> {
+  const turn = ++asked
   try {
     const snapshot = await readBridge<Snapshot>()
+    if (turn < shown) return state.snapshot
+    shown = turn
     set({ snapshot, error: '' })
     return snapshot
   } catch (err) {
+    if (turn < shown) return state.snapshot
     set({ ...state, error: errorMessage(err, 'Playlist sync could not be loaded.') })
     return null
   }

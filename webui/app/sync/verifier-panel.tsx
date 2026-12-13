@@ -22,10 +22,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { errorMessage } from '@/lib/api'
+import { actionError } from '@/lib/api'
 import type { AiPreset, AiStatus } from '@/lib/bridge/ai'
 import { formatCount } from '@/lib/format'
 import { action } from './api'
+
+/** What did not happen, for a failure that gives no reason of its own. */
+const WHAT = {
+  test: 'The test did not run.',
+  models: 'The models were not listed.',
+  save: 'The verifier model was not saved.',
+}
 
 export function VerifierPanel({
   status,
@@ -60,7 +67,11 @@ export function VerifierPanel({
   const [missing, setMissing] = React.useState<{ url?: string; model?: string }>({})
   const complete = (needsModel: boolean) => {
     const next = {
-      url: baseUrl.trim() ? undefined : 'Enter the base URL of the endpoint.',
+      url: !baseUrl.trim()
+        ? 'Enter the base URL of the endpoint.'
+        : /^https?:\/\/\S/i.test(baseUrl.trim())
+          ? undefined
+          : 'The base URL must start with http:// or https://.',
       model:
         !needsModel || model.trim()
           ? undefined
@@ -84,7 +95,7 @@ export function VerifierPanel({
     try {
       await fn()
     } catch (err) {
-      setError(errorMessage(err, 'That did not work. Try again.'))
+      setError(actionError(err, WHAT[kind]))
     } finally {
       setBusy('')
     }
@@ -219,7 +230,7 @@ export function VerifierPanel({
                       setModels(body.models)
                       if (body.models.length)
                         setResult(
-                          `${formatCount(body.models.length, 'model')} available. Start typing in the Model field to pick one.`,
+                          `${formatCount(body.models.length, 'model')} available. Clear the Model field, then choose one from its list.`,
                         )
                       // Not a success: there is nothing to pick from.
                       else setEmpty(true)
@@ -239,39 +250,45 @@ export function VerifierPanel({
               />
             </div>
             {/* Beside what it tests, so the footer holds only the two ways to finish. */}
-            <Button
-              variant="secondary"
-              size="sm"
-              busy={working}
-              pending={busy === 'test'}
-              onClick={() =>
-                void run('test', true, async () => {
-                  const body = await action<{ message: string }>('ai-test', form)
-                  setResult(body.message)
-                })
-              }
-            >
-              {busy === 'test' ? 'Testing…' : 'Test connection'}
-            </Button>
-            <div ref={outcome} className="scroll-mb-5 space-y-4 empty:hidden">
-              {error ? (
-                <p role="alert" className="form-error">
-                  {error}
-                </p>
-              ) : null}
-              {/* Always in the dialog, so a result that appears later is announced. */}
-              <div role="status" className="empty:hidden">
-                {result ? (
-                  <p className="form-result">
-                    <Check className="mt-0.5 size-4" />
-                    {result}
+            <div>
+              <Button
+                variant="secondary"
+                size="sm"
+                busy={working}
+                pending={busy === 'test'}
+                onClick={() =>
+                  void run('test', true, async () => {
+                    const body = await action<{ message: string }>('ai-test', form)
+                    setResult(body.message)
+                  })
+                }
+              >
+                {busy === 'test' ? 'Testing…' : 'Test connection'}
+              </Button>
+              {/* Out of the layout while it has nothing to show, so it leaves no gap above the footer. */}
+              <div
+                ref={outcome}
+                className="scroll-mb-5 space-y-4 [&:has(p)]:mt-4 [&:not(:has(p))]:sr-only"
+              >
+                {error ? (
+                  <p role="alert" className="form-error">
+                    {error}
                   </p>
                 ) : null}
-                {empty ? (
-                  <p className="inline-note">
-                    The endpoint listed no models. Type the model name in the Model field.
-                  </p>
-                ) : null}
+                {/* Always in the dialog, so a result that appears later is announced. */}
+                <div role="status" className="empty:hidden">
+                  {result ? (
+                    <p className="form-result">
+                      <Check className="mt-0.5 size-4" />
+                      {result}
+                    </p>
+                  ) : null}
+                  {empty ? (
+                    <p className="inline-note">
+                      The endpoint listed no models. Type the model name in the Model field.
+                    </p>
+                  ) : null}
+                </div>
               </div>
             </div>
           </DialogBody>

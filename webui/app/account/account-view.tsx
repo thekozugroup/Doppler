@@ -111,7 +111,7 @@ export function AccountPage() {
       setLoadError('')
       await Promise.all([load(), refreshStatus()])
       setConfirming(false)
-      toast.success('Sign-in removed')
+      toast.success('Sign-in removed.')
       // The button that opened the dialog is gone, so focus moves to the page content.
       focusContent()
     } catch (err) {

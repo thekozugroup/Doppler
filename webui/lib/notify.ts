@@ -1,7 +1,11 @@
 import { toast } from 'sonner'
 
-/**
- * A toast for something that failed. It stays longer than a confirmation,
- * because it has to be read and usually acted on.
- */
-export const notifyError = (text: string) => toast.error(text, { duration: 10_000 })
+/** How long an error toast stays: longer than the default, to be read and acted on. */
+export const ERROR_TOAST_MS = 10_000
+
+/** A failure that is not about one control on the page. */
+export const notifyError = (text: string) => toast.error(text, { duration: ERROR_TOAST_MS })
+
+/** What an action did. More than one sentence gets the time an error gets. */
+export const notifySuccess = (text: string) =>
+  toast.success(text, /[.?!] \S/.test(text) ? { duration: ERROR_TOAST_MS } : undefined)

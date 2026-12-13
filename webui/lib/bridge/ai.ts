@@ -123,10 +123,10 @@ export function validBaseUrl(value: string): string {
   try {
     url = new URL(value.trim())
   } catch {
-    throw new Error('Enter the endpoint’s base URL, for example https://openrouter.ai/api/v1.')
+    throw new Error('Enter the base URL, for example https://openrouter.ai/api/v1.')
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:')
-    throw new Error('The endpoint URL must start with http:// or https://.')
+    throw new Error('The base URL must start with http:// or https://.')
   if (url.username || url.password)
     throw new Error('Put the API key in its own field, not in the URL.')
   return (url.origin + url.pathname).replace(/\/+$/, '')

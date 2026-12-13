@@ -1,8 +1,8 @@
 'use server'
 
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 
-import { safeNext } from '@/lib/redirect'
+import { safeNext, secureCookie } from '@/lib/redirect'
 import { SESSION_COOKIE, timingSafeEqual } from '@/proxy'
 
 /** What the form shows after an attempt: where to go, or why not. */
@@ -25,10 +25,11 @@ export async function signIn(supplied: string, next: string): Promise<SignInResu
     return { error: 'That token does not match. Check it and try again.' }
 
   const jar = await cookies()
+  const proto = (await headers()).get('x-forwarded-proto')
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: secureCookie(process.env.WEBUI_BASE_URL, proto),
     path: '/',
     maxAge: 60 * 60 * 24 * 30,
   })

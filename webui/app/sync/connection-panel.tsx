@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { errorMessage, ShownError } from '@/lib/api'
+import { actionError, ShownError } from '@/lib/api'
 import { providerName, type Provider } from '@/lib/bridge/types'
 import { action } from './api'
 
@@ -79,13 +79,13 @@ export function ConnectionPanel({
     window.addEventListener('pageshow', restored)
     return () => window.removeEventListener('pageshow', restored)
   }, [])
-  const run = async (fn: () => Promise<void>, fallback: string) => {
+  const run = async (fn: () => Promise<void>, what: string) => {
     setBusy(true)
     setError('')
     try {
       await fn()
     } catch (err) {
-      setError(errorMessage(err, fallback))
+      setError(actionError(err, what))
       setBusy(false)
       return
     }
@@ -124,7 +124,7 @@ export function ConnectionPanel({
       await action('connect-apple', { developerToken: developerToken.trim(), userToken })
       setDeveloperToken('')
       onChanged(`${name} is connected.`)
-    }, `${name} was not connected. Try again.`)
+    }, `${name} was not connected.`)
   }
   const needsSetup = provider === 'youtube' && !youtubeConfigured
   return (
@@ -230,7 +230,7 @@ export function ConnectionPanel({
                 run(async () => {
                   await action('disconnect', { provider })
                   onChanged(`${name} is disconnected.`)
-                }, `${name} was not disconnected. Try again.`)
+                }, `${name} was not disconnected.`)
               }
             >
               {busy ? null : <LinkXmark />}

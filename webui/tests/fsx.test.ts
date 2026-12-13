@@ -121,3 +121,27 @@ test('readTextTail returns the last N lines and null for a missing file', async 
   const everything = await readTextTail(file, 5000)
   assert.equal(everything!.split('\n').length, 500)
 })
+
+test('readWholeTail leaves out a line still being written', async () => {
+  const { readWholeTail } = await import('../lib/fsx.ts')
+  const dir = await tmpDir()
+  const file = path.join(dir, 'log')
+  assert.equal(await readWholeTail(file, 10), null)
+  await fsp.writeFile(file, '')
+  assert.deepEqual(await readWholeTail(file, 10), { text: '', end: 0 })
+  await fsp.writeFile(file, 'one\ntwo\nthr')
+  assert.deepEqual(await readWholeTail(file, 10), { text: 'one\ntwo', end: 8 })
+  assert.deepEqual(await readWholeTail(file, 1), { text: 'two', end: 8 })
+  await fsp.writeFile(file, 'no newline yet')
+  assert.deepEqual(await readWholeTail(file, 10), { text: '', end: 0 })
+  await fsp.writeFile(file, 'é\nb\n')
+  assert.deepEqual(await readWholeTail(file, 10), { text: 'é\nb', end: 5 })
+})
+
+test('wholeLines frames only complete lines', async () => {
+  const { wholeLines } = await import('../lib/fsx.ts')
+  assert.equal(wholeLines(Buffer.from('partial'), 100), null)
+  assert.deepEqual(wholeLines(Buffer.from('a\nb\npart'), 100), { text: 'a\nb', bytes: 4 })
+  assert.deepEqual(wholeLines(Buffer.from('\n'), 100), { text: '', bytes: 1 })
+  assert.deepEqual(wholeLines(Buffer.from('abcd'), 4), { text: 'abcd', bytes: 4 })
+})

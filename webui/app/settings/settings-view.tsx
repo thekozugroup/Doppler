@@ -159,7 +159,7 @@ export function SettingsPage() {
         setErrors((current) => {
           const next = { ...current }
           for (const key of Object.keys(next) as (keyof Settings)[])
-            if (key in changes || !TYPED.has(key)) delete next[key]
+            if (key in shown || !TYPED.has(key)) delete next[key]
           return next
         })
         setSavedOnce(true)
@@ -232,6 +232,9 @@ export function SettingsPage() {
       if (!value) nextErrors[field] = `${PATH_FIELDS[field]} The previous value is still in use.`
       else if (invalid(field, value))
         nextErrors[field] = `${invalid(field, value)} The previous value is still in use.`
+      // A save of this field still on its way no longer speaks for what the
+      // field holds: its answer must not remove this reason.
+      if (nextErrors[field]) latest.current[field] = ++sent.current
       // Compared with the value on its way to the server, if there is one:
       // that is what will be stored when it answers.
       else if (value !== (inFlight.current[field] ?? stored.current[field])) changes[field] = value
@@ -362,8 +365,9 @@ export function SettingsPage() {
           label="Quality"
           description={
             <>
-              Lossless and Atmos need a Widevine device file at <code>/config/device.wvd</code>.
-              Without one, tracks fall back to AAC automatically.
+              AAC is 256 kbps. AAC-HE makes smaller files at lower quality. Lossless and Atmos need
+              a Widevine device file at <code>/config/device.wvd</code>. Without one, tracks fall
+              back to AAC automatically.
             </>
           }
         >

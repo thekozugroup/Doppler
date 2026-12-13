@@ -29,7 +29,8 @@ interface Snapshot {
 
 interface StatusState extends Snapshot {
   refresh: () => Promise<void>
-  mutate: (update: (previous: StatusSnapshot) => StatusSnapshot) => void
+  /** `awaiting` is true while the request that makes the change real has not been answered. */
+  mutate: (update: (previous: StatusSnapshot) => StatusSnapshot, awaiting?: boolean) => void
 }
 
 const INITIAL: Snapshot = { data: null, error: null, unreachable: false, loading: true }
@@ -42,11 +43,31 @@ function set(next: Snapshot) {
   for (const listener of listeners) listener()
 }
 
-/** Reads the status again now. Called after a change made on another screen. */
+/*
+ * A change shown before the server confirms it must not be undone by a poll
+ * that was already on its way, or that asks while the change is still being
+ * made. `epoch` moves on at every such change, and `awaiting` is true until
+ * the change is confirmed or taken back.
+ */
+let epoch = 0
+let awaiting = false
+
+/** Reads the status again now. Called after a change made here or on another screen. */
 export async function refreshStatus() {
+  awaiting = false
+  epoch += 1
+  await poll()
+}
+
+async function poll() {
+  const asked = epoch
+  const stale = () => awaiting || asked !== epoch
   try {
-    set({ data: await api.status(), error: null, unreachable: false, loading: false })
+    const data = await api.status()
+    if (stale()) return
+    set({ data, error: null, unreachable: false, loading: false })
   } catch (err) {
+    if (stale()) return
     set({
       ...state,
       error: errorMessage(err, 'The web UI did not answer.'),
@@ -57,7 +78,9 @@ export async function refreshStatus() {
   }
 }
 
-function mutate(update: (previous: StatusSnapshot) => StatusSnapshot) {
+function mutate(update: (previous: StatusSnapshot) => StatusSnapshot, pending = false) {
+  awaiting = pending
+  epoch += 1
   if (state.data) set({ ...state, data: update(state.data) })
 }
 
@@ -68,7 +91,7 @@ function interval() {
 
 async function tick() {
   clearTimeout(timer)
-  await refreshStatus()
+  await poll()
   if (listeners.size > 0) timer = setTimeout(tick, interval())
 }
 

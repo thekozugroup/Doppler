@@ -17,15 +17,11 @@ export const action = <T = Record<string, unknown>>(
   name: string,
   data: Record<string, unknown> = {},
 ) =>
-  request<T>(
-    '/api/bridge',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: name, ...data }),
-    },
-    'That did not work. Try again.',
-  )
+  request<T>('/api/bridge', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: name, ...data }),
+  })
 
 export const changeCount = (plan?: Plan) =>
   plan?.state === 'pending' ? plan.additions.length + plan.removals.length : 0

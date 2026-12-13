@@ -47,7 +47,7 @@ export function LibraryPage() {
     try {
       const result = await api.addPlaylist(trimmed)
       setUrl('')
-      toast.success(result.name ? `Added “${result.name}”` : 'Playlist added', {
+      toast.success(result.name ? `Added “${result.name}”.` : 'Playlist added.', {
         // Only promise a download that can happen: the downloader has to be
         // running, signed in, and told about the new playlist.
         description: waiting
@@ -71,14 +71,18 @@ export function LibraryPage() {
     // disagrees, so the UI never feels like it ignored the click.
     const index = data?.playlists.findIndex((p) => p.url === target) ?? -1
     const row = data?.playlists[index]
-    mutate((snapshot) => ({
-      ...snapshot,
-      playlists: snapshot.playlists.filter((p) => p.url !== target),
-      summary: { ...snapshot.summary, total: Math.max(0, snapshot.summary.total - 1) },
-    }))
+    mutate(
+      (snapshot) => ({
+        ...snapshot,
+        playlists: snapshot.playlists.filter((p) => p.url !== target),
+        summary: { ...snapshot.summary, total: Math.max(0, snapshot.summary.total - 1) },
+        // Polls are not applied until the removal is answered, so the row does not come back meanwhile.
+      }),
+      true,
+    )
     try {
       await api.removePlaylist(target)
-      toast.success('Playlist removed')
+      toast.success(row?.name ? `“${row.name}” removed.` : 'Playlist removed.')
       // The row and its button are gone, so focus moves to the page content.
       focusContent()
       await refresh()
@@ -122,7 +126,7 @@ export function LibraryPage() {
       await api.sync([target])
       const name = playlists.find((p) => p.url === target)?.name
       if (waiting) toast.message(`The check will start once ${waiting}.`)
-      else toast.success(name ? `Checking “${name}” now` : 'Checking that playlist now')
+      else toast.success(name ? `Checking “${name}” now.` : 'Checking that playlist now.')
       // The downloader takes a moment to start; the row then says Downloading.
       await new Promise((resolve) => setTimeout(resolve, 1500))
       await refresh()
@@ -144,7 +148,7 @@ export function LibraryPage() {
       // Every playlist is being checked again, so an earlier failed check of one is out of date.
       setRowErrors({})
       if (waiting) toast.message(`The check will start once ${waiting}.`)
-      else toast.success('Checking all playlists now')
+      else toast.success('Checking all playlists now.')
       await new Promise((resolve) => setTimeout(resolve, 1500))
       await refresh()
     } catch (err) {
