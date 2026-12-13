@@ -190,6 +190,20 @@
 - Buttons at work all say what they are doing ("Saving…", "Adding…").
 - An unknown address shows a "Page not found" page with a way back.
 - On a phone, the Add playlist error sits under the field, above the button.
+- Review can be closed while another pair is being checked, and says that
+  its actions wait for that check.
+- A notification shown as a dialog closes with Escape can be put away again
+  and is no longer shown twice.
+- Review no longer moves focus or scrolls its list when the page refreshes.
+- A failed playlist removal no longer takes focus from a field being typed in.
+- A late status answer no longer brings a removed playlist back.
+- An action answered by something other than the web UI keeps the advice to
+  check the address and any proxy.
+- Intervals read "1 hour" and "1.5 days", never "60 minutes" or "1.0 days".
+- On narrow phones a pair's button and menu share one line, with the problem
+  count under them. The verifier's Model field takes the full width.
+- The browser's status bar colour follows the theme chosen in the app.
+- "Keep tools updated" says what it installs.
 - Activity no longer shows the end of the log twice: the live stream is the
   one source of the history, and the 10-second read replaces it only when the
   stream cannot be opened.

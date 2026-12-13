@@ -23,7 +23,8 @@ function Toaster(props: React.ComponentProps<typeof Sonner>) {
   // from the keyboard. A dialog, menu or list that is open takes Escape itself.
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      // An Escape that something else acted on (a dialog closing) is not also for the toasts.
+      if (event.key !== 'Escape' || event.defaultPrevented) return
       if (
         document.querySelector(
           '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',

@@ -7,11 +7,13 @@ export const metadata = { title: 'Page not found' }
 
 export default function NotFound() {
   return (
-    <div>
+    <div className="page">
       <PageHeader title="Page not found" lede="This address does not match a page in Gamdl." />
-      <Button asChild variant="secondary">
-        <Link href="/">Open Library</Link>
-      </Button>
+      <div>
+        <Button asChild variant="secondary">
+          <Link href="/">Open Library</Link>
+        </Button>
+      </div>
     </div>
   )
 }

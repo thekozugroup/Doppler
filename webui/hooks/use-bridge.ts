@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { inOrder } from '@/lib/status'
 import { errorMessage } from '@/lib/api'
 import { changeCount, problemCount, readBridge, type Snapshot } from '@/app/sync/api'
 
@@ -36,21 +37,18 @@ function set(next: BridgeStore) {
 
 let reading: Promise<Snapshot | null> | undefined
 
-// Reads are numbered, so an answer that arrives after a later read's answer
-// (a poll overtaken by the read that follows an action) is not shown over it.
-let asked = 0
-let shown = 0
+// An answer that arrives after a later read's answer is not shown over it.
+const reads = inOrder()
 
 async function readNow(): Promise<Snapshot | null> {
-  const turn = ++asked
+  const turn = reads.ask()
   try {
     const snapshot = await readBridge<Snapshot>()
-    if (turn < shown) return state.snapshot
-    shown = turn
+    if (!reads.current(turn)) return state.snapshot
     set({ snapshot, error: '' })
     return snapshot
   } catch (err) {
-    if (turn < shown) return state.snapshot
+    if (!reads.current(turn)) return state.snapshot
     set({ ...state, error: errorMessage(err, 'Playlist sync could not be loaded.') })
     return null
   }

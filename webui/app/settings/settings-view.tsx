@@ -167,10 +167,11 @@ export function SettingsPage() {
       } catch (err) {
         const said = actionError(err, 'Not saved.')
         // A typed value stays in its field, and there is no button to press again.
-        const reason =
-          typed && said === 'Not saved. Try again.'
-            ? 'Not saved. Press Enter in the field to try again.'
-            : said
+        const reason = typed
+          ? said
+              .replace(/ Try again\.$/, ' Press Enter in the field to try again.')
+              .replace(/, then try again\.$/, ', then press Enter in the field to try again.')
+          : said
         // The reason goes under the control that was changed. What was typed
         // stays in its field, to correct or to send again; a switch or a
         // choice goes back to what is stored. A playlist folder that was only
@@ -562,7 +563,7 @@ export function SettingsPage() {
         <SettingSwitch
           error={errors.autoUpdate}
           label="Keep tools updated"
-          description="Checks for new gamdl and N_m3u8DL-RE releases on a schedule."
+          description="Installs new N_m3u8DL-RE releases on a schedule. gamdl is updated too if the setting below is on."
           checked={settings.autoUpdate}
           onChange={(value) => update('autoUpdate', value)}
         />
@@ -572,7 +573,7 @@ export function SettingsPage() {
             <SettingSwitch
               error={errors.autoUpdateGamdl}
               label="Update gamdl automatically"
-              description="A failed upgrade rolls back to the previous version automatically."
+              description="Installs new gamdl releases on the same schedule. A failed upgrade rolls back to the previous version."
               checked={settings.autoUpdateGamdl}
               onChange={(value) => update('autoUpdateGamdl', value)}
             />

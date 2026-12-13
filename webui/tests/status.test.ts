@@ -25,3 +25,14 @@ test('withoutPlaylists hides every playlist being removed', () => {
   )
   assert.equal(two.summary.total, 1)
 })
+
+test('inOrder refuses an answer older than the one shown', async () => {
+  const { inOrder } = await import('../lib/status.ts')
+  const reads = inOrder()
+  const poll = reads.ask()
+  const afterAction = reads.ask()
+  assert.equal(reads.current(afterAction), true)
+  // The poll was asked first and answered last: it holds the older state.
+  assert.equal(reads.current(poll), false)
+  assert.equal(reads.current(reads.ask()), true)
+})

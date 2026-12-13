@@ -53,13 +53,16 @@ export class ApiError extends ShownError {
   readonly detail?: string
   /** The server answered with an error and no sentence of its own, so the message only gives the status. */
   readonly generic: boolean
+  /** Something other than the web UI answered, such as a proxy's sign-in page. Trying again does not help. */
+  readonly foreign: boolean
 
-  constructor(message: string, status: number, detail?: string, generic = false) {
+  constructor(message: string, status: number, detail?: string, generic = false, foreign = false) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.detail = detail
     this.generic = generic
+    this.foreign = foreign
   }
 }
 
@@ -84,7 +87,9 @@ export const errorMessage = (error: unknown, fallback: string) =>
  * "The playlist was not removed. The web UI cannot be reached. …".
  */
 export function actionError(error: unknown, what: string): string {
-  if (error instanceof ApiError && error.status === 0) return `${what} ${error.message}`
+  // No answer, or not the web UI's: the reason is the same whatever was asked, so it follows what was.
+  if (error instanceof ApiError && (error.status === 0 || error.foreign))
+    return `${what} ${error.message}`
   // An answer without a reason: what did not happen is all there is to say.
   if (error instanceof ApiError && error.generic) return `${what} Try again.`
   return errorMessage(error, `${what} Try again.`)
@@ -112,11 +117,13 @@ export async function request<T>(path: string, init?: RequestInit, fallback?: st
 
   const text = await response.text()
   let payload: unknown = null
+  let foreign = false
   if (text) {
     try {
       payload = JSON.parse(text)
     } catch {
-      payload = null
+      // The web UI only ever answers a request here with JSON.
+      foreign = response.ok
     }
   }
 
@@ -125,11 +132,12 @@ export async function request<T>(path: string, init?: RequestInit, fallback?: st
   }
 
   // An answer that is not the web UI's: a sign-in page from a proxy in front of it, or a captive portal.
-  if (response.ok && text && payload === null)
+  if (foreign)
     throw new ApiError(
       'Something other than the web UI answered. Check the address and any proxy in front of it.',
       response.status,
       undefined,
+      false,
       true,
     )
 

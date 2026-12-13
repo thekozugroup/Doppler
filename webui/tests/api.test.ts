@@ -24,6 +24,14 @@ test('actionError says what did not happen, then why', () => {
     'The playlist list could not be written.',
   )
   assert.equal(actionError(new ShownError('Written for the user.'), what), 'Written for the user.')
+  // Not the web UI's answer: trying again would not help, so the advice is kept.
+  assert.equal(
+    actionError(
+      new ApiError('Something other than the web UI answered.', 200, undefined, false, true),
+      what,
+    ),
+    'The playlist was not removed. Something other than the web UI answered.',
+  )
   // Anything else that was thrown.
   assert.equal(
     actionError(new TypeError('x is undefined'), what),

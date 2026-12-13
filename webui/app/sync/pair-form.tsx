@@ -22,7 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { actionError, errorMessage } from '@/lib/api'
+import { actionError } from '@/lib/api'
 import {
   otherProvider,
   providerName,
@@ -127,7 +127,14 @@ export function PairForm({
       setPlaylists(result)
       setLoadError('')
     } catch (err) {
-      setLoadError(errorMessage(err, 'Your playlists could not be loaded. Try again.'))
+      // The reason names the button this form has, not a "try again" it has not.
+      setLoadError(
+        actionError(err, 'Your playlists could not be loaded.').replace(
+          /(then try again|Try again)\.$/,
+          (end) =>
+            end.startsWith('then') ? 'then select Reload playlists.' : 'Select Reload playlists.',
+        ),
+      )
     } finally {
       setLoading(false)
     }
@@ -181,7 +188,7 @@ export function PairForm({
           destinationId,
           ...options,
         })
-        onSaved('Pair created. Checking it now.', created.id)
+        onSaved('Pair created.', created.id)
       }
     } catch (err) {
       setError(actionError(err, pair ? 'The options were not saved.' : 'The pair was not created.'))
@@ -215,6 +222,13 @@ export function PairForm({
         </DialogHeader>
         <form className="dialog-form" noValidate onSubmit={submit}>
           <DialogBody className="space-y-6">
+            {/* First, so it is read before anything is changed. */}
+            {pair && waiting > 0 ? (
+              <p className="inline-note">
+                Saving a change here clears the changes and problems waiting for review. Select
+                Check now afterwards to list them again.
+              </p>
+            ) : null}
             {!pair ? (
               <>
                 <div>
@@ -444,12 +458,6 @@ export function PairForm({
                 />
               ) : null}
             </div>
-            {pair && waiting > 0 ? (
-              <p className="inline-note">
-                Saving a change here clears the changes and problems waiting for review. Select
-                Check now afterwards to list them again.
-              </p>
-            ) : null}
             {error ? (
               <p role="alert" className="form-error">
                 {error}

@@ -282,7 +282,8 @@
   .pair-route > [translate] { @apply whitespace-nowrap; }
   .pair-facts { @apply mt-1 text-footnote text-muted-foreground; }
   .pair-actions { @apply flex shrink-0 flex-wrap items-center gap-2; }
-  .pair-problems { @apply flex items-center gap-1.5 text-footnote; @apply tabular-nums; }
+  /* On a phone the count takes its own line, so the button and the menu always share one. */
+  .pair-problems { @apply flex items-center gap-1.5 text-footnote max-sm:order-3 max-sm:basis-full; @apply tabular-nums; }
   .pair-problems svg { @apply text-warning; }
 
   /* On a phone the time goes under the message, which then has the full width. */
@@ -375,7 +376,9 @@
 /* A toast is a sentence, set in the text weight like the same message on a row. */
 .toast-flat[data-sonner-toast][data-styled='true'] [data-title] { font-weight: 400; }
 /* Sonner draws focus as a shadow, which is removed above, and switches the outline off. */
-.toast-flat[data-sonner-toast]:focus-visible, [data-sonner-toaster]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.toast-flat[data-sonner-toast]:focus-visible, [data-sonner-toaster]:focus-visible [data-sonner-toast][data-front='true'] { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* The list itself has no height to draw a ring around; the ring is on its front toast. */
+[data-sonner-toaster]:focus-visible { outline: none; }
 /* The icon sits on the first line of a long toast, as it does in every other message. */
 .toast-flat[data-sonner-toast][data-styled='true'] { align-items: flex-start; }
 .toast-flat[data-sonner-toast][data-styled='true'] [data-icon] { margin-top: 0.0625rem; }

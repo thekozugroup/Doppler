@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { api, ApiError, type StatusSnapshot, errorMessage } from '@/lib/api'
-import { withoutPlaylists } from '@/lib/status'
+import { inOrder, withoutPlaylists } from '@/lib/status'
 
 /*
  * One polling loop for the whole app, however many components read it.
@@ -54,14 +54,20 @@ const removing = new Set<string>()
 // Until this time the status is read at the faster pace, because a download is about to start.
 let closelyUntil = 0
 
+const reads = inOrder()
+
 const shown = () => (received ? withoutPlaylists(received, removing) : null)
 
 /** Reads the status again now. Called after a change made here or on another screen. */
 export async function refreshStatus() {
+  const turn = reads.ask()
   try {
-    received = await api.status()
+    const answer = await api.status()
+    if (!reads.current(turn)) return
+    received = answer
     set({ data: shown(), error: null, unreachable: false, loading: false })
   } catch (err) {
+    if (!reads.current(turn)) return
     set({
       ...state,
       error: errorMessage(err, 'The web UI did not answer.'),

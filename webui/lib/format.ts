@@ -37,12 +37,13 @@ export function formatRelativeInline(value: string | null | undefined): string {
 /** A seconds interval in words: "15 minutes", "1 hour", "1.5 hours", "7 days". */
 export function formatInterval(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return 'Not set'
-  const unit = (count: number, name: string) =>
-    `${Number.isInteger(count) ? count : count.toFixed(1)} ${name}${count === 1 ? '' : 's'}`
-  if (seconds < 60) return unit(Math.round(seconds), 'second')
-  if (seconds < 3600) return unit(Math.round(seconds / 60), 'minute')
-  if (seconds < 86400) return unit(seconds / 3600, 'hour')
-  return unit(seconds / 86400, 'day')
+  // One decimal at most, and a unit is left for the next when it would read "60 minutes" or "24 hours".
+  const tenth = (count: number) => Math.round(count * 10) / 10
+  const unit = (count: number, name: string) => `${count} ${name}${count === 1 ? '' : 's'}`
+  if (Math.round(seconds) < 60) return unit(Math.round(seconds), 'second')
+  if (Math.round(seconds / 60) < 60) return unit(Math.round(seconds / 60), 'minute')
+  if (tenth(seconds / 3600) < 24) return unit(tenth(seconds / 3600), 'hour')
+  return unit(tenth(seconds / 86400), 'day')
 }
 
 /** "every hour", "every 30 minutes": the interval as it reads in a sentence. */

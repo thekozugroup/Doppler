@@ -87,12 +87,15 @@ export function LibraryPage() {
       }))
     } finally {
       release()
-      // Focus returns to the button that was used, once its row is back.
-      requestAnimationFrame(() =>
+      // Focus returns to the button that was used, once its row is back,
+      // unless the person has moved on to something else meanwhile.
+      requestAnimationFrame(() => {
+        const focused = document.activeElement
+        if (focused && focused !== document.body && focused.id !== 'content') return
         document
           .querySelector<HTMLElement>(`[data-playlist="${CSS.escape(target)}"] [data-remove]`)
-          ?.focus(),
-      )
+          ?.focus()
+      })
     }
   }
 

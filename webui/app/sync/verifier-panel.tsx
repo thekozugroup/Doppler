@@ -185,7 +185,7 @@ export function VerifierPanel({
             <Field
               label={`API key${current?.keyless ? ' (optional)' : ''}`}
               htmlFor="ai-key"
-              help={`${keySaved ? 'A key is saved. Leave this blank to keep it. ' : ''}Stored in the config folder, readable only by its owner, and never sent back to the browser. Changing the base URL discards a saved key.`}
+              help={`${keySaved ? 'A key is saved. Leave this blank to keep it. ' : ''}Stored in the config folder, readable only by its owner, and never sent back to the browser.${status.hasKey ? ' Changing the base URL discards the saved key.' : ''}`}
             >
               <Input
                 id="ai-key"
@@ -199,7 +199,7 @@ export function VerifierPanel({
               />
             </Field>
             <Field label="Model" htmlFor="ai-model" error={missing.model}>
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   id="ai-model"
                   value={model}
@@ -249,7 +249,7 @@ export function VerifierPanel({
                 </Button>
               </div>
             </Field>
-            <div className="option-list">
+            <div className="option-list border-b-0">
               <SettingSwitch
                 label="Use the verifier model during checks"
                 description="When off, only the built-in rules run. Each recording is sent once: its title, artist, album and year go to the endpoint above."

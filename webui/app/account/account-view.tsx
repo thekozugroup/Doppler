@@ -146,7 +146,7 @@ export function AccountPage() {
       <section aria-label="Sign-in status" className="flex flex-col gap-4">
         {loadError && !state ? (
           <div role="alert">
-            <p className="status status-bad text-callout font-medium">
+            <p className="status status-bad text-callout font-medium tracking-normal">
               Sign-in status could not be loaded
             </p>
             <p className="form-help mt-1">{loadError}</p>
@@ -164,7 +164,7 @@ export function AccountPage() {
           <div>
             <p
               className={cn(
-                'status text-callout font-medium',
+                'status text-callout font-medium tracking-normal',
                 healthy && !expiring ? 'status-ok' : expiring ? 'status-warn' : 'status-bad',
               )}
             >

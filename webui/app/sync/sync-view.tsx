@@ -49,6 +49,9 @@ const CONNECTION_ERRORS: Record<string, string> = {
   failed: 'YouTube Music sign-in did not finish. Try connecting again.',
 }
 
+/** The `busy` keys of actions started inside Review. Anything else running was started on the page. */
+const REVIEW_ACTION = /^(recheck|apply|choose:|accept:|skip:|find:|keep:|repair:)/
+
 type Panel =
   | { kind: 'connect'; provider: Provider }
   | { kind: 'verifier' }
@@ -237,8 +240,12 @@ export function SyncPage() {
   const holding = panel !== null
   React.useEffect(() => {
     if (!holding) {
-      for (const show of waiting.current.splice(0)) show()
-      return
+      // After the event that closed the dialog has run its course: a toast
+      // raised inside an Escape keydown would be put away by that same key.
+      const timer = setTimeout(() => {
+        for (const show of waiting.current.splice(0)) show()
+      }, 0)
+      return () => clearTimeout(timer)
     }
     // A dialog that opens takes the screen. Toasts still up are put away, and
     // an error that has not had its time comes back when the dialog closes.
@@ -380,16 +387,20 @@ export function SyncPage() {
     )
   const saved = (text: string, createdId?: string) => {
     close()
-    setNotice(text)
+    if (!createdId) setNotice(text)
     void refreshBridge().then((latest) => {
       // Connecting or disconnecting moves the Connections section, and the
       // button that opened the dialog with it.
       restoreLostFocus()
       if (!createdId) return
       const created = latest?.pairs.find((pair) => pair.id === createdId)
-      // A new pair shows nothing useful until it has been checked once.
-      if (created) void check(created)
-      else setNotice('Pair created. It appears here when the page updates.')
+      // A new pair shows nothing useful until it has been checked once. One
+      // toast says what happens next, once it is known whether the check can start.
+      if (created) {
+        setNotice('Pair created. Checking it now.')
+        void check(created)
+      } else
+        setNotice('Pair created. It appears here when the page updates. Then select Check now.')
     })
   }
 
@@ -671,7 +682,8 @@ export function SyncPage() {
           error={reviewError}
           note={reviewNote}
           reconnect={missing}
-          busy={busy}
+          busy={REVIEW_ACTION.test(busy) ? busy : ''}
+          held={Boolean(busy) && !REVIEW_ACTION.test(busy)}
           handlers={{
             onClose: close,
             onRecheck: () =>

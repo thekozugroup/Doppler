@@ -300,6 +300,7 @@ export function ReviewPanel({
   error,
   note,
   busy,
+  held,
   reconnect,
   handlers,
 }: {
@@ -310,7 +311,10 @@ export function ReviewPanel({
   error: string
   /** The outcome of the last action taken in this dialog, e.g. a replacement. */
   note: string
+  /** The action running that was started in this dialog. */
   busy: string
+  /** Something started on the page is running, such as a check of another pair. Actions here wait for it; closing does not. */
+  held: boolean
   handlers: ReviewHandlers
 }) {
   const destination = providerName(otherProvider(pair.source))
@@ -326,12 +330,11 @@ export function ReviewPanel({
   // that is said once such a decision has gone through here, not before, and
   // not when it failed.
   const [remembered, setRemembered] = React.useState(false)
-  const listed = plan.additions.length + issues.length
-  const deciding = React.useRef<number | null>(null)
+  const deciding = React.useRef<true | null>(null)
   const decide =
     <A extends unknown[]>(handler: (...args: A) => void) =>
     (...args: A) => {
-      deciding.current = listed
+      deciding.current = true
       handler(...args)
     }
   const rowHandlers: ReviewHandlers = {
@@ -342,9 +345,10 @@ export function ReviewPanel({
   }
   React.useEffect(() => {
     if (busy || deciding.current === null) return
-    if (!error && listed < deciding.current) setRemembered(true)
+    // A kept recording stays in the list, so success is the action ending without an error.
+    if (!error) setRemembered(true)
     deciding.current = null
-  }, [busy, error, listed])
+  }, [busy, error])
   // After an apply that failed, the saved changes no longer match the
   // playlists. Nothing in the list can be acted on until a new check.
   const stale = plan.state !== 'pending'
@@ -352,7 +356,7 @@ export function ReviewPanel({
   // offered for them. The rows stay usable.
   const aged = !stale && !fresh
   // What the rows see as "something is running": their controls are held.
-  const rowBusy = busy || (stale ? 'stale' : '')
+  const rowBusy = busy || (stale ? 'stale' : held ? 'held' : '')
   // An action can remove the control that was used, or its whole row, taking
   // keyboard focus with it. Focus then goes to the next control in the same
   // row, or to the row that took its place, and only failing those to the dialog.
@@ -380,9 +384,13 @@ export function ReviewPanel({
       wasBusy.current = true
       return
     }
+    // Only as an action ends. The list is also read again every few seconds,
+    // and that must not move focus or scroll the list.
+    if (!wasBusy.current) return
     wasBusy.current = false
     if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return
     const last = acted.current
+    acted.current = null
     const list = rows()
     const row = last
       ? list.find((item) => item.dataset.row === last.key) ||
@@ -521,21 +529,23 @@ export function ReviewPanel({
           <p id="apply-note" className="track-meta mr-auto tnum">
             {!ready
               ? `Reconnect ${reconnect} on the Playlist sync page to check or apply.`
-              : stale
-                ? 'These changes are out of date. Select Check now.'
-                : aged
-                  ? 'These changes are more than 30 minutes old. Select Check now before applying.'
-                  : undecided > 0
-                    ? `Decide on ${formatCount(undecided, 'track')} before applying.`
-                    : plan.blocked
-                      ? 'Changes cannot be applied until the listed removals are made in Apple Music.'
-                      : changes
-                        ? `${formatCount(plan.unchanged, 'track')} already the same on both.`
-                        : 'Nothing to add or remove.'}
+              : held
+                ? 'Another check is running. You can decide on tracks when it finishes.'
+                : stale
+                  ? 'These changes are out of date. Select Check now.'
+                  : aged
+                    ? 'These changes are more than 30 minutes old. Select Check now before applying.'
+                    : undecided > 0
+                      ? `Decide on ${formatCount(undecided, 'track')} before applying.`
+                      : plan.blocked
+                        ? 'Changes cannot be applied until the listed removals are made in Apple Music.'
+                        : changes
+                          ? `${formatCount(plan.unchanged, 'track')} already the same on both.`
+                          : 'Nothing to add or remove.'}
           </p>
           <Button
             variant="secondary"
-            busy={working || !ready}
+            busy={working || held || !ready}
             pending={busy === 'recheck'}
             aria-describedby={ready ? undefined : 'apply-note'}
             onClick={handlers.onRecheck}
@@ -545,7 +555,7 @@ export function ReviewPanel({
           </Button>
           {changes > 0 ? (
             <Button
-              busy={working || !applicable || !ready}
+              busy={working || held || !applicable || !ready}
               pending={busy === 'apply'}
               aria-describedby="apply-note"
               onClick={handlers.onApply}
