@@ -120,7 +120,10 @@ export function PairForm({
       // The server runs one provider operation at a time, so load in order.
       const result: Record<Provider, Playlist[]> = { apple: [], youtube: [] }
       for (const service of ['apple', 'youtube'] as const)
-        result[service] = await readBridge<Playlist[]>(`?playlists=${service}`)
+        result[service] = await readBridge<Playlist[]>(
+          `?playlists=${service}`,
+          'Your playlists could not be loaded. Select Reload playlists.',
+        )
       setPlaylists(result)
       setLoadError('')
     } catch (err) {
@@ -193,7 +196,7 @@ export function PairForm({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent busy={busy} className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
             {pair ? `Options for “${pair.name}”` : 'Create a playlist pair'}
@@ -305,7 +308,7 @@ export function PairForm({
                             >
                               <SelectValue
                                 placeholder={
-                                  options.length ? 'Choose a playlist…' : 'No playlists found'
+                                  options.length ? 'Choose a playlist' : 'No playlists found'
                                 }
                               />
                             </SelectTrigger>
@@ -458,7 +461,7 @@ export function PairForm({
               Cancel
             </Button>
             <Button type="submit" pending={busy} busy={!pair && (loading || Boolean(loadError))}>
-              {pair ? 'Save options' : 'Create pair'}
+              {busy ? (pair ? 'Saving…' : 'Creating…') : pair ? 'Save options' : 'Create pair'}
             </Button>
           </DialogFooter>
         </form>

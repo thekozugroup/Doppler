@@ -43,9 +43,9 @@ import { VerifierPanel } from './verifier-panel'
 
 /** Why connecting YouTube Music did not finish, by the code the sign-in callback sends. */
 const CONNECTION_ERRORS: Record<string, string> = {
-  cancelled: 'Sign-in was cancelled. Your playlists were not changed.',
+  cancelled: 'Google sign-in was cancelled. YouTube Music is not connected.',
   'no-code': 'Google did not return an authorization code. Try connecting again.',
-  expired: 'Your sign-in session expired. Try connecting again.',
+  expired: 'The Google sign-in took too long and expired. Connect YouTube Music again.',
   failed: 'YouTube Music sign-in did not finish. Try connecting again.',
 }
 
@@ -134,7 +134,7 @@ function PairRow({
       </div>
       <div className="pair-actions">
         {changes || problems ? (
-          <Button variant="secondary" busy={Boolean(busy)} onClick={() => onOpen('review')}>
+          <Button variant="secondary" onClick={() => onOpen('review')}>
             {changes
               ? `Review ${formatCount(changes, 'change')}`
               : `Review ${formatCount(problems, 'problem')}`}
@@ -185,7 +185,7 @@ function PairRow({
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem className="text-destructive" onSelect={() => onOpen('remove')}>
-              Remove pair…
+              Remove pair
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -222,17 +222,21 @@ export function SyncPage() {
     if (panelRef.current) waiting.current.push(show)
     else show()
   }
-  // Error toasts on screen, with when each was raised.
+  // Error toasts on screen, with when each was raised. One that leaves, by
+  // itself or put away by the person, is taken off the list.
   const raised = React.useRef<{ text: string; at: number }[]>([])
   const setNotice = (text: string) => say(() => notifySuccess(text))
   const setError = (text: string) =>
     say(() => {
-      raised.current.push({ text, at: Date.now() })
-      notifyError(text)
+      const item = { text, at: Date.now() }
+      raised.current.push(item)
+      notifyError(text, () => {
+        raised.current = raised.current.filter((other) => other !== item)
+      })
     })
-  const open = panel !== null
+  const holding = panel !== null
   React.useEffect(() => {
-    if (!open) {
+    if (!holding) {
       for (const show of waiting.current.splice(0)) show()
       return
     }
@@ -242,12 +246,12 @@ export function SyncPage() {
     raised.current = []
     toast.dismiss()
     for (const item of unread) setError(item.text)
-  }, [open])
+  }, [holding])
   React.useEffect(() => {
     const query = new URLSearchParams(window.location.search)
     // The callback sends a code, never a sentence, so a link cannot put words on this page.
     const failed = query.get('connectionError')
-    if (failed) notifyError(CONNECTION_ERRORS[failed] || CONNECTION_ERRORS.failed)
+    if (failed) setError(CONNECTION_ERRORS[failed] || CONNECTION_ERRORS.failed)
     else if (query.get('connected')) toast.success('YouTube Music is connected.')
     if (query.size) window.history.replaceState(null, '', '/sync')
   }, [])
@@ -301,7 +305,6 @@ export function SyncPage() {
     .filter((provider) => snapshot && !snapshot.connections[provider])
     .map(providerName)
     .join(' and ')
-  const holding = panel !== null
   // The hidden alert only lasts while the row still shows that reason.
   const alertPair = rowAlert ? pairs.find((pair) => pair.id === rowAlert.pairId) : undefined
   const shownAlert = useHeldWhile(
@@ -407,14 +410,13 @@ export function SyncPage() {
                   <p className="text-subhead font-medium" translate="no">
                     {providerName(provider)}
                   </p>
-                  <p className={cn('status mt-0.5', connected && 'status-ok')}>
+                  <p className={cn('status mt-0.5 flex w-full', connected && 'status-ok')}>
                     {connected ? 'Connected' : 'Not connected'}
                   </p>
                 </div>
                 <Button
                   variant={connected ? 'ghost' : 'secondary'}
                   size="sm"
-                  busy={Boolean(busy)}
                   aria-label={`${connected ? 'Manage' : 'Connect'} ${providerName(provider)}`}
                   onClick={() => setPanel({ kind: 'connect', provider })}
                 >
@@ -474,7 +476,7 @@ export function SyncPage() {
       >
         {pairs.length > 0 ? (
           <Button
-            busy={!ready || Boolean(busy)}
+            busy={!ready}
             aria-describedby={ready ? undefined : 'reconnect-note'}
             onClick={() => setPanel({ kind: 'create' })}
           >
@@ -637,7 +639,7 @@ export function SyncPage() {
             if (!open && !removing) close()
           }}
         >
-          <DialogContent>
+          <DialogContent busy={removing}>
             <DialogHeader>
               <DialogTitle>Remove “{active.name}”?</DialogTitle>
               <DialogDescription>

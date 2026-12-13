@@ -65,10 +65,10 @@
   --primary: #cccccc;
   --primary-hover: #ffffff;
   --primary-foreground: #000000;
-  --secondary: #202020;
-  --secondary-hover: #404040;
+  --secondary: #1f1f1f;
+  --secondary-hover: #2e2e2e;
   --secondary-foreground: #ffffff;
-  --accent: #202020;
+  --accent: #1f1f1f;
 
   --popover: #141414;
   --popover-foreground: #ffffff;
@@ -374,6 +374,8 @@
 .toast-flat[data-sonner-toast][data-styled='true'] [data-description] { color: var(--muted-foreground); }
 /* A toast is a sentence, set in the text weight like the same message on a row. */
 .toast-flat[data-sonner-toast][data-styled='true'] [data-title] { font-weight: 400; }
+/* Sonner draws focus as a shadow, which is removed above, and switches the outline off. */
+.toast-flat[data-sonner-toast]:focus-visible, [data-sonner-toaster]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 /* The icon sits on the first line of a long toast, as it does in every other message. */
 .toast-flat[data-sonner-toast][data-styled='true'] { align-items: flex-start; }
 .toast-flat[data-sonner-toast][data-styled='true'] [data-icon] { margin-top: 0.0625rem; }

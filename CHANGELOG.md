@@ -171,6 +171,25 @@
 - A link cannot put its own sentence into the YouTube Music connection message.
 - Being sent to Sign in keeps the query of the page that was asked for.
 - A malformed verifier base URL is reported under its field.
+- Review no longer offers Apply for changes older than 30 minutes, which the
+  server refuses. It says to select Check now first.
+- Removing two playlists in quick succession no longer brings one of them
+  back for a moment.
+- An error notification that was put away stays away. A focused notification
+  shows a focus ring, and a newer one no longer hides an older one.
+- An answer that is not the web UI's, such as a proxy's sign-in page, is
+  reported instead of showing empty pages.
+- In Review on a small screen, the result of an action is scrolled into view.
+  How to undo a skip or a keep is said after one has gone through.
+- Create pair and Compare give their own reason when their data cannot be read.
+- After a playlist is added, its row shows the download starting within seconds.
+- The dialog Close button is dimmed while a request keeps the dialog open.
+- A check of one pair no longer holds Review, Manage and Create pair.
+- The interval settings are selects. Arrow keys in a segmented setting save
+  once, where they stop.
+- Buttons at work all say what they are doing ("Saving…", "Adding…").
+- An unknown address shows a "Page not found" page with a way back.
+- On a phone, the Add playlist error sits under the field, above the button.
 - Activity no longer shows the end of the log twice: the live stream is the
   one source of the history, and the 10-second read replaces it only when the
   stream cannot be opened.

@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   NumberField,
   SegmentedControl,
+  SettingSelect,
   SettingGroup,
   SettingRow,
   SettingSwitch,
@@ -164,13 +165,27 @@ export function SettingsPage() {
         })
         setSavedOnce(true)
       } catch (err) {
-        const reason = actionError(err, 'Not saved.')
+        const said = actionError(err, 'Not saved.')
+        // A typed value stays in its field, and there is no button to press again.
+        const reason =
+          typed && said === 'Not saved. Try again.'
+            ? 'Not saved. Press Enter in the field to try again.'
+            : said
         // The reason goes under the control that was changed. What was typed
-        // stays in its field, to correct or to send again by leaving the field
-        // once more; a switch or a choice goes back to what is stored.
+        // stays in its field, to correct or to send again; a switch or a
+        // choice goes back to what is stored. A playlist folder that was only
+        // following the music folder was not changed by anyone, so the reason
+        // is given once, under the music folder.
+        const followed =
+          changes.outputLocation !== undefined &&
+          changes.playlistM3uDir === playlistsIn(changes.outputLocation)
         setErrors((current) => ({
           ...current,
-          ...Object.fromEntries(Object.keys(unreplaced(changes)).map((key) => [key, reason])),
+          ...Object.fromEntries(
+            Object.keys(unreplaced(changes))
+              .filter((key) => !(followed && key === 'playlistM3uDir'))
+              .map((key) => [key, reason]),
+          ),
         }))
         if (!typed && stored.current) {
           // A setting changed again since is left as it is: its own save answers for it.
@@ -328,7 +343,7 @@ export function SettingsPage() {
           label="Check for changes every"
           description="Shorter intervals notice changes sooner. They do not download more."
         >
-          <SegmentedControl
+          <SettingSelect
             value={String(settings.frequency)}
             options={intervalOptions(INTERVALS, settings.frequency)}
             onChange={(value) => update('frequency', Number(value))}
@@ -562,7 +577,7 @@ export function SettingsPage() {
               onChange={(value) => update('autoUpdateGamdl', value)}
             />
             <SettingRow error={errors.autoUpdateInterval} label="Check for updates every">
-              <SegmentedControl
+              <SettingSelect
                 value={String(settings.autoUpdateInterval)}
                 options={intervalOptions(UPDATE_INTERVALS, settings.autoUpdateInterval)}
                 onChange={(value) => update('autoUpdateInterval', Number(value))}

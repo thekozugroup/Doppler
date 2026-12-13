@@ -124,6 +124,15 @@ export async function request<T>(path: string, init?: RequestInit, fallback?: st
     throw new ApiError(sessionEnded(), 401)
   }
 
+  // An answer that is not the web UI's: a sign-in page from a proxy in front of it, or a captive portal.
+  if (response.ok && text && payload === null)
+    throw new ApiError(
+      'Something other than the web UI answered. Check the address and any proxy in front of it.',
+      response.status,
+      undefined,
+      true,
+    )
+
   if (!response.ok) {
     const body = (payload ?? {}) as { error?: string; detail?: string }
     throw new ApiError(

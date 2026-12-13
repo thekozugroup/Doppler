@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { api, ApiError, type StatusSnapshot, errorMessage } from '@/lib/api'
+import { withoutPlaylists } from '@/lib/status'
 
 /*
  * One polling loop for the whole app, however many components read it.
@@ -29,8 +30,8 @@ interface Snapshot {
 
 interface StatusState extends Snapshot {
   refresh: () => Promise<void>
-  /** `awaiting` is true while the request that makes the change real has not been answered. */
-  mutate: (update: (previous: StatusSnapshot) => StatusSnapshot, awaiting?: boolean) => void
+  hidePlaylist: (url: string) => () => void
+  watchClosely: () => void
 }
 
 const INITIAL: Snapshot = { data: null, error: null, unreachable: false, loading: true }
@@ -44,30 +45,23 @@ function set(next: Snapshot) {
 }
 
 /*
- * A change shown before the server confirms it must not be undone by a poll
- * that was already on its way, or that asks while the change is still being
- * made. `epoch` moves on at every such change, and `awaiting` is true until
- * the change is confirmed or taken back.
+ * `received` is the status as the server last gave it. What the page shows is
+ * that without the playlists being removed, so a removal is seen at once and
+ * no read that arrives while it is on its way brings the row back.
  */
-let epoch = 0
-let awaiting = false
+let received: StatusSnapshot | null = null
+const removing = new Set<string>()
+// Until this time the status is read at the faster pace, because a download is about to start.
+let closelyUntil = 0
+
+const shown = () => (received ? withoutPlaylists(received, removing) : null)
 
 /** Reads the status again now. Called after a change made here or on another screen. */
 export async function refreshStatus() {
-  awaiting = false
-  epoch += 1
-  await poll()
-}
-
-async function poll() {
-  const asked = epoch
-  const stale = () => awaiting || asked !== epoch
   try {
-    const data = await api.status()
-    if (stale()) return
-    set({ data, error: null, unreachable: false, loading: false })
+    received = await api.status()
+    set({ data: shown(), error: null, unreachable: false, loading: false })
   } catch (err) {
-    if (stale()) return
     set({
       ...state,
       error: errorMessage(err, 'The web UI did not answer.'),
@@ -78,20 +72,37 @@ async function poll() {
   }
 }
 
-function mutate(update: (previous: StatusSnapshot) => StatusSnapshot, pending = false) {
-  awaiting = pending
-  epoch += 1
-  if (state.data) set({ ...state, data: update(state.data) })
+/**
+ * Takes a playlist out of what is shown while its removal is on its way.
+ * Call the function it returns once the removal is answered and, after a
+ * success, the status has been read again: a failed removal then shows the
+ * row where it was.
+ */
+function hidePlaylist(url: string) {
+  removing.add(url)
+  set({ ...state, data: shown() })
+  return () => {
+    removing.delete(url)
+    set({ ...state, data: shown() })
+  }
+}
+
+/** Reads the status often for a while: something was started that will show in it shortly. */
+function watchClosely() {
+  closelyUntil = Date.now() + 30_000
+  clearTimeout(timer)
+  if (listeners.size > 0) timer = setTimeout(tick, 1_500)
 }
 
 function interval() {
   if (document.hidden) return HIDDEN_MS
+  if (Date.now() < closelyUntil) return ACTIVE_MS
   return state.data && state.data.summary.running > 0 ? ACTIVE_MS : IDLE_MS
 }
 
 async function tick() {
   clearTimeout(timer)
-  await poll()
+  await refreshStatus()
   if (listeners.size > 0) timer = setTimeout(tick, interval())
 }
 
@@ -121,5 +132,5 @@ const readOnServer = () => INITIAL
 
 export function useStatus(): StatusState {
   const snapshot = React.useSyncExternalStore(subscribe, read, readOnServer)
-  return { ...snapshot, refresh: refreshStatus, mutate }
+  return { ...snapshot, refresh: refreshStatus, hidePlaylist, watchClosely }
 }

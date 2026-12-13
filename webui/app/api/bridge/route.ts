@@ -22,7 +22,8 @@ import {
 } from '@/lib/bridge/ai'
 import { addPlaylistUrl, writeNameCacheEntry } from '@/lib/store'
 import { AppleProvider, providerFor } from '@/lib/bridge/providers'
-import { explain } from '@/lib/bridge/errors'
+import { explain, reasonOf } from '@/lib/bridge/errors'
+import { secureCookie } from '@/lib/redirect'
 import { beginOAuth, OAUTH_COOKIE, OAUTH_COOKIE_PATH } from '@/lib/bridge/oauth'
 import {
   disconnect,
@@ -57,13 +58,14 @@ async function linkDownload(pair: Pair, url: string | undefined): Promise<string
 const json = (value: unknown, status = 200) =>
   NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } })
 export async function GET(request: Request) {
+  const query = new URL(request.url).searchParams
   try {
-    const service = new URL(request.url).searchParams.get('playlists')
+    const service = query.get('playlists')
     if (service) {
       if (!validProvider(service)) return json({ error: 'Choose a supported music service.' }, 400)
       return json(await locked(async () => (await providerFor(service)).listPlaylists()))
     }
-    const compared = new URL(request.url).searchParams.get('compare')
+    const compared = query.get('compare')
     if (compared) return json(compare(await readMemory(compared)))
     const [state, credentials, ai] = await Promise.all([readState(), readCredentials(), readAi()])
     return json({
@@ -83,7 +85,14 @@ export async function GET(request: Request) {
   } catch (error) {
     return json(
       {
-        error: explain(error, 'Playlist sync could not be loaded. Try again.'),
+        error: explain(
+          error,
+          query.has('playlists')
+            ? 'Your playlists could not be loaded. Select Reload playlists.'
+            : query.has('compare')
+              ? 'The comparison could not be loaded. Try again.'
+              : 'Playlist sync could not be loaded. Try again.',
+        ),
       },
       400,
     )
@@ -106,7 +115,10 @@ export async function POST(request: Request) {
         response.cookies.set(OAUTH_COOKIE, flow.cookie, {
           httpOnly: true,
           sameSite: 'lax',
-          secure: process.env.WEBUI_BASE_URL?.startsWith('https:'),
+          secure: secureCookie(
+            process.env.WEBUI_BASE_URL,
+            request.headers.get('x-forwarded-proto'),
+          ),
           path: OAUTH_COOKIE_PATH,
           maxAge: 600,
         })
@@ -305,11 +317,11 @@ export async function POST(request: Request) {
         )
     }
   } catch (error) {
-    return json(
-      {
-        error: explain(error, 'The web UI hit an unexpected error. Try again.'),
-      },
-      400,
-    )
+    const reason = reasonOf(error)
+    if (reason) return json({ error: reason }, 400)
+    // Nothing to tell the person but that it failed. The page then says which
+    // action did not happen; the cause goes to the container log.
+    console.error('Playlist sync action failed:', error)
+    return json({}, 500)
   }
 }

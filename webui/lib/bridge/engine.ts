@@ -10,6 +10,7 @@ import { locked, readMemory, readState, saveMemory, saveState, type Memory } fro
 import {
   additionReady,
   otherProvider,
+  PLAN_MAX_AGE_MS,
   type BridgeState,
   type CompareRow,
   type Comparison,
@@ -647,7 +648,7 @@ export async function applyPlan(
     const pair = state.pairs.find((p) => p.id === plan?.pairId)
     if (!plan || !pair || plan.state !== 'pending')
       throw new Error('These changes are out of date. Select Check now, then try again.')
-    if (Date.now() - Date.parse(plan.createdAt) > 30 * 60_000)
+    if (Date.now() - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS)
       throw new Error('These changes are out of date. Select Check now, then try again.')
     if (!options.auto) {
       if (plan.blocked) throw new Error(plan.blocked)

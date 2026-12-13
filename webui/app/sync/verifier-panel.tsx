@@ -114,7 +114,7 @@ export function VerifierPanel({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent busy={working} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Verifier model</DialogTitle>
           <DialogDescription>
@@ -228,16 +228,24 @@ export function VerifierPanel({
                     void run('models', false, async () => {
                       const body = await action<{ models: string[] }>('ai-models', form)
                       setModels(body.models)
-                      if (body.models.length)
+                      if (body.models.length) {
                         setResult(
-                          `${formatCount(body.models.length, 'model')} available. Clear the Model field, then choose one from its list.`,
+                          `${formatCount(body.models.length, 'model')} available. Type part of a name in Model to choose one.`,
                         )
+                        // The field's text is selected, so typing replaces it
+                        // and the list narrows to what is typed. A provider
+                        // can list hundreds of models, which is why this is
+                        // a field with suggestions and not a plain list.
+                        const field = document.getElementById('ai-model') as HTMLInputElement | null
+                        field?.focus()
+                        field?.select()
+                      }
                       // Not a success: there is nothing to pick from.
                       else setEmpty(true)
                     })
                   }
                 >
-                  List models
+                  {busy === 'models' ? 'Listing…' : 'List models'}
                 </Button>
               </div>
             </Field>
@@ -297,7 +305,7 @@ export function VerifierPanel({
               Cancel
             </Button>
             <Button type="submit" busy={working} pending={busy === 'save'}>
-              Save verifier model
+              {busy === 'save' ? 'Saving…' : 'Save verifier model'}
             </Button>
           </DialogFooter>
         </form>

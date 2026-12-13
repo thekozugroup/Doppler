@@ -41,6 +41,8 @@ function Toaster(props: React.ComponentProps<typeof Sonner>) {
       theme="light"
       style={TOKENS}
       // Clear of the tab bar where there is one: see --toast-bottom in globals.css.
+      // Every toast is shown whole. Stacked, a newer one would hide an error that is still to be read.
+      expand
       offset={{ bottom: 'var(--toast-bottom)' }}
       mobileOffset={{ bottom: 'var(--toast-bottom)' }}
       // The same outline icons as every other status in the interface.

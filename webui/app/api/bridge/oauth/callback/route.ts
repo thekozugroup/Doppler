@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { finishOAuth, OAUTH_COOKIE, OAUTH_COOKIE_PATH, oauthConfig } from '@/lib/bridge/oauth'
+import {
+  finishOAuth,
+  OAUTH_COOKIE,
+  OAUTH_COOKIE_PATH,
+  oauthConfig,
+  SESSION_EXPIRED,
+} from '@/lib/bridge/oauth'
+import { secureCookie } from '@/lib/redirect'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -31,7 +38,7 @@ export async function GET(request: NextRequest) {
       'connectionError',
       reason === 'cancelled' || reason === 'no-code'
         ? reason
-        : /session expired/.test(reason)
+        : reason === SESSION_EXPIRED
           ? 'expired'
           : 'failed',
     )
@@ -42,7 +49,7 @@ export async function GET(request: NextRequest) {
     maxAge: 0,
     httpOnly: true,
     sameSite: 'lax',
-    secure: new URL(base).protocol === 'https:',
+    secure: secureCookie(base, null),
   })
   response.headers.set('Cache-Control', 'no-store')
   return response

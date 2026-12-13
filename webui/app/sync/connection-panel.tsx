@@ -134,7 +134,7 @@ export function ConnectionPanel({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent busy={busy} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {connected ? (
@@ -234,7 +234,7 @@ export function ConnectionPanel({
               }
             >
               {busy ? null : <LinkXmark />}
-              Disconnect
+              {busy ? 'Disconnecting…' : 'Disconnect'}
               <span className="sr-only"> {name}</span>
             </Button>
           ) : needsSetup ? null : (

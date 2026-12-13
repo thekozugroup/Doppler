@@ -34,20 +34,18 @@ export function formatRelativeInline(value: string | null | undefined): string {
   return /^[A-Z][a-z]{2} \d/.test(text) ? `on ${text}` : text.toLowerCase()
 }
 
-/** Turns a seconds interval into something a human would say out loud. */
+/** A seconds interval in words: "15 minutes", "1 hour", "1.5 hours", "7 days". */
 export function formatInterval(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return 'Not set'
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min`
-  if (seconds < 86400) {
-    const hours = seconds / 3600
-    return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} hr`
-  }
-  const days = seconds / 86400
-  return days === 1 ? '1 day' : `${Number.isInteger(days) ? days : days.toFixed(1)} days`
+  const unit = (count: number, name: string) =>
+    `${Number.isInteger(count) ? count : count.toFixed(1)} ${name}${count === 1 ? '' : 's'}`
+  if (seconds < 60) return unit(Math.round(seconds), 'second')
+  if (seconds < 3600) return unit(Math.round(seconds / 60), 'minute')
+  if (seconds < 86400) return unit(seconds / 3600, 'hour')
+  return unit(seconds / 86400, 'day')
 }
 
-/** "every hour", "every 30 min": the interval as it reads in a sentence. */
+/** "every hour", "every 30 minutes": the interval as it reads in a sentence. */
 export function formatEvery(seconds: number): string {
   if (seconds === 3600) return 'every hour'
   if (seconds === 86400) return 'every day'

@@ -19,7 +19,7 @@ import { formatCount, formatEvery } from '@/lib/format'
 import { waitingFor } from '@/lib/readiness'
 
 export function LibraryPage() {
-  const { data, error, loading, refresh, mutate } = useStatus()
+  const { data, error, loading, refresh, hidePlaylist, watchClosely } = useStatus()
   const [url, setUrl] = React.useState('')
   const [adding, setAdding] = React.useState(false)
   const [urlError, setUrlError] = React.useState<string | null>(null)
@@ -57,6 +57,8 @@ export function LibraryPage() {
             : 'It will be downloaded at the next scheduled check.',
       })
       await refresh()
+      // The downloader takes a moment to start; the row should say so as soon as it has.
+      if (result.syncRequested) watchClosely()
     } catch (err) {
       // The reason goes under the field it is about, and the link stays typed.
       setUrlError(actionError(err, 'The playlist was not added.'))
@@ -67,19 +69,10 @@ export function LibraryPage() {
 
   const removePlaylist = async (target: string) => {
     clearRowError(target)
-    // Optimistic: the row disappears immediately and comes back if the server
-    // disagrees, so the UI never feels like it ignored the click.
-    const index = data?.playlists.findIndex((p) => p.url === target) ?? -1
-    const row = data?.playlists[index]
-    mutate(
-      (snapshot) => ({
-        ...snapshot,
-        playlists: snapshot.playlists.filter((p) => p.url !== target),
-        summary: { ...snapshot.summary, total: Math.max(0, snapshot.summary.total - 1) },
-        // Polls are not applied until the removal is answered, so the row does not come back meanwhile.
-      }),
-      true,
-    )
+    // The row disappears at once and comes back if the server disagrees, so
+    // the click is never seen to be ignored.
+    const row = data?.playlists.find((p) => p.url === target)
+    const release = hidePlaylist(target)
     try {
       await api.removePlaylist(target)
       toast.success(row?.name ? `“${row.name}” removed.` : 'Playlist removed.')
@@ -87,28 +80,13 @@ export function LibraryPage() {
       focusContent()
       await refresh()
     } catch (err) {
-      // Only this row is put back, where it was. Restoring the whole earlier
-      // list would undo what else has changed since.
-      if (row)
-        mutate((snapshot) =>
-          snapshot.playlists.some((p) => p.url === target)
-            ? snapshot
-            : {
-                ...snapshot,
-                playlists: [
-                  ...snapshot.playlists.slice(0, index),
-                  row,
-                  ...snapshot.playlists.slice(index),
-                ],
-                summary: { ...snapshot.summary, total: snapshot.summary.total + 1 },
-              },
-        )
       // The reason stays on the row, which is back in the list.
       setRowErrors((current) => ({
         ...current,
         [target]: actionError(err, 'The playlist was not removed.'),
       }))
     } finally {
+      release()
       // Focus returns to the button that was used, once its row is back.
       requestAnimationFrame(() =>
         document
@@ -181,7 +159,8 @@ export function LibraryPage() {
           error={urlError}
           help="In Apple Music, open the playlist, choose Share, then Copy Link."
         >
-          <div className="flex flex-col gap-2 sm:flex-row">
+          {/* On a phone the button comes last, so the error and the help sit under the field they are about. */}
+          <div className="contents sm:flex sm:gap-2">
             <Input
               id="playlist-url"
               value={url}
@@ -200,9 +179,9 @@ export function LibraryPage() {
               })}
               className="min-w-0 sm:flex-1"
             />
-            <Button type="submit" size="field" pending={adding}>
+            <Button type="submit" size="field" pending={adding} className="max-sm:order-1">
               {adding ? null : <Plus />}
-              Add playlist
+              {adding ? 'Adding…' : 'Add playlist'}
             </Button>
           </div>
         </Field>
@@ -232,7 +211,7 @@ export function LibraryPage() {
               pending={checking}
             >
               {checking ? null : <Refresh />}
-              Check all now
+              {checking ? 'Checking…' : 'Check all now'}
             </Button>
           ) : null}
         </div>
@@ -260,7 +239,7 @@ export function LibraryPage() {
           </ul>
         ) : error && !data ? (
           <div className="empty-state" role="alert">
-            <p className="empty-title">The playlist list could not be loaded</p>
+            <p className="empty-title">Your playlists could not be loaded</p>
             <p>{error}</p>
             <Button variant="secondary" onClick={() => void refresh().then(restoreLostFocus)}>
               Try again

@@ -54,7 +54,10 @@ export function ComparePanel({
     // The last error stays while the retry runs, so its button stays too,
     // shows that it is working, and keeps keyboard focus.
     try {
-      const result = await readBridge<Comparison>(`?compare=${encodeURIComponent(pair.id)}`)
+      const result = await readBridge<Comparison>(
+        `?compare=${encodeURIComponent(pair.id)}`,
+        'The comparison could not be loaded. Try again.',
+      )
       if (mine === request.current) {
         setData(result)
         setError('')
@@ -90,9 +93,11 @@ export function ComparePanel({
         <DialogHeader>
           <DialogTitle>Compare “{pair.name}”</DialogTitle>
           <DialogDescription>
-            Both playlists as they were at the last check
-            {data?.checkedAt ? `, ${formatRelativeInline(data.checkedAt)}` : ''}. Track order is
-            shown for information. Sync adds and removes tracks, and does not reorder them.
+            {data && !data.checkedAt
+              ? ''
+              : `Both playlists as they were at the last check${data?.checkedAt ? `, ${formatRelativeInline(data.checkedAt)}` : ''}. `}
+            Track order is shown for information. Sync adds and removes tracks, and does not reorder
+            them.
           </DialogDescription>
         </DialogHeader>
         {error ? (

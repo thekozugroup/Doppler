@@ -38,8 +38,12 @@ function RememberOpener({ store }: { store: React.RefObject<HTMLElement | null> 
 function DialogContent({
   className,
   children,
+  busy,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content>) {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  /** A request is running and the dialog stays open until it is answered. */
+  busy?: boolean
+}) {
   const ref = React.useRef<HTMLDivElement>(null)
   // Dialogs opened from state have no trigger for focus to return to, so the
   // control that had focus when this one opened is remembered instead.
@@ -95,7 +99,9 @@ function DialogContent({
         {children}
         <DialogPrimitive.Close
           aria-label="Close"
-          className="dialog-close absolute top-3 right-3 grid size-9 place-items-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground pointer-coarse:size-11"
+          // Closing waits for a request that is running, and the button shows that it does.
+          aria-disabled={busy || undefined}
+          className="dialog-close aria-disabled:opacity-50 absolute top-3 right-3 grid size-9 place-items-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground pointer-coarse:size-11"
         >
           <Xmark className="size-4.5" />
         </DialogPrimitive.Close>

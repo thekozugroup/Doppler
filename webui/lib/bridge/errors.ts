@@ -22,6 +22,11 @@ export function unreachable(error: unknown, service: string): Error {
   )
 }
 
+/** The reason written for a person, or null when the error carries none. */
+export function reasonOf(error: unknown): string | null {
+  return explain(error, '') || null
+}
+
 export function explain(error: unknown, fallback: string): string {
   if (!(error instanceof Error)) return fallback
   const code = (error as NodeJS.ErrnoException).code

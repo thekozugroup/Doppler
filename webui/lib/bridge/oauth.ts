@@ -52,12 +52,15 @@ export function beginOAuth(): { url: string; cookie: string } {
     cookie,
   }
 }
+/** Thrown by finishOAuth when the sign-in it was started with is gone or too old. The callback route matches it. */
+export const SESSION_EXPIRED = 'Your sign-in session expired. Try connecting again.'
+
 export async function finishOAuth(code: string, state: string, cookie: string): Promise<void> {
   let flow: { state?: string; verifier?: string; at?: number } | null
   try {
     flow = JSON.parse(Buffer.from(cookie, 'base64url').toString('utf8'))
   } catch {
-    throw new Error('Your sign-in session expired. Try connecting again.')
+    throw new Error(SESSION_EXPIRED)
   }
   if (
     !flow ||
@@ -72,7 +75,7 @@ export async function finishOAuth(code: string, state: string, cookie: string): 
     !timingSafeEqual(Buffer.from(flow.state), Buffer.from(state)) ||
     Date.now() - flow.at > 600_000
   )
-    throw new Error('Your sign-in session expired. Try connecting again.')
+    throw new Error(SESSION_EXPIRED)
   const config = oauthConfig()
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',

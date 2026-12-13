@@ -10,8 +10,11 @@ export interface Snapshot extends BridgeState {
   presets: AiPreset[]
 }
 
-export const readBridge = <T>(query = '') =>
-  request<T>(`/api/bridge${query}`, undefined, 'Playlist sync could not be loaded. Try again.')
+/** `fallback` is said when the read fails without a reason of its own. */
+export const readBridge = <T>(
+  query = '',
+  fallback = 'Playlist sync could not be loaded. Try again.',
+) => request<T>(`/api/bridge${query}`, undefined, fallback)
 
 export const action = <T = Record<string, unknown>>(
   name: string,

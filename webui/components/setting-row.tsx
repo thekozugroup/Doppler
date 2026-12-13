@@ -4,6 +4,13 @@ import * as React from 'react'
 
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 
@@ -165,6 +172,38 @@ function RowSwitch({
   )
 }
 
+/** One of many: a select that takes its name and description from the row. */
+export function SettingSelect<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  const row = React.useContext(RowIds)
+  return (
+    <Select value={value} onValueChange={(next) => next !== value && onChange(next as T)}>
+      <SelectTrigger
+        aria-labelledby={row.labelledBy}
+        aria-describedby={row.describedBy}
+        aria-invalid={row.invalid || undefined}
+        className="w-40"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 /*
  * A segmented picker, built as a radiogroup so the selected option is
  * announced and not only shown by its fill. Inside a SettingRow it takes its
@@ -185,13 +224,27 @@ export function SegmentedControl<T extends string>({
   const groupId = React.useId()
   const row = React.useContext(RowIds)
   const refs = React.useRef<(HTMLButtonElement | null)[]>([])
+  // Arrow keys select as they move, as a radio group does. The option moved
+  // to is shown as chosen at once and sent after a pause, so passing over
+  // options on the way to another does not save each one.
+  const [moving, setMoving] = React.useState<T | null>(null)
+  const timer = React.useRef<ReturnType<typeof setTimeout>>(undefined)
+  const shown = moving ?? value
   // Choosing the option that is already chosen changes nothing, so nothing is sent.
   const choose = (next: T) => {
+    clearTimeout(timer.current)
+    setMoving(null)
     if (next !== value) onChange(next)
   }
+  const move = (next: T) => {
+    clearTimeout(timer.current)
+    setMoving(next)
+    timer.current = setTimeout(() => choose(next), 400)
+  }
+  React.useEffect(() => () => clearTimeout(timer.current), [])
   const selectedIndex = Math.max(
     0,
-    options.findIndex((option) => option.value === value),
+    options.findIndex((option) => option.value === shown),
   )
 
   // The radiogroup keyboard contract: one tab stop for the group, arrows to
@@ -207,28 +260,28 @@ export function SegmentedControl<T extends string>({
         : event.key === 'End'
           ? options.length - 1
           : (index + (forward ? 1 : -1) + options.length) % options.length
-    choose(options[next].value)
+    move(options[next].value)
     refs.current[next]?.focus()
   }
 
   return (
     <div
       role="radiogroup"
+      // Leaving the group sends what the arrows moved to, without the pause.
+      onBlur={(event) => {
+        if (moving !== null && !event.currentTarget.contains(event.relatedTarget)) choose(moving)
+      }}
       aria-labelledby={labelledBy ?? row.labelledBy}
       aria-describedby={row.describedBy}
       aria-invalid={row.invalid || undefined}
       className={cn(
         'max-w-full gap-1 rounded-3xl bg-muted p-1',
-        // A row of many options does not fit a phone: even columns there.
-        options.length > 4
-          ? 'grid grid-cols-3 sm:inline-flex'
-          : options.length > 3
-            ? 'grid grid-cols-2 min-[23rem]:inline-flex'
-            : 'inline-flex',
+        // Four options do not fit the narrowest phones in a row: even columns there.
+        options.length > 3 ? 'grid grid-cols-2 min-[23rem]:inline-flex' : 'inline-flex',
       )}
     >
       {options.map((option, index) => {
-        const selected = option.value === value
+        const selected = option.value === shown
         const hintId = option.hint ? `${groupId}-${index}` : undefined
         return (
           <React.Fragment key={option.value}>

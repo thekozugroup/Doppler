@@ -29,6 +29,7 @@ import {
   type Pair,
   type Plan,
   type Track,
+  PLAN_MAX_AGE_MS,
 } from '@/lib/bridge/types'
 import { formatCount } from '@/lib/format'
 import { TrackText, VerdictNote } from './track'
@@ -152,7 +153,7 @@ function Addition({
               pending={busy === `accept:${index}`}
               onClick={() => handlers.onAccept(match, index)}
             >
-              Keep this recording
+              {busy === `accept:${index}` ? 'Keeping…' : 'Keep this recording'}
               <For title={match.source.title} />
             </Button>
           ) : null}
@@ -163,7 +164,7 @@ function Addition({
             pending={busy === `skip:${index}`}
             onClick={() => handlers.onSkip(match, index)}
           >
-            Skip track
+            {busy === `skip:${index}` ? 'Skipping…' : 'Skip track'}
             <For title={match.source.title} />
           </Button>
         </div>
@@ -248,7 +249,7 @@ function Problem({
                   pending={busy === `repair:${issue.id}`}
                   onClick={() => (choice ? handlers.onRepair(issue, choice) : setUnchosen(true))}
                 >
-                  Replace entry
+                  {busy === `repair:${issue.id}` ? 'Replacing…' : 'Replace entry'}
                   <For title={known?.title} />
                 </Button>
               </>
@@ -284,7 +285,7 @@ function Problem({
             pending={busy === `keep:${issue.id}`}
             onClick={() => handlers.onKeep(issue)}
           >
-            Keep as it is
+            {busy === `keep:${issue.id}` ? 'Keeping…' : 'Keep as it is'}
             <For title={known?.title} />
           </Button>
         </div>
@@ -316,28 +317,53 @@ export function ReviewPanel({
   const issues = plan.issues || []
   const changes = plan.additions.length + plan.removals.length
   const undecided = plan.additions.filter((match) => !additionReady(match)).length
-  const applicable = plan.state === 'pending' && !plan.blocked && !undecided && changes > 0
+  const fresh = Date.now() - Date.parse(plan.createdAt) <= PLAN_MAX_AGE_MS
+  const applicable = plan.state === 'pending' && fresh && !plan.blocked && !undecided && changes > 0
   const [tab, setTab] = React.useState(changes || !issues.length ? 'changes' : 'problems')
   const working = Boolean(busy)
   const ready = !reconnect
-  // How to undo a skip is said once a track has been skipped here, not before.
-  const [skipped, setSkipped] = React.useState(false)
+  // A track skipped or kept is remembered and not offered again. How to undo
+  // that is said once such a decision has gone through here, not before, and
+  // not when it failed.
+  const [remembered, setRemembered] = React.useState(false)
+  const listed = plan.additions.length + issues.length
+  const deciding = React.useRef<number | null>(null)
+  const decide =
+    <A extends unknown[]>(handler: (...args: A) => void) =>
+    (...args: A) => {
+      deciding.current = listed
+      handler(...args)
+    }
   const rowHandlers: ReviewHandlers = {
     ...handlers,
-    onSkip: (match, index) => {
-      setSkipped(true)
-      handlers.onSkip(match, index)
-    },
+    onSkip: decide(handlers.onSkip),
+    onAccept: decide(handlers.onAccept),
+    onKeep: decide(handlers.onKeep),
   }
+  React.useEffect(() => {
+    if (busy || deciding.current === null) return
+    if (!error && listed < deciding.current) setRemembered(true)
+    deciding.current = null
+  }, [busy, error, listed])
   // After an apply that failed, the saved changes no longer match the
   // playlists. Nothing in the list can be acted on until a new check.
   const stale = plan.state !== 'pending'
+  // The server refuses to apply changes older than this, so Apply is not
+  // offered for them. The rows stay usable.
+  const aged = !stale && !fresh
   // What the rows see as "something is running": their controls are held.
   const rowBusy = busy || (stale ? 'stale' : '')
   // An action can remove the control that was used, or its whole row, taking
   // keyboard focus with it. Focus then goes to the next control in the same
   // row, or to the row that took its place, and only failing those to the dialog.
   const body = React.useRef<HTMLDivElement>(null)
+  // Where the whole dialog scrolls, what an action reported can be above what
+  // is in view. It is brought into view, so the action is seen to have answered.
+  const failure = React.useRef<HTMLParagraphElement>(null)
+  React.useEffect(() => {
+    if (error) failure.current?.scrollIntoView({ block: 'nearest' })
+    else if (note || remembered) body.current?.scrollIntoView({ block: 'nearest' })
+  }, [error, note, remembered])
   const acted = React.useRef<{ key: string; index: number } | null>(null)
   const wasBusy = React.useRef(false)
   React.useEffect(() => {
@@ -372,7 +398,7 @@ export function ReviewPanel({
         if (!open && !working) handlers.onClose()
       }}
     >
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent busy={working} className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Review “{pair.name}”</DialogTitle>
           <DialogDescription>
@@ -382,7 +408,7 @@ export function ReviewPanel({
           </DialogDescription>
         </DialogHeader>
         {/* Always in the dialog, so a note that appears after an action is announced. */}
-        <div ref={body} role="status" className="space-y-2 empty:hidden">
+        <div ref={body} role="status" className="scroll-mt-14 space-y-2 empty:hidden">
           {plan.blocked ? <p className="inline-note">{plan.blocked}</p> : null}
           {plan.removalsHeld ? (
             <p className="inline-note">
@@ -397,10 +423,16 @@ export function ReviewPanel({
             </p>
           ) : null}
           {note ? <p className="inline-note">{note}</p> : null}
+          {remembered ? (
+            <p className="form-help">
+              A track you skipped or kept is not offered again. To undo that, open Change options
+              for this pair and turn on Forget remembered decisions.
+            </p>
+          ) : null}
         </div>
         {/* What just failed comes first; an older stored error must not hide it. */}
         {error ? (
-          <p role="alert" className="form-error">
+          <p ref={failure} role="alert" className="form-error scroll-mt-14">
             {error}
           </p>
         ) : null}
@@ -421,12 +453,6 @@ export function ReviewPanel({
                 {formatCount(plan.unchanged, 'track')}.
               </p>
             )}
-            {skipped ? (
-              <p className="form-help pb-1">
-                A skipped track is not offered again. To undo that, open Change options for this
-                pair and turn on Forget remembered decisions.
-              </p>
-            ) : null}
             {plan.additions.length > 0 ? (
               <section aria-labelledby="add-title">
                 <h3 id="add-title" className="review-heading">
@@ -481,7 +507,7 @@ export function ReviewPanel({
                         issue={issue}
                         pair={pair}
                         busy={rowBusy}
-                        handlers={handlers}
+                        handlers={rowHandlers}
                       />
                     ))}
                   </ul>
@@ -497,13 +523,15 @@ export function ReviewPanel({
               ? `Reconnect ${reconnect} on the Playlist sync page to check or apply.`
               : stale
                 ? 'These changes are out of date. Select Check now.'
-                : undecided > 0
-                  ? `Decide on ${formatCount(undecided, 'track')} before applying.`
-                  : plan.blocked
-                    ? 'Changes cannot be applied until the listed removals are made in Apple Music.'
-                    : changes
-                      ? `${formatCount(plan.unchanged, 'track')} already the same on both.`
-                      : 'Nothing to add or remove.'}
+                : aged
+                  ? 'These changes are more than 30 minutes old. Select Check now before applying.'
+                  : undecided > 0
+                    ? `Decide on ${formatCount(undecided, 'track')} before applying.`
+                    : plan.blocked
+                      ? 'Changes cannot be applied until the listed removals are made in Apple Music.'
+                      : changes
+                        ? `${formatCount(plan.unchanged, 'track')} already the same on both.`
+                        : 'Nothing to add or remove.'}
           </p>
           <Button
             variant="secondary"

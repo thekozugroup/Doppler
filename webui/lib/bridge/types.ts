@@ -90,6 +90,9 @@ export interface Issue {
   candidates: Track[]
   searched?: boolean
 }
+/** How old the changes of a check may be when they are applied. Older ones need a new check. */
+export const PLAN_MAX_AGE_MS = 30 * 60_000
+
 export interface Plan {
   id: string
   pairId: string

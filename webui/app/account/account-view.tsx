@@ -220,7 +220,7 @@ export function AccountPage() {
               <DialogTrigger asChild>
                 <Button variant="secondary">Remove sign-in</Button>
               </DialogTrigger>
-              <DialogContent className="sm:max-w-md">
+              <DialogContent busy={removing} className="sm:max-w-md">
                 <DialogHeader>
                   <DialogTitle>Remove the stored sign-in?</DialogTitle>
                   <DialogDescription>
