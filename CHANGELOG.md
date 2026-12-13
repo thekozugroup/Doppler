@@ -137,8 +137,19 @@
   says when its changes are out of date after a failed apply.
 - When a dialog scrolls as a whole, its Close button stays in view.
 - Being sent to Sign in because the session ended now says so.
-- Playlist sync messages stay under the top bar while the page scrolls, so a
-  message about a pair far down the list is seen where the action was taken.
+- Playlist sync reports the outcome of an action in a notification at the
+  corner of the screen, as Library does, so it is seen wherever the page is
+  scrolled. An error stays for 10 seconds and names the pair. One raised while
+  a dialog is open appears when the dialog closes.
+- The Sign in page only returns to a path on this site. A crafted link such as
+  `/\example.com` no longer sends a signed-in browser to another site.
+- Activity no longer shows a log line as two when it was read while still
+  being written.
+- Dates and counts read in English in every browser, like the rest of the text.
+- In Settings, a switch changed twice in quick succession no longer shows the
+  first choice again for a moment when the first save is answered.
+- A failed action says what did not happen before it says why.
+- "Reload playlists" in Create pair keeps focus and shows that it is working.
 - Activity no longer shows the end of the log twice: the live stream is the
   one source of the history, and the 10-second read replaces it only when the
   stream cannot be opened.

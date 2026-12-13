@@ -2,6 +2,7 @@
 
 import { cookies } from 'next/headers'
 
+import { safeNext } from '@/lib/redirect'
 import { SESSION_COOKIE, timingSafeEqual } from '@/proxy'
 
 /** What the form shows after an attempt: where to go, or why not. */
@@ -17,8 +18,7 @@ export interface SignInResult {
  */
 export async function signIn(supplied: string, next: string): Promise<SignInResult> {
   const token = process.env.WEBUI_AUTH_TOKEN || ''
-  // Only same-origin paths, so a crafted link cannot bounce someone offsite.
-  const target = next.startsWith('/') && !next.startsWith('//') ? next : '/'
+  const target = safeNext(next)
 
   // The same constant-time comparison the request check uses.
   if (!token || !(await timingSafeEqual(supplied, token)))

@@ -126,7 +126,7 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Dialog
   // Room on the right so a long title never runs under the close button.
   return (
     <DialogPrimitive.Title
-      className={cn('pr-10 text-title3 wrap-anywhere', className)}
+      className={cn('pr-10 text-title3 text-wrap wrap-anywhere', className)}
       {...props}
     />
   )

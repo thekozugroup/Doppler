@@ -12,7 +12,7 @@ import {
   SettingRow,
   SettingSwitch,
 } from '@/components/setting-row'
-import { api, type Settings, errorMessage } from '@/lib/api'
+import { api, type Settings, errorMessage, actionError } from '@/lib/api'
 import { formatInterval } from '@/lib/format'
 import { restoreLostFocus } from '@/lib/focus'
 import { cn } from '@/lib/utils'
@@ -95,6 +95,10 @@ export function SettingsPage() {
   const inFlight = React.useRef<Partial<Settings>>({})
   // Saves run one after another, so an earlier answer cannot overwrite a later choice.
   const queue = React.useRef<Promise<void>>(Promise.resolve())
+  // The number of the latest save sent for each setting. An answer to an
+  // earlier one does not change what the form shows for that setting.
+  const latest = React.useRef<Partial<Record<keyof Settings, number>>>({})
+  const sent = React.useRef(0)
 
   const load = React.useCallback(async () => {
     try {
@@ -122,6 +126,13 @@ export function SettingsPage() {
     ) as Partial<Settings>
     if (Object.keys(changes).length === 0) return
     if (typed) Object.assign(inFlight.current, changes)
+    const turn = ++sent.current
+    for (const key of Object.keys(changes) as (keyof Settings)[]) latest.current[key] = turn
+    /** The part of this save that no later save has replaced. */
+    const unreplaced = <T extends Partial<Settings>>(values: T): T =>
+      Object.fromEntries(
+        Object.entries(values).filter(([key]) => latest.current[key as keyof Settings] === turn),
+      ) as T
     setPending((count) => count + 1)
     queue.current = queue.current.then(async () => {
       try {
@@ -129,13 +140,14 @@ export function SettingsPage() {
         // normalises, and the form should never differ from what is stored.
         const { reloadRequested: _reload, ...saved } = await api.saveSettings(changes)
         remember(saved)
+        const shown = unreplaced(changes)
         setSettings((current) => {
           if (!current) return saved
-          const next = { ...current, ...pick(saved, changes) }
+          const next = { ...current, ...pick(saved, shown) }
           // A typed field that was edited again while this save ran keeps
           // what is in it now. It is saved when the field is left.
           if (typed)
-            for (const key of Object.keys(changes) as (keyof Settings)[])
+            for (const key of Object.keys(shown) as (keyof Settings)[])
               if (String(current[key]).trim() !== String(changes[key]))
                 Object.assign(next, { [key]: current[key] })
           return next
@@ -152,19 +164,17 @@ export function SettingsPage() {
         })
         setSavedOnce(true)
       } catch (err) {
-        const reason = errorMessage(
-          err,
-          'Not saved, because the web UI did not answer. Check that it is running, then try again.',
-        )
+        const reason = actionError(err, 'Not saved.')
         // The reason goes under the control that was changed. What was typed
         // stays in its field, to correct or to send again by leaving the field
         // once more; a switch or a choice goes back to what is stored.
         setErrors((current) => ({
           ...current,
-          ...Object.fromEntries(Object.keys(changes).map((key) => [key, reason])),
+          ...Object.fromEntries(Object.keys(unreplaced(changes)).map((key) => [key, reason])),
         }))
         if (!typed && stored.current) {
-          const back = pick(stored.current, changes)
+          // A setting changed again since is left as it is: its own save answers for it.
+          const back = pick(stored.current, unreplaced(changes))
           setSettings((current) => (current ? { ...current, ...back } : current))
         }
       } finally {

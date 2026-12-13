@@ -13,6 +13,9 @@ export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
   const [pending, setPending] = React.useState(false)
   const field = React.useRef<HTMLInputElement>(null)
 
+  // The "session ended" note is for arriving here. It is not shown again once an attempt is made.
+  const [tried, setTried] = React.useState(false)
+
   const fail = (reason: string) => {
     setError(reason)
     setPending(false)
@@ -21,15 +24,20 @@ export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (pending) return
-    if (!token) return fail('Enter the access token.')
+    setTried(true)
+    // Cleared first, so the same reason is read out again when it comes back.
     setError('')
+    if (!token) return requestAnimationFrame(() => fail('Enter the access token.'))
     setPending(true)
     try {
       const result = await signIn(token, next)
       if (result.target) window.location.assign(result.target)
       else fail(result.error || 'Sign-in did not work. Try again.')
     } catch {
-      fail('The web UI cannot be reached. Check that it is running, then try again.')
+      // No usable answer: the web UI is not running, or it answered with an error.
+      fail(
+        'Sign-in did not work, because the web UI gave no usable answer. Check that it is running, then try again.',
+      )
     }
   }
 
@@ -43,7 +51,7 @@ export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
       </div>
 
       {/* Arriving here in the middle of something needs a reason. */}
-      {ended && !error ? (
+      {ended && !tried ? (
         <p role="status" className="inline-note">
           Your session ended. Sign in again to go back to where you were.
         </p>
@@ -67,7 +75,12 @@ export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
           autoComplete="current-password"
           autoFocus
           value={token}
-          onChange={(event) => setToken(event.target.value)}
+          onChange={(event) => {
+            setToken(event.target.value)
+            // What is typed answers the error, as in the other forms.
+            setError('')
+          }}
+          aria-required
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy('token', { help: true, error: Boolean(error) })}
           className="font-mono"

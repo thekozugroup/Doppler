@@ -76,6 +76,16 @@ export const errorMessage = (error: unknown, fallback: string) =>
   error instanceof ShownError ? error.message : fallback
 
 /**
+ * Why an action failed, for showing next to it. A request that got no answer
+ * has the same reason whatever was asked, so `what` says which action it was:
+ * "The playlist was not removed. The web UI cannot be reached. …".
+ */
+export function actionError(error: unknown, what: string): string {
+  if (error instanceof ApiError && error.status === 0) return `${what} ${error.message}`
+  return errorMessage(error, `${what} Try again.`)
+}
+
+/**
  * A failure reason for a page that reads again by itself. The reason's own
  * "try again" names an action the page has no button for, so it is replaced.
  */
@@ -179,7 +189,7 @@ export const api = {
 
   deleteCookies: () => request<{ removed: string[] }>('/api/cookies', { method: 'DELETE' }),
 
-  logs: (lines = 300) =>
+  logs: (lines: number) =>
     request<{
       logs: string
       missing: boolean

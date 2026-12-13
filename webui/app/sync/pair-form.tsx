@@ -111,7 +111,6 @@ export function PairForm({
   const [forget, setForget] = React.useState(false)
   const load = React.useCallback(async () => {
     setLoading(true)
-    setLoadError('')
     // "Choose a playlist" was about the lists as they were; these are new.
     setUnchosen({})
     try {
@@ -120,6 +119,7 @@ export function PairForm({
       for (const service of ['apple', 'youtube'] as const)
         result[service] = await readBridge<Playlist[]>(`?playlists=${service}`)
       setPlaylists(result)
+      setLoadError('')
     } catch (err) {
       setLoadError(errorMessage(err, 'Your playlists could not be loaded. Try again.'))
     } finally {
@@ -220,17 +220,23 @@ export function PairForm({
                     }}
                   />
                 </div>
-                {loading ? (
+                {/* The error stays while a reload runs, so its button keeps focus and shows it is working. */}
+                {loadError ? (
+                  <div role="alert" className="space-y-3">
+                    <p className="form-error">{loadError}</p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      pending={loading}
+                      onClick={() => void load()}
+                    >
+                      {loading ? 'Loading…' : 'Reload playlists'}
+                    </Button>
+                  </div>
+                ) : loading ? (
                   <div className="space-y-4" aria-busy="true" aria-label="Loading playlists">
                     <Skeleton className="h-16" />
                     <Skeleton className="h-16" />
-                  </div>
-                ) : loadError ? (
-                  <div role="alert" className="space-y-3">
-                    <p className="form-error">{loadError}</p>
-                    <Button variant="secondary" size="sm" onClick={() => void load()}>
-                      Reload playlists
-                    </Button>
                   </div>
                 ) : (
                   <div className="grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-start">

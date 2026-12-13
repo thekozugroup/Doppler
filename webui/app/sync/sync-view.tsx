@@ -1,16 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import {
-  ArrowRight,
-  Check,
-  MoreHoriz,
-  Plus,
-  Refresh,
-  Spinner,
-  WarningCircle,
-  Xmark,
-} from '@/components/icons'
+import { toast } from 'sonner'
+import { ArrowRight, Check, MoreHoriz, Plus, Refresh, WarningCircle } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -29,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { errorMessage, whileRetrying } from '@/lib/api'
+import { actionError, errorMessage, whileRetrying } from '@/lib/api'
 import {
   otherProvider,
   providerName,
@@ -37,7 +29,8 @@ import {
   type Plan,
   type Provider,
 } from '@/lib/bridge/types'
-import { focusContent, restoreLostFocus } from '@/lib/focus'
+import { restoreLostFocus } from '@/lib/focus'
+import { notifyError } from '@/lib/notify'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
@@ -195,16 +188,11 @@ function PairRow({
 
 export function SyncPage() {
   const { snapshot, error: loadError } = useBridge(true)
-  const [error, setError] = React.useState('')
-  // A message about something that worked or is running. `running` gives it
-  // a spinner in place of the check mark and the Dismiss button.
-  const [note, setNote] = React.useState({ text: '', running: false })
-  const setNotice = (text: string, running = false) => setNote({ text, running })
   // Read out, not shown: the failure is already written on the pair's row.
   const [rowAlert, setRowAlert] = React.useState<{ pairId: string; reason: string } | null>(null)
   const [busy, setBusy] = React.useState('')
   const [panel, setPanel] = React.useState<Panel | null>(null)
-  // Shown inside the review dialog, where a page banner would be covered.
+  // Shown inside the review dialog, where a toast would wait until it closes.
   const [reviewNote, setReviewNote] = React.useState('')
   // What failed inside the review dialog. Shown there, not on the page behind it.
   const [reviewError, setReviewError] = React.useState('')
@@ -215,34 +203,49 @@ export function SyncPage() {
   // Read by an action that finishes later, to see what is open by then.
   const panelRef = React.useRef<Panel | null>(null)
   panelRef.current = panel
+  /*
+   * What an action did is said in a toast, as on Library, so it is seen
+   * wherever the page is scrolled. A toast is not shown over a dialog, where
+   * it would be neither read out nor about what the dialog shows: it waits
+   * until the dialog closes.
+   */
+  const waiting = React.useRef<(() => void)[]>([])
+  const say = (show: () => void) => {
+    if (panelRef.current) waiting.current.push(show)
+    else show()
+  }
+  const setNotice = (text: string) => say(() => toast.success(text))
+  const setError = (text: string) => say(() => notifyError(text))
+  React.useEffect(() => {
+    if (!panel) for (const show of waiting.current.splice(0)) show()
+  }, [panel])
   React.useEffect(() => {
     const query = new URLSearchParams(window.location.search)
-    if (query.get('connected')) setNotice('YouTube Music is connected.')
-    if (query.get('connectionError')) setError(query.get('connectionError')!)
+    if (query.get('connected')) toast.success('YouTube Music is connected.')
+    const failed = query.get('connectionError')
+    if (failed) notifyError(failed)
     if (query.size) window.history.replaceState(null, '', '/sync')
   }, [])
   /**
-   * Runs one action. `starting` is shown while it runs, in place of the last
-   * notice. `subject` is the pair, for an action started from the list: its
-   * failure is reported on the page. Without it the action was taken in the
-   * review dialog and reports there.
+   * Runs one action. `subject` is the pair, for an action started from the
+   * list: its failure is reported on the page. Without it the action was
+   * taken in the review dialog and reports there.
    */
-  const run = async (key: string, fn: () => Promise<void>, starting = '', subject?: Pair) => {
-    if (subject) {
-      setError('')
-      setRowAlert(null)
-    }
+  const run = async (
+    key: string,
+    fn: () => Promise<void>,
+    subject?: Pair,
+    what = 'That did not work.',
+  ) => {
+    if (subject) setRowAlert(null)
     setReviewError('')
-    setNotice(starting, Boolean(starting))
     setReviewNote('')
     setBusy(key)
     let failed = ''
     try {
       await fn()
     } catch (err) {
-      // The "starting" notice would otherwise stay, reading as if it had worked.
-      setNotice('')
-      failed = errorMessage(err, 'That did not work. Try again.')
+      failed = actionError(err, what)
       if (!subject) setReviewError(failed)
     } finally {
       const latest = await refreshBridge()
@@ -250,20 +253,14 @@ export function SyncPage() {
         const now = latest?.pairs.find((pair) => pair.id === subject.id)
         // A pair removed while its action ran has nothing left to report on.
         // A failed check is stored on the pair and shown on its row, so the
-        // page does not show the same sentence again above it. Anything else
-        // goes in the banner, which stays until it is dismissed.
+        // page does not say the same sentence again. Anything else is said in
+        // a toast.
         if (latest && !now) setRowAlert(null)
         else if (now?.error === failed) setRowAlert({ pairId: subject.id, reason: failed })
         else setError(`“${subject.name}”: ${failed}`)
       }
       setBusy('')
     }
-  }
-  // The dismissed message takes its button with it, so focus moves to the
-  // page content and not to the top of the document.
-  const dismiss = (clear: (text: string) => void) => {
-    clear('')
-    focusContent()
   }
   const close = () => {
     setPanel(null)
@@ -284,15 +281,7 @@ export function SyncPage() {
     .filter((provider) => snapshot && !snapshot.connections[provider])
     .map(providerName)
     .join(' and ')
-  /*
-   * Page messages are not changed behind a dialog, where they would be neither
-   * seen nor read out. What is set meanwhile appears when the dialog closes.
-   * The messages themselves stay in the page while dialogs open and close, so
-   * each is announced once.
-   */
   const holding = panel !== null
-  const shownError = useHeldWhile(error, holding)
-  const shownNote = useHeldWhile(note, holding)
   // The hidden alert only lasts while the row still shows that reason.
   const alertPair = rowAlert ? pairs.find((pair) => pair.id === rowAlert.pairId) : undefined
   const shownAlert = useHeldWhile(
@@ -301,7 +290,7 @@ export function SyncPage() {
       : '',
     holding,
   )
-  const check = (pair: Pair, starting = `Checking “${pair.name}”…`) =>
+  const check = (pair: Pair) =>
     run(
       pair.id,
       async () => {
@@ -310,18 +299,18 @@ export function SyncPage() {
         if (plan.additions.length + plan.removals.length + problems) {
           // Another dialog opened meanwhile is left alone. The row then
           // offers the review.
-          // The saved changes are read before Review opens, so it has them to
-          // show. If that read fails, the row offers the review once it works.
+          // The saved changes are read before Review opens, so it has them to show.
           const latest = await refreshBridge()
           const loaded = latest?.plans.some((item) => item.pairId === pair.id)
-          const openNow = loaded && !panelRef.current
-          setNotice(openNow ? '' : `“${pair.name}” has changes to review.`)
-          if (openNow) setPanel({ kind: 'review', pairId: pair.id })
+          // Review is not opened over another dialog, or before that read
+          // has worked. The row offers the review in both cases.
+          if (loaded && !panelRef.current) setPanel({ kind: 'review', pairId: pair.id })
+          else setNotice(`“${pair.name}” has changes to review.`)
         } else
           setNotice(`“${pair.name}” is the same on both services. Nothing to add, remove or fix.`)
       },
-      starting,
       pair,
+      'The check did not finish.',
     )
   // A dialog is about one pair, and Review about its saved changes. If either
   // is gone after a read (removed elsewhere, or a check that failed and left
@@ -363,21 +352,21 @@ export function SyncPage() {
         await action('toggle', { id: pair.id })
         setNotice(`Hourly checks ${pair.enabled ? 'paused' : 'resumed'} for “${pair.name}”.`)
       },
-      `${pair.enabled ? 'Pausing' : 'Resuming'} hourly checks for “${pair.name}”…`,
       pair,
+      'Hourly checks were not changed.',
     )
   const saved = (text: string, createdId?: string) => {
     close()
     setNotice(text)
-    // A new pair shows nothing useful until it has been checked once.
     void refreshBridge().then((latest) => {
       // Connecting or disconnecting moves the Connections section, and the
       // button that opened the dialog with it.
       restoreLostFocus()
       if (!createdId) return
       const created = latest?.pairs.find((pair) => pair.id === createdId)
-      if (created) void check(created, `Pair created. Checking “${created.name}” now.`)
-      else setNotice('Pair created. Select Check now on its row to check it.')
+      // A new pair shows nothing useful until it has been checked once.
+      if (created) void check(created)
+      else setNotice('Pair created. It appears here when the page updates.')
     })
   }
 
@@ -470,48 +459,11 @@ export function SyncPage() {
         ) : null}
       </PageHeader>
 
-      <div className="page-messages">
-        {shownAlert ? (
-          <p role="alert" className="sr-only">
-            {shownAlert}
-          </p>
-        ) : null}
-        {shownError ? (
-          <div role="alert" className="banner banner-error">
-            <WarningCircle />
-            <p className="flex-1">{shownError}</p>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Dismiss message"
-              className="banner-close"
-              onClick={() => dismiss(setError)}
-            >
-              <Xmark />
-            </Button>
-          </div>
-        ) : null}
-        {/* Always on the page, so a message that appears later is announced. */}
-        <div role="status" className="empty:hidden">
-          {shownNote.text ? (
-            <div className="banner">
-              {shownNote.running ? <Spinner /> : <Check className="text-success" />}
-              <p className="flex-1">{shownNote.text}</p>
-              {shownNote.running ? null : (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Dismiss message"
-                  className="banner-close"
-                  onClick={() => dismiss(() => setNotice(''))}
-                >
-                  <Xmark />
-                </Button>
-              )}
-            </div>
-          ) : null}
-        </div>
-      </div>
+      {shownAlert ? (
+        <p role="alert" className="sr-only">
+          {shownAlert}
+        </p>
+      ) : null}
 
       {/* Until both services are connected, connecting them is the work. */}
       {snapshot && !ready ? connections : null}
@@ -607,7 +559,15 @@ export function SyncPage() {
           pair={active}
           verifierOn={Boolean(snapshot?.ai.enabled)}
           onClose={close}
-          onSaved={saved}
+          onSaved={(text) =>
+            // Saving options discards the changes that were waiting, because
+            // they were worked out under the old options.
+            saved(
+              changeCount(activePlan) + problemCount(activePlan) > 0
+                ? `${text} The changes waiting for review were cleared. Select Check now to list them again.`
+                : text,
+            )
+          }
         />
       ) : null}
       {panel?.kind === 'connect' && snapshot ? (
@@ -695,7 +655,7 @@ export function SyncPage() {
                 })
                 close()
                 setNotice(
-                  `“${active.name}”: added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${active.downloadUrl && result.added ? ' The new tracks will be downloaded.' : ''}`,
+                  `“${active.name}”: added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${active.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
                 )
               }),
             onChoose: (match, index, targetId) =>

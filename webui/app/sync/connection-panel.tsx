@@ -68,6 +68,17 @@ export function ConnectionPanel({
   const [error, setError] = React.useState('')
   const [tokenError, setTokenError] = React.useState('')
   const name = providerName(provider)
+  const leaving = React.useRef(false)
+  // Coming back with the browser's Back button can restore this page as it was left.
+  React.useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      leaving.current = false
+      setBusy(false)
+    }
+    window.addEventListener('pageshow', restored)
+    return () => window.removeEventListener('pageshow', restored)
+  }, [])
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setBusy(true)
     setError('')
@@ -75,9 +86,12 @@ export function ConnectionPanel({
       await fn()
     } catch (err) {
       setError(errorMessage(err, fallback))
-    } finally {
       setBusy(false)
+      return
     }
+    // After a redirect to Google has started, the button stays pending until
+    // the browser leaves the page.
+    if (!leaving.current) setBusy(false)
   }
   const connect = () => {
     if (provider === 'apple' && !developerToken.trim()) {
@@ -88,6 +102,7 @@ export function ConnectionPanel({
     return run(async () => {
       if (provider === 'youtube') {
         const result = await action<{ url: string }>('connect-youtube')
+        leaving.current = true
         window.location.assign(result.url)
         return
       }

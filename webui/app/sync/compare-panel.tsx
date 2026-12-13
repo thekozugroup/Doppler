@@ -37,7 +37,6 @@ export function ComparePanel({
   onCheck,
 }: {
   pair: Pair
-  /** False while a service is disconnected, when a check cannot run. */
   /** The services to reconnect before the pair can be checked. Empty when both are connected. */
   reconnect: string
   onClose(): void
@@ -52,10 +51,14 @@ export function ComparePanel({
   const load = React.useCallback(async () => {
     const mine = ++request.current
     setLoading(true)
-    setError('')
+    // The last error stays while the retry runs, so its button stays too,
+    // shows that it is working, and keeps keyboard focus.
     try {
       const result = await readBridge<Comparison>(`?compare=${encodeURIComponent(pair.id)}`)
-      if (mine === request.current) setData(result)
+      if (mine === request.current) {
+        setData(result)
+        setError('')
+      }
     } catch (err) {
       if (mine === request.current)
         setError(errorMessage(err, 'The comparison could not be loaded. Try again.'))

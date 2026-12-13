@@ -8,11 +8,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
 import { api, errorMessage, whileRetrying } from '@/lib/api'
+import { LOG_HISTORY_LINES } from '@/lib/log'
 import { cn } from '@/lib/utils'
 
 const MAX_LINES = 2000
 // How much history the fallback read asks for. The stream sends the same amount when it opens.
-const HISTORY_LINES = 600
 
 /*
  * The log view.
@@ -68,7 +68,7 @@ export function ActivityPage() {
     const read = async () => {
       if (pausedRef.current || document.hidden) return
       try {
-        const result = await api.logs(HISTORY_LINES)
+        const result = await api.logs(LOG_HISTORY_LINES)
         if (stopped) return
         setLines(result.logs ? result.logs.split('\n') : [])
         setEmptyReason(result.logs ? null : result.message || null)
@@ -112,12 +112,10 @@ export function ActivityPage() {
         })
       }
 
-      // The route emits named frames (`event: log`). `onmessage` fires only
-      // for unnamed ones, so the named events are bound as well.
+      // The route emits named frames (`event: log`), each one or more whole lines.
       source.addEventListener('log', append)
       // Not a log line: why there is no log yet.
       source.addEventListener('info', (event) => setEmptyReason(String(event.data)))
-      source.onmessage = append
       source.onerror = () => {
         setConnected(false)
         source?.close()

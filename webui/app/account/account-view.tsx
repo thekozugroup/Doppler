@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { refreshStatus, useStatus } from '@/hooks/use-status'
-import { api, type CookieState, errorMessage } from '@/lib/api'
+import { api, type CookieState, errorMessage, actionError } from '@/lib/api'
 import { focusContent, restoreLostFocus } from '@/lib/focus'
 import { formatRelativeInline } from '@/lib/format'
 import { waitingFor } from '@/lib/readiness'
@@ -82,12 +82,7 @@ export function AccountPage() {
       }
       setUploaded(started ? 'checking' : 'saved')
     } catch (err) {
-      setUploadError(
-        errorMessage(
-          err,
-          'That file was not accepted. It should be a cookies.txt export in Netscape format.',
-        ),
-      )
+      setUploadError(actionError(err, 'The file was not uploaded.'))
     } finally {
       setUploading(false)
       if (inputRef.current) inputRef.current.value = ''
@@ -120,12 +115,7 @@ export function AccountPage() {
       // The button that opened the dialog is gone, so focus moves to the page content.
       focusContent()
     } catch (err) {
-      setRemoveError(
-        errorMessage(
-          err,
-          'The sign-in was not removed, because the web UI did not answer. Try again.',
-        ),
-      )
+      setRemoveError(actionError(err, 'The sign-in was not removed.'))
     } finally {
       setRemoving(false)
     }

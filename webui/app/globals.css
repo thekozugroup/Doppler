@@ -267,16 +267,6 @@
   .notice-title { @apply text-callout font-medium; }
   .notice-detail { @apply mt-0.5 text-footnote text-muted-foreground; @apply text-pretty; }
 
-  /*
-   * Messages about the page as a whole. They stay under the top bar while the
-   * page scrolls, so a message about a row far down the list is seen where
-   * the action was taken.
-   */
-  .page-messages { @apply sticky top-[4.5rem] z-20 -my-5 flex flex-col gap-3 short:top-2; }
-  .banner { @apply flex items-start gap-3 rounded-xl border bg-background px-4 py-3 text-subhead wrap-anywhere; }
-  .banner > svg { @apply mt-0.5 size-4; }
-  .banner-error { @apply border-destructive/50 text-destructive; }
-  .banner-close { @apply -my-1.5 -mr-2 text-muted-foreground; }
 
   .connection-list { @apply grid divide-y rounded-xl border md:grid-cols-3 md:divide-x md:divide-y-0; }
   .connection { @apply flex min-w-0 items-center gap-3 px-4 py-3.5; }
@@ -375,8 +365,8 @@
 .toast-flat[data-sonner-toast][data-styled='true'] { box-shadow: none; }
 .toast-flat[data-sonner-toast] [data-description] { color: var(--muted-foreground); }
 /* The icon sits on the first line of a long toast, as it does in every other message. */
-.toast-flat[data-sonner-toast] { align-items: flex-start; }
-.toast-flat[data-sonner-toast] [data-icon] { margin-top: 0.125rem; }
+.toast-flat[data-sonner-toast][data-styled='true'] { align-items: flex-start; }
+.toast-flat[data-sonner-toast][data-styled='true'] [data-icon] { margin-top: 0.0625rem; }
 
 /*
  * A short window (a phone on its side, or a page zoomed to 400%) has no room
@@ -395,7 +385,13 @@
    * header is drawn over it, so the title shows before anything is scrolled.
    */
   .dialog::before { content: ""; position: sticky; top: calc(-1 * var(--dialog-pad)); z-index: 15; order: -2; flex: none; height: 3.25rem; margin: calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad)) calc(var(--dialog-pad) - 4.5rem); background: var(--popover); }
-  .dialog-header { position: relative; z-index: 16; }
+  /* Once something has scrolled under it, the strip gets the same rule as the footer. */
+  @supports (animation-timeline: scroll()) {
+    .dialog::before { border-bottom: 1px solid transparent; animation: strip-rule linear both; animation-timeline: scroll(nearest); animation-range: 0 0.5rem; }
+  }
+  /* The header's text keeps clear of the Close button while it scrolls past it. */
+  .dialog-header { position: relative; z-index: 16; padding-right: 2.5rem; }
+  .dialog-header > * { padding-right: 0; }
   .dialog-close { position: sticky; top: -0.5rem; right: auto; z-index: 20; order: -1; flex: none; align-self: flex-end; margin: -0.5rem -0.5rem -3rem 0; }
   @media (pointer: coarse) { .dialog-close { margin-bottom: -3.5rem; } }
   /* A control scrolled to by focus stops below the strip. */
@@ -405,6 +401,10 @@
   .review-scroll { flex: none; overflow: visible; }
   .review-heading { position: static; }
   .compare-table th { position: static; }
+}
+
+@keyframes strip-rule {
+  to { border-bottom-color: var(--border); }
 }
 
 @keyframes pulse-dot {

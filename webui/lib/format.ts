@@ -3,7 +3,8 @@
  * the library page as it does in the activity log.
  */
 
-const RELATIVE = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+// The interface is written in English, so dates are too, whatever the browser's language.
+const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 
 /** "Just now", "12 minutes ago", or an absolute date once it stops being useful. */
 export function formatRelative(value: string | null | undefined): string {
@@ -21,7 +22,7 @@ export function formatRelative(value: string | null | undefined): string {
   if (abs < 84600) return RELATIVE.format(Math.round(seconds / 3600), 'hour')
   if (abs < 604800) return RELATIVE.format(Math.round(seconds / 86400), 'day')
 
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  return date.toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 /**
@@ -55,5 +56,5 @@ export function formatEvery(seconds: number): string {
 }
 
 export function formatCount(value: number, singular: string, plural = `${singular}s`): string {
-  return `${value.toLocaleString()} ${value === 1 ? singular : plural}`
+  return `${value.toLocaleString('en')} ${value === 1 ? singular : plural}`
 }

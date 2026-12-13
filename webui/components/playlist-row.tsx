@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Playlist } from '@/lib/api'
-import { formatCount, formatRelative } from '@/lib/format'
+import { formatCount, formatRelativeInline } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /* Status is a dot and a word. The dot's colour repeats the word; it never replaces it. */
@@ -91,7 +91,7 @@ export function PlaylistRow({
                 <span className="tnum">{missing} not available from Apple</span>
               ) : null}
               {playlist.lastDownloaded ? (
-                <span>Checked {formatRelative(playlist.lastDownloaded)}</span>
+                <span>Checked {formatRelativeInline(playlist.lastDownloaded)}</span>
               ) : null}
             </>
           )}

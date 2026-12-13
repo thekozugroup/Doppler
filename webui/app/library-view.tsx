@@ -12,8 +12,9 @@ import { Input } from '@/components/ui/input'
 import { describedBy, Field } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useStatus } from '@/hooks/use-status'
-import { api, errorMessage, whileRetrying } from '@/lib/api'
+import { api, whileRetrying, actionError } from '@/lib/api'
 import { focusContent, restoreLostFocus } from '@/lib/focus'
+import { notifyError } from '@/lib/notify'
 import { formatCount, formatEvery } from '@/lib/format'
 import { waitingFor } from '@/lib/readiness'
 
@@ -58,12 +59,7 @@ export function LibraryPage() {
       await refresh()
     } catch (err) {
       // The reason goes under the field it is about, and the link stays typed.
-      setUrlError(
-        errorMessage(
-          err,
-          'That link could not be added. Check that it is an Apple Music playlist link.',
-        ),
-      )
+      setUrlError(actionError(err, 'The playlist was not added.'))
     } finally {
       setAdding(false)
     }
@@ -73,7 +69,8 @@ export function LibraryPage() {
     clearRowError(target)
     // Optimistic: the row disappears immediately and comes back if the server
     // disagrees, so the UI never feels like it ignored the click.
-    const previous = data
+    const index = data?.playlists.findIndex((p) => p.url === target) ?? -1
+    const row = data?.playlists[index]
     mutate((snapshot) => ({
       ...snapshot,
       playlists: snapshot.playlists.filter((p) => p.url !== target),
@@ -86,14 +83,26 @@ export function LibraryPage() {
       focusContent()
       await refresh()
     } catch (err) {
-      if (previous) mutate(() => previous)
+      // Only this row is put back, where it was. Restoring the whole earlier
+      // list would undo what else has changed since.
+      if (row)
+        mutate((snapshot) =>
+          snapshot.playlists.some((p) => p.url === target)
+            ? snapshot
+            : {
+                ...snapshot,
+                playlists: [
+                  ...snapshot.playlists.slice(0, index),
+                  row,
+                  ...snapshot.playlists.slice(index),
+                ],
+                summary: { ...snapshot.summary, total: snapshot.summary.total + 1 },
+              },
+        )
       // The reason stays on the row, which is back in the list.
       setRowErrors((current) => ({
         ...current,
-        [target]: errorMessage(
-          err,
-          'The playlist was not removed, because the web UI did not answer. Try again.',
-        ),
+        [target]: actionError(err, 'The playlist was not removed.'),
       }))
     } finally {
       // Focus returns to the button that was used, once its row is back.
@@ -121,10 +130,7 @@ export function LibraryPage() {
       // On the row, like every other failure of a row's own action.
       setRowErrors((current) => ({
         ...current,
-        [target]: errorMessage(
-          err,
-          'The check was not started, because the web UI did not answer. Try again.',
-        ),
+        [target]: actionError(err, 'The check was not started.'),
       }))
     } finally {
       setCheckingUrl(null)
@@ -143,7 +149,7 @@ export function LibraryPage() {
       await refresh()
     } catch (err) {
       // The route's message already says the check was not started, and why.
-      toast.error(errorMessage(err, 'The check was not started. Try again.'))
+      notifyError(actionError(err, 'The check was not started.'))
     } finally {
       setChecking(false)
     }
