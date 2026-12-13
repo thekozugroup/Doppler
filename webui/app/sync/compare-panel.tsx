@@ -33,12 +33,15 @@ const ICON: Record<CompareRow['state'], typeof Check> = {
 export function ComparePanel({
   pair,
   reconnect,
+  held,
   onClose,
   onCheck,
 }: {
   pair: Pair
   /** The services to reconnect before the pair can be checked. Empty when both are connected. */
   reconnect: string
+  /** Another action is running on the page; Check now waits for it. */
+  held: boolean
   onClose(): void
   onCheck(): void
 }) {
@@ -95,7 +98,7 @@ export function ComparePanel({
           <DialogDescription>
             {data && !data.checkedAt
               ? ''
-              : `Both playlists as they were at the last check${data?.checkedAt ? `, ${formatRelativeInline(data.checkedAt)}` : ''}. `}
+              : `Both playlists as they were at the last check that finished${data?.checkedAt ? `, ${formatRelativeInline(data.checkedAt)}` : ''}. `}
             Track order is shown for information. Sync adds and removes tracks, and does not reorder
             them.
           </DialogDescription>
@@ -117,15 +120,29 @@ export function ComparePanel({
         ) : null}
         {data && !data.checkedAt ? (
           <div className="review-empty">
-            <p>This pair has not been checked yet, so there is nothing to compare.</p>
-            {!reconnect ? (
-              <Button className="mt-4" onClick={onCheck}>
-                Check now
-              </Button>
-            ) : (
+            <p>No check of this pair has finished yet, so there is nothing to compare.</p>
+            {pair.error ? <p className="form-error mt-2">{pair.error}</p> : null}
+            {reconnect ? (
               <p className="mt-2">
-                Reconnect {reconnect} on the Playlist sync page, then check it.
+                Close this dialog and reconnect {reconnect} under Connections, then select Check
+                now.
               </p>
+            ) : (
+              <>
+                <Button
+                  className="mt-4"
+                  busy={held}
+                  aria-describedby={held ? 'compare-held' : undefined}
+                  onClick={onCheck}
+                >
+                  Check now
+                </Button>
+                {held ? (
+                  <p id="compare-held" className="mt-2">
+                    Another check is running. Check this pair when it finishes.
+                  </p>
+                ) : null}
+              </>
             )}
           </div>
         ) : null}

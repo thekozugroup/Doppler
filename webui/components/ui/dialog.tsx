@@ -88,7 +88,7 @@ function DialogContent({
           // between them scrolls. That part is a DialogBody, or the list of a
           // Review or Compare dialog (`.review-scroll`).
           'dialog fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-5',
-          'overflow-hidden rounded-3xl border outline-none bg-popover p-5 text-popover-foreground sm:p-6',
+          'overflow-hidden rounded-lg outline-none bg-popover p-5 text-popover-foreground sm:p-6',
           'duration-200 ease-standard data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.98]',
           'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98]',
           className,
@@ -101,7 +101,7 @@ function DialogContent({
           aria-label="Close"
           // Closing waits for a request that is running, and the button shows that it does.
           aria-disabled={busy || undefined}
-          className="dialog-close aria-disabled:opacity-50 absolute top-3 right-3 grid size-9 place-items-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground pointer-coarse:size-11"
+          className="dialog-close aria-disabled:opacity-50 absolute top-3.5 right-3.5 grid size-8 place-items-center rounded-[4px] text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground pointer-coarse:size-11"
         >
           <Xmark className="size-4.5" />
         </DialogPrimitive.Close>

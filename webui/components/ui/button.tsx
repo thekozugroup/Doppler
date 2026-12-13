@@ -6,7 +6,7 @@ import { Spinner } from '@/components/icons'
 import { cn } from '@/lib/utils'
 
 /*
- * Buttons are pills with a small, spaced, upper-case label. The label is
+ * Buttons are small rectangles with a spaced, upper-case label. The label is
  * written in sentence case in the source and transformed here, so screen
  * readers and translators get ordinary words.
  *
@@ -20,10 +20,12 @@ import { cn } from '@/lib/utils'
  */
 const buttonVariants = cva(
   [
-    'inline-flex shrink-0 items-center justify-center gap-2 rounded-full whitespace-nowrap select-none',
-    'text-[0.75rem] leading-none font-medium tracking-[0.07em] uppercase',
+    'inline-flex shrink-0 items-center justify-center gap-2 rounded-[4px] whitespace-nowrap select-none',
+    'text-[0.75rem] leading-none font-normal tracking-[0.07em] uppercase',
     'transition-[color,background-color,border-color,transform] duration-150 ease-standard active:scale-[0.97]',
     'disabled:pointer-events-none disabled:opacity-45 aria-disabled:pointer-events-none aria-disabled:opacity-45',
+    // A button showing its own spinner stays at full strength; only held ones dim.
+    'aria-busy:aria-disabled:opacity-100',
     '[&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
     'pointer-coarse:min-h-11',
   ],
@@ -37,13 +39,13 @@ const buttonVariants = cva(
         link: 'rounded-none text-[length:inherit] font-normal tracking-normal normal-case underline underline-offset-4 active:scale-100 pointer-coarse:min-h-0',
       },
       size: {
-        default: 'h-9 px-4',
-        sm: 'h-8 px-3.5',
+        default: 'h-8 px-3.5',
+        sm: 'h-8 px-3',
         // The height of a text field, for a button that sits beside one.
-        field: 'h-10 px-5 pointer-coarse:h-11',
+        field: 'h-11 rounded-[6px] px-[1.125rem]',
         // A link in a sentence takes no box of its own.
         none: '',
-        icon: 'size-9 pointer-coarse:size-11',
+        icon: 'size-8 pointer-coarse:size-11',
       },
     },
     defaultVariants: { variant: 'default', size: 'default' },
@@ -89,6 +91,7 @@ function Button({
       // A bare <button> inside a form submits it. Only buttons that say so do.
       type={type ?? 'button'}
       className={classes}
+      data-variant={variant ?? 'default'}
       aria-disabled={inactive || undefined}
       aria-busy={pending || undefined}
       onClick={

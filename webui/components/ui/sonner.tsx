@@ -11,9 +11,9 @@ import { Check, WarningCircle } from '@/components/icons'
  * those variables; class names would lose to its own stylesheet.
  */
 const TOKENS = {
-  '--normal-bg': 'var(--popover)',
-  '--normal-text': 'var(--popover-foreground)',
-  '--normal-border': 'var(--border)',
+  '--normal-bg': 'var(--panel)',
+  '--normal-text': 'var(--foreground)',
+  '--normal-border': 'transparent',
   '--border-radius': '0.75rem',
   fontFamily: 'var(--font-sans)',
 } as React.CSSProperties
@@ -52,7 +52,7 @@ function Toaster(props: React.ComponentProps<typeof Sonner>) {
         error: <WarningCircle className="size-4 text-destructive" />,
       }}
       toastOptions={{
-        classNames: { toast: 'toast-flat' },
+        classNames: { toast: 'toast-flat dark' },
       }}
       {...props}
     />

@@ -228,7 +228,10 @@ export function VerifierPanel({
                     void run('models', false, async () => {
                       const body = await action<{ models: string[] }>('ai-models', form)
                       setModels(body.models)
-                      if (body.models.length) {
+                      if (body.models.length === 1) {
+                        setModel(body.models[0])
+                        setResult('1 model available. It is now in the Model field.')
+                      } else if (body.models.length) {
                         setResult(
                           `${formatCount(body.models.length, 'model')} available. Type part of a name in Model to choose one.`,
                         )

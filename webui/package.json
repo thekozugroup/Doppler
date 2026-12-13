@@ -13,6 +13,8 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,mjs,cjs}\""
   },
   "dependencies": {
+    "@fontsource-variable/lexend-exa": "^5.3.1",
+    "@fontsource/open-runde": "^5.3.1",
     "@radix-ui/react-dialog": "^1.3.4",
     "@radix-ui/react-dropdown-menu": "^2.2.4",
     "@radix-ui/react-label": "^2.1.20",

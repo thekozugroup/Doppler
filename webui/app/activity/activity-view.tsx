@@ -234,11 +234,11 @@ export function ActivityPage() {
             const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 40
             setFollow(atBottom)
           }}
-          className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-xl border bg-muted p-4 font-mono text-caption leading-relaxed break-words whitespace-pre-wrap -outline-offset-2"
+          className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-lg bg-muted p-4 font-mono text-caption leading-relaxed break-words whitespace-pre-wrap -outline-offset-2"
         >
           {visible.length === 0 ? (
             <span className="font-sans text-subhead text-muted-foreground">
-              {stalled ? (
+              {stalled && lines.length === 0 ? (
                 // The page header says why. It is not said twice.
                 'No log lines to show.'
               ) : lines.length === 0 && emptyReason ? (

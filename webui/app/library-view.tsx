@@ -76,8 +76,8 @@ export function LibraryPage() {
     try {
       await api.removePlaylist(target)
       toast.success(row?.name ? `“${row.name}” removed.` : 'Playlist removed.')
-      // The row and its button are gone, so focus moves to the page content.
-      focusContent()
+      // The row and its button are gone. If focus was on them, it moves to the page content.
+      if (!document.activeElement || document.activeElement === document.body) focusContent()
       await refresh()
     } catch (err) {
       // The reason stays on the row, which is back in the list.

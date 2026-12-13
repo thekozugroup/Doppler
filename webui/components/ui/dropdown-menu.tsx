@@ -18,7 +18,9 @@ function DropdownMenuContent({
       <DropdownMenuPrimitive.Content
         sideOffset={sideOffset}
         className={cn(
-          'z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-44 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground',
+          'z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-44 overflow-y-auto p-1.5',
+          // A menu is a dark panel in both themes.
+          'dark panel',
           'origin-(--radix-dropdown-menu-content-transform-origin) duration-150 ease-standard',
           'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
           'data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
@@ -37,7 +39,7 @@ function DropdownMenuItem({
   return (
     <DropdownMenuPrimitive.Item
       className={cn(
-        'relative flex min-h-9 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-subhead outline-none select-none',
+        'relative flex min-h-9 cursor-default items-center gap-2.5 rounded-[4px] px-2.5 text-subhead outline-none select-none',
         'data-[highlighted]:bg-foreground data-[highlighted]:text-background data-[highlighted]:[&_svg]:text-background data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         '[&_svg]:size-4 [&_svg]:text-muted-foreground pointer-coarse:min-h-11',
         className,

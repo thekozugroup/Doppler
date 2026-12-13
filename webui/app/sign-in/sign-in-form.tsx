@@ -44,7 +44,7 @@ export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
   return (
     <form noValidate onSubmit={submit} className="flex w-full max-w-sm flex-col gap-6">
       <div>
-        <p className="text-title3 tracking-tight" translate="no">
+        <p className="wordmark" translate="no">
           Gamdl
         </p>
         <h1 className="mt-6 text-title1">Sign in</h1>

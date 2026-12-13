@@ -38,12 +38,14 @@ export function SettingGroup({
 }) {
   const headingId = React.useId()
   return (
-    <section aria-labelledby={headingId}>
-      <h2 id={headingId} className="section-title mb-1">
-        {title}
-      </h2>
-      {description ? <p className="form-help mb-3 max-w-[60ch]">{description}</p> : null}
-      <div className="group-list mt-3">{children}</div>
+    <section aria-labelledby={headingId} className="section-split">
+      <div className="section-split-head">
+        <h2 id={headingId} className="section-title mb-1">
+          {title}
+        </h2>
+        {description ? <p className="form-help max-w-[44ch]">{description}</p> : null}
+      </div>
+      <div className="group-list">{children}</div>
     </section>
   )
 }
@@ -275,7 +277,7 @@ export function SegmentedControl<T extends string>({
       aria-describedby={row.describedBy}
       aria-invalid={row.invalid || undefined}
       className={cn(
-        'max-w-full gap-1 rounded-3xl bg-muted p-1',
+        'max-w-full gap-1 rounded-[6px] bg-secondary p-1',
         // Four options do not fit the narrowest phones in a row: even columns there.
         options.length > 3 ? 'grid grid-cols-2 min-[23rem]:inline-flex' : 'inline-flex',
       )}
@@ -298,9 +300,9 @@ export function SegmentedControl<T extends string>({
               onKeyDown={(event) => onKeyDown(event, index)}
               onClick={() => choose(option.value)}
               className={cn(
-                'min-h-8 rounded-full px-3 text-footnote whitespace-nowrap transition-colors pointer-coarse:min-h-11',
+                'min-h-8 rounded-[4px] px-3 text-footnote whitespace-nowrap transition-colors pointer-coarse:min-h-11',
                 selected
-                  ? 'bg-foreground text-background'
+                  ? 'bg-primary text-primary-foreground'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >

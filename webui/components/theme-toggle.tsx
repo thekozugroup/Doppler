@@ -25,8 +25,9 @@ function apply(mode: ThemeMode) {
   // Tells the browser to draw native form controls and scrollbars to match.
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
   // The browser's own chrome (the status bar on a phone) follows the theme chosen here.
-  for (const meta of document.querySelectorAll('meta[name="theme-color"]'))
-    meta.setAttribute('content', dark ? '#000000' : '#ffffff')
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', dark ? '#000000' : '#ffffff')
 }
 
 export function ThemeToggle() {

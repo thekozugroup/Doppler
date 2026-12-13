@@ -50,15 +50,16 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
     <TooltipProvider delayDuration={300}>
       <div className="flex min-h-dvh flex-col">
         <header
-          // On a very short screen, or at high zoom, the bars scroll with the page
-          // so they do not take most of the height.
-          className="sticky top-0 z-30 border-b bg-background short:static"
-          style={{ paddingTop: 'env(safe-area-inset-top)' }}
+          // A dark panel that floats over the page. On a very short screen, or
+          // at high zoom, the bars scroll with the page so they do not take
+          // most of the height.
+          className="pointer-events-none sticky top-0 z-30 px-2 pb-2 short:static sm:px-4 lg:px-6"
+          style={{ paddingTop: 'calc(0.5rem + env(safe-area-inset-top))' }}
         >
-          <div className="mx-auto flex h-14 w-full max-w-[68rem] items-center gap-3 px-4 sm:gap-6 lg:px-8">
+          <div className="dark panel pointer-events-auto mx-auto flex h-12 w-full max-w-[68rem] items-center gap-3 pr-2 pl-4 sm:gap-5">
             <Link
               href="/"
-              className="inline-flex min-h-9 items-center text-title3 tracking-tight pointer-coarse:min-h-11"
+              className="wordmark inline-flex min-h-8 items-center pointer-coarse:min-h-11"
               translate="no"
             >
               Gamdl
@@ -73,10 +74,9 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
-                      'inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-subhead whitespace-nowrap transition-colors',
-                      // Weight marks the current page as well as the fill does.
+                      'inline-flex h-8 items-center gap-2 rounded-[4px] px-3 text-footnote whitespace-nowrap transition-colors',
                       active
-                        ? 'bg-secondary font-medium text-foreground'
+                        ? 'bg-secondary text-foreground'
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
@@ -99,17 +99,17 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
           // Focusable from script, so focus has somewhere to go when the
           // control that held it is removed.
           tabIndex={-1}
-          className="mx-auto w-full max-w-[68rem] flex-1 outline-none px-4 pt-8 pb-28 short:pb-8 lg:px-8 lg:pt-12 lg:pb-16"
+          className="mx-auto w-full max-w-[68rem] flex-1 px-4 lg:max-w-[71rem] pt-8 pb-28 outline-none short:pb-8 lg:px-6 lg:pt-14 lg:pb-20"
         >
           {children}
         </main>
 
         <nav
           aria-label="Main"
-          className="fixed inset-x-0 bottom-0 z-30 border-t bg-background short:static lg:hidden"
-          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2 short:static lg:hidden"
+          style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }}
         >
-          <ul className="mx-auto grid max-w-md grid-cols-5">
+          <ul className="dark panel pointer-events-auto mx-auto grid max-w-md grid-cols-5 gap-1 p-1">
             {NAV.map((item) => {
               const active = isActive(item.href)
               const Icon = item.icon
@@ -119,17 +119,11 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
-                      'relative flex h-14 flex-col items-center justify-center gap-1 text-caption2 -outline-offset-2',
-                      active ? 'text-foreground' : 'text-muted-foreground',
+                      'flex h-12 flex-col items-center justify-center gap-1 rounded-[4px] text-caption2 -outline-offset-2',
+                      // A fill marks the current tab as well as colour does.
+                      active ? 'bg-secondary text-foreground' : 'text-muted-foreground',
                     )}
                   >
-                    {/* Position marks the current tab as well as colour does. */}
-                    {active ? (
-                      <span
-                        className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-foreground"
-                        aria-hidden="true"
-                      />
-                    ) : null}
                     <span className="relative">
                       <Icon className="size-5" />
                       {item.href === '/sync' && toReview > 0 ? (
@@ -207,7 +201,7 @@ function DownloaderStatus() {
       <Link
         href={target.href}
         className={cn(
-          'status status-center min-h-9 min-w-0 rounded-full px-2.5 hover:bg-accent pointer-coarse:min-h-11',
+          'status status-center min-h-8 min-w-0 rounded-[4px] px-2.5 hover:bg-accent pointer-coarse:min-h-11',
           tone,
         )}
       >

@@ -315,14 +315,14 @@ export function SettingsPage() {
           Loading settings
         </p>
         {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-56 rounded-xl" />
+          <Skeleton key={i} className="h-56" />
         ))}
       </div>
     )
   }
 
   return (
-    <div className="page">
+    <div className="page page-wide">
       <PageHeader title="Settings" lede="Changes are saved as you make them.">
         <p
           role="status"
@@ -355,7 +355,7 @@ export function SettingsPage() {
           error={errors.concurrency}
           htmlFor="concurrency-field"
           label="Playlists at a time"
-          description="1 to 8. A higher number finishes sooner but makes more requests to Apple at once. Leave it at 1 unless you have many playlists."
+          description="1 to 8. Higher finishes sooner but sends Apple more requests at once."
         >
           <NumberField
             id="concurrency-field"
@@ -381,9 +381,8 @@ export function SettingsPage() {
           label="Quality"
           description={
             <>
-              AAC is 256 kbps. AAC-HE makes smaller files at lower quality. Lossless and Atmos need
-              a Widevine device file at <code>/config/device.wvd</code>. Without one, tracks fall
-              back to AAC automatically.
+              AAC is 256 kbps. AAC-HE is smaller and lower quality. Lossless and Atmos need{' '}
+              <code>/config/device.wvd</code>, and fall back to AAC without it.
             </>
           }
         >
@@ -438,7 +437,7 @@ export function SettingsPage() {
         <SettingSwitch
           error={errors.saveCover}
           label="Save cover art as a separate file"
-          description="Artwork is embedded in the audio file either way. This adds a standalone image next to it."
+          description="Adds an image file next to the audio. Artwork is embedded either way."
           checked={settings.saveCover}
           onChange={(value) => update('saveCover', value)}
         />
@@ -446,7 +445,7 @@ export function SettingsPage() {
         <SettingSwitch
           error={errors.overwrite}
           label="Re-download existing files"
-          description="Off means tracks already on disk are skipped, which suits a scheduled check."
+          description="Off skips tracks already on disk."
           checked={settings.overwrite}
           onChange={(value) => update('overwrite', value)}
         />
@@ -539,8 +538,7 @@ export function SettingsPage() {
           label="Remove missing tracks from playlist files"
           description={
             <>
-              Tracks that could not be downloaded are left out of the <code>.m3u8</code>, so players
-              never show dead entries.
+              Leaves tracks that could not be downloaded out of the <code>.m3u8</code>.
             </>
           }
           checked={settings.prunePlaylistEntries}
@@ -550,7 +548,7 @@ export function SettingsPage() {
         <SettingSwitch
           error={errors.safeFilenames}
           label="ASCII-only filenames"
-          description="Strips emoji and accents from filenames. Only needed for legacy SMB or exFAT shares that mishandle UTF-8."
+          description="Strips emoji and accents. Only for shares that mishandle UTF-8."
           checked={settings.safeFilenames}
           onChange={(value) => update('safeFilenames', value)}
         />
@@ -558,7 +556,7 @@ export function SettingsPage() {
 
       <SettingGroup
         title="Updates"
-        description="Apple changes its web player often, so keeping the tools current is what keeps downloads working."
+        description="Apple changes its web player often. Current tools keep downloads working."
       >
         <SettingSwitch
           error={errors.autoUpdate}

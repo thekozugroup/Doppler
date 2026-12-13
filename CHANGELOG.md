@@ -33,6 +33,14 @@
 
 ### Changed
 
+- **Web UI restyled after truffle.net.** Nothing is outlined: lists are rows
+  under hairline rules, grouped blocks are a light tint, and the top bar, tab
+  bar, menus, tooltips and toasts are dark floating panels. Buttons are small
+  rectangles, text is regular weight throughout, and Settings puts each
+  section title beside its rows on a wide screen. Text is set in Open Runde
+  and titles in Lexend Exa, both bundled (truffle's own typefaces are
+  proprietary). Several Settings descriptions are shorter.
+
 - Error messages name the service that failed (Apple Music or YouTube Music),
   and connection failures, timeouts and file-permission errors are reported as
   a sentence with a next step instead of the runtime's own text.
@@ -94,6 +102,12 @@
   removed. GitHub Actions were moved to their current major versions.
 
 ### Fixed
+
+- Playlist sync runs one action at a time, so a check started from Compare or
+  after creating a pair can no longer clear another check's "Checking…" state.
+- Compare no longer says a pair "has not been checked yet" when its checks
+  ran and failed; it shows the reason.
+- Activity keeps the "no lines contain …" state while the log is not updating.
 
 - Emptying "Playlists at a time" in Settings no longer saves 1.
 - A check that finishes on one pair no longer replaces a dialog that is open

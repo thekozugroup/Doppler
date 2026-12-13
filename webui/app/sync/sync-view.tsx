@@ -49,9 +49,6 @@ const CONNECTION_ERRORS: Record<string, string> = {
   failed: 'YouTube Music sign-in did not finish. Try connecting again.',
 }
 
-/** The `busy` keys of actions started inside Review. Anything else running was started on the page. */
-const REVIEW_ACTION = /^(recheck|apply|choose:|accept:|skip:|find:|keep:|repair:)/
-
 type Panel =
   | { kind: 'connect'; provider: Provider }
   | { kind: 'verifier' }
@@ -120,8 +117,8 @@ function PairRow({
         <p className="pair-facts tnum">
           {behaviour}
           {pair.checkedAt
-            ? ` · Checked ${formatRelativeInline(pair.checkedAt)}`
-            : ' · Not checked yet'}
+            ? ` · checked ${formatRelativeInline(pair.checkedAt)}`
+            : ' · not checked yet'}
           {outOfOrder > 0 ? ` · ${formatCount(outOfOrder, 'track')} in a different position` : ''}
         </p>
         {exceptions.length > 0 ? (
@@ -202,6 +199,10 @@ export function SyncPage() {
   // Read out, not shown: the failure is already written on the pair's row.
   const [rowAlert, setRowAlert] = React.useState<{ pairId: string; reason: string } | null>(null)
   const [busy, setBusy] = React.useState('')
+  // Whether the running action was started inside Review, not on the page.
+  const [busyInReview, setBusyInReview] = React.useState(false)
+  // One action at a time: a second one is not started, so it cannot clear the first one's state.
+  const running = React.useRef(false)
   const [panel, setPanel] = React.useState<Panel | null>(null)
   // Shown inside the review dialog, where a toast would wait until it closes.
   const [reviewNote, setReviewNote] = React.useState('')
@@ -268,10 +269,13 @@ export function SyncPage() {
    * taken in the review dialog and reports there.
    */
   const run = async (key: string, fn: () => Promise<void>, what: string, subject?: Pair) => {
+    if (running.current) return
+    running.current = true
     if (subject) setRowAlert(null)
     setReviewError('')
     setReviewNote('')
     setBusy(key)
+    setBusyInReview(!subject)
     let failed = ''
     try {
       await fn()
@@ -290,6 +294,7 @@ export function SyncPage() {
         else if (now?.error === failed) setRowAlert({ pairId: subject.id, reason: failed })
         else setError(`“${subject.name}”: ${failed}`)
       }
+      running.current = false
       setBusy('')
     }
   }
@@ -335,7 +340,12 @@ export function SyncPage() {
           // Review is not opened over another dialog, or before that read
           // has worked. The row offers the review in both cases.
           if (loaded && !panelRef.current) setPanel({ kind: 'review', pairId: pair.id })
-          else setNotice(`“${pair.name}” has changes to review.`)
+          else {
+            const changes = plan.additions.length + plan.removals.length
+            setNotice(
+              `“${pair.name}” has ${changes ? formatCount(changes, 'change') : formatCount(problems, 'problem')} to review.`,
+            )
+          }
         } else
           setNotice(`“${pair.name}” is the same on both services. Nothing to add, remove or fix.`)
       },
@@ -396,7 +406,9 @@ export function SyncPage() {
       const created = latest?.pairs.find((pair) => pair.id === createdId)
       // A new pair shows nothing useful until it has been checked once. One
       // toast says what happens next, once it is known whether the check can start.
-      if (created) {
+      if (created && running.current)
+        setNotice('Pair created. Select Check now when the running check finishes.')
+      else if (created) {
         setNotice('Pair created. Checking it now.')
         void check(created)
       } else
@@ -410,7 +422,7 @@ export function SyncPage() {
         Connections
       </h2>
       {!snapshot ? (
-        <Skeleton className="h-[4.5rem] rounded-xl" />
+        <Skeleton className="h-[4.5rem]" />
       ) : (
         <ul className="connection-list">
           {(['apple', 'youtube'] as const).map((provider) => {
@@ -512,7 +524,7 @@ export function SyncPage() {
         </h2>
         {!snapshot ? (
           <div aria-busy="true" aria-label="Loading pairs">
-            <Skeleton className="h-28 rounded-xl" />
+            <Skeleton className="h-28" />
           </div>
         ) : !pairs.length ? (
           <div className="empty-state">
@@ -636,6 +648,7 @@ export function SyncPage() {
         <ComparePanel
           pair={active}
           reconnect={missing}
+          held={Boolean(busy)}
           onClose={close}
           onCheck={() => {
             close()
@@ -682,8 +695,8 @@ export function SyncPage() {
           error={reviewError}
           note={reviewNote}
           reconnect={missing}
-          busy={REVIEW_ACTION.test(busy) ? busy : ''}
-          held={Boolean(busy) && !REVIEW_ACTION.test(busy)}
+          busy={busyInReview ? busy : ''}
+          held={Boolean(busy) && !busyInReview}
           handlers={{
             onClose: close,
             onRecheck: () =>

@@ -16,9 +16,11 @@ const SCRIPT = `
     document.documentElement.classList.toggle('dark', dark);
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
     // The browser's own chrome follows the theme chosen here, not only the system's.
-    document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) {
-      meta.setAttribute('content', dark ? '#000000' : '#ffffff');
-    });
+    // This script owns the one theme-color tag, so a page change cannot put a stale one back.
+    var meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    meta.content = dark ? '#000000' : '#ffffff';
+    document.head.appendChild(meta);
   } catch (e) {
     // Private-mode browsers can throw on localStorage. The default styling is
     // light, which is a fine place to land.

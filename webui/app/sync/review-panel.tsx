@@ -431,6 +431,11 @@ export function ReviewPanel({
             </p>
           ) : null}
           {note ? <p className="inline-note">{note}</p> : null}
+          {held ? (
+            <p id="review-held" className="inline-note">
+              Another check is running. You can decide on tracks when it finishes.
+            </p>
+          ) : null}
           {remembered ? (
             <p className="form-help">
               A track you skipped or kept is not offered again. To undo that, open Change options
@@ -528,9 +533,9 @@ export function ReviewPanel({
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" className="track-meta mr-auto tnum">
             {!ready
-              ? `Reconnect ${reconnect} on the Playlist sync page to check or apply.`
+              ? `Close this dialog and reconnect ${reconnect} under Connections to check or apply.`
               : held
-                ? 'Another check is running. You can decide on tracks when it finishes.'
+                ? 'Waiting for the running check.'
                 : stale
                   ? 'These changes are out of date. Select Check now.'
                   : aged
@@ -539,9 +544,7 @@ export function ReviewPanel({
                       ? `Decide on ${formatCount(undecided, 'track')} before applying.`
                       : plan.blocked
                         ? 'Changes cannot be applied until the listed removals are made in Apple Music.'
-                        : changes
-                          ? `${formatCount(plan.unchanged, 'track')} already the same on both.`
-                          : 'Nothing to add or remove.'}
+                        : `${formatCount(plan.unchanged, 'track')} already the same on both.`}
           </p>
           <Button
             variant="secondary"
