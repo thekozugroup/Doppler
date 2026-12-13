@@ -18,7 +18,7 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        '-mb-px inline-flex h-10 items-center border-b-2 border-transparent text-subhead whitespace-nowrap text-muted-foreground',
+        '-mx-1 -mb-px inline-flex h-10 items-center border-b-2 px-1 -outline-offset-2 border-transparent text-subhead whitespace-nowrap text-muted-foreground',
         'transition-colors duration-150 hover:text-foreground',
         'data-[state=active]:border-foreground data-[state=active]:text-foreground',
         'disabled:pointer-events-none disabled:opacity-50 pointer-coarse:h-11',

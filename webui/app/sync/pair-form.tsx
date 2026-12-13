@@ -384,7 +384,7 @@ export function PairForm({
                 New tracks are copied over. Nothing is ever removed.
               </Choice>
               {appleRemoval ? (
-                <p className="inline-note">
+                <p className="form-help">
                   Apple Music does not let apps remove playlist tracks. Removals are listed for you
                   to make in Apple Music, and the other changes wait until you have.
                 </p>

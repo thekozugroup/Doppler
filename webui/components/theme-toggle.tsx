@@ -74,7 +74,7 @@ export function ThemeToggle() {
           <Icon />
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom" sideOffset={14}>
+      <TooltipContent side="bottom" align="end" sideOffset={14}>
         Appearance: {active.label}
       </TooltipContent>
     </Tooltip>

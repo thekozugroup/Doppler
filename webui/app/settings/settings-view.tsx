@@ -381,8 +381,8 @@ export function SettingsPage() {
           label="Quality"
           description={
             <>
-              AAC is 256 kbps. AAC-HE is smaller and lower quality. Lossless and Atmos need{' '}
-              <code>/config/device.wvd</code>, and fall back to AAC without it.
+              Lossless and Atmos need <code>/config/device.wvd</code>, and fall back to AAC without
+              it.
             </>
           }
         >

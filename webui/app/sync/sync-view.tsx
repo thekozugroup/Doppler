@@ -32,6 +32,7 @@ import {
 import { restoreLostFocus } from '@/lib/focus'
 import { ERROR_TOAST_MS, notifyError, notifySuccess } from '@/lib/notify'
 import { formatCount, formatRelativeInline } from '@/lib/format'
+import { nextQueued } from '@/lib/queue'
 import { cn } from '@/lib/utils'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { action, changeCount, problemCount } from './api'
@@ -79,6 +80,7 @@ function PairRow({
   plan,
   ready,
   busy,
+  waiting,
   onCheck,
   onOpen,
   onToggle,
@@ -87,6 +89,8 @@ function PairRow({
   plan?: Plan
   ready: boolean
   busy: string
+  /** Created while another action ran; its first check starts when that ends. */
+  waiting: boolean
   onCheck(): void
   onOpen(kind: 'options' | 'review' | 'compare' | 'remove'): void
   onToggle(): void
@@ -100,9 +104,12 @@ function PairRow({
     pair.enabled ? null : 'Hourly checks are paused',
     pair.eraCheck === false ? 'original-release check is off' : null,
   ].filter(Boolean) as string[]
+  // The stored error is from applying changes, not from the check whose time is shown.
+  const applyFailed = Boolean(pair.error) && plan?.state !== 'pending' && plan?.error === pair.error
   // A check or a pause started from the menu has no button of its own to show it running.
-  const running =
-    checking && (changes || problems)
+  const running = waiting
+    ? 'Waiting for the running action…'
+    : checking && (changes || problems)
       ? 'Checking…'
       : busy === `toggle:${pair.id}`
         ? pair.enabled
@@ -126,7 +133,9 @@ function PairRow({
         <p className="pair-facts tnum">
           {behaviour}
           {pair.checkedAt
-            ? ` · ${pair.error ? 'last check failed' : 'checked'} ${formatRelativeInline(pair.checkedAt)}`
+            ? applyFailed
+              ? ` · checked ${formatRelativeInline(pair.checkedAt)} · last apply failed`
+              : ` · ${pair.error ? 'last check failed' : 'checked'} ${formatRelativeInline(pair.checkedAt)}`
             : ' · not checked yet'}
           {outOfOrder > 0 ? ` · ${formatCount(outOfOrder, 'track')} in a different position` : ''}
         </p>
@@ -135,7 +144,10 @@ function PairRow({
             {exceptions.join(' · ').replace(/^./, (first) => first.toUpperCase())}
           </p>
         ) : null}
-        {running ? <p className="status status-busy mt-1.5">{running}</p> : null}
+        {/* Always in the row, so the words are announced when they appear. */}
+        <p role="status" className={running ? 'status status-busy mt-1.5' : 'sr-only'}>
+          {running}
+        </p>
         {pair.error ? (
           <p className="row-error">{pair.error}</p>
         ) : plan?.error && plan.state !== 'pending' ? (
@@ -176,7 +188,7 @@ function PairRow({
             <Button
               variant="ghost"
               size="icon"
-              className="ml-auto"
+              className="-mr-2 ml-auto"
               aria-label={`More actions for ${pair.name}`}
             >
               <MoreHoriz />
@@ -215,8 +227,8 @@ export function SyncPage() {
   const [busyInReview, setBusyInReview] = React.useState(false)
   // One action at a time: a second one is not started, so it cannot clear the first one's state.
   const running = React.useRef(false)
-  // A new pair waiting for the running action to end before its first check.
-  const queued = React.useRef('')
+  // New pairs waiting for the running action to end before their first check.
+  const [queue, setQueue] = React.useState<string[]>([])
   const [panel, setPanel] = React.useState<Panel | null>(null)
   // Shown inside the review dialog, where a toast would wait until it closes.
   const [reviewNote, setReviewNote] = React.useState('')
@@ -310,10 +322,6 @@ export function SyncPage() {
       }
       running.current = false
       setBusy('')
-      // A pair created while this ran gets its first check now.
-      const next = latest?.pairs.find((pair) => pair.id === queued.current)
-      queued.current = ''
-      if (next) void check(next)
     }
   }
   const close = () => {
@@ -403,6 +411,16 @@ export function SyncPage() {
       setRemoving(false)
     }
   }
+  // When nothing is running, the next waiting pair gets its first check. It
+  // waits for a read of the page, so a failed read does not lose it.
+  React.useEffect(() => {
+    if (busy || running.current || !queue.length || !snapshot) return
+    const { next, rest } = nextQueued(queue, new Set(snapshot.pairs.map((pair) => pair.id)))
+    setQueue(rest)
+    const pair = snapshot.pairs.find((item) => item.id === next)
+    if (pair) void check(pair)
+    // `check` is a new function on every render; the queue, the page data and `busy` decide when this runs.
+  }, [busy, queue, snapshot])
   const toggle = (pair: Pair) =>
     run(
       `toggle:${pair.id}`,
@@ -425,8 +443,8 @@ export function SyncPage() {
       // A new pair shows nothing useful until it has been checked once. One
       // toast says what happens next, once it is known whether the check can start.
       if (created && running.current) {
-        queued.current = created.id
-        setNotice('Pair created. It is checked when the running action finishes.')
+        setQueue((current) => [...current, created.id])
+        setNotice('Pair created. It will be checked when the running action finishes.')
       } else if (created) {
         setNotice('Checking the new pair now.')
         void check(created)
@@ -581,6 +599,7 @@ export function SyncPage() {
                   plan={planFor(pair.id)}
                   ready={ready}
                   busy={busy}
+                  waiting={queue.includes(pair.id)}
                   onCheck={() => void check(pair)}
                   onOpen={(kind) => setPanel({ kind, pairId: pair.id })}
                   onToggle={() => void toggle(pair)}
@@ -716,6 +735,7 @@ export function SyncPage() {
           reconnect={missing}
           busy={busyInReview ? busy : ''}
           held={Boolean(busy) && !busyInReview}
+          checkingSelf={busy === active.id}
           handlers={{
             onClose: close,
             onRecheck: () =>

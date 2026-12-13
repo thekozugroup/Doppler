@@ -93,6 +93,10 @@
 
 /* In the dark theme a panel is a lighter grey than a dialog, so it shows on both. */
 html.dark, html.dark .dark { --panel: #383838; }
+/* On that lighter grey the red needs to be lighter too, to stay readable. */
+html.dark .dark { --destructive: #ff8c84; }
+/* Fields in a dark dialog are a step darker than a panel, so a list that opens over them has an edge. */
+html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); }
 
 @custom-variant short (@media (max-height: 26rem));
 
@@ -123,8 +127,8 @@ html.dark, html.dark .dark { --panel: #383838; }
 
   /*
    * Bundled with the app (the @fontsource packages, and geist for the mono
-   * face), so the build and the page never reach another origin. The emoji families matter: playlist names often
-   * contain emoji.
+   * face), so the build and the page never reach another origin. The emoji
+   * families matter: playlist names often contain emoji.
    */
   --font-sans: "Open Runde", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
     Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
@@ -299,7 +303,6 @@ html.dark, html.dark .dark { --panel: #383838; }
   .notice-title { @apply text-callout font-medium; }
   .notice-detail { @apply mt-0.5 text-footnote text-muted-foreground; @apply text-pretty; }
 
-
   .connection-list { @apply grid divide-y rounded-lg bg-muted md:grid-cols-3 md:divide-x md:divide-y-0; }
   .connection { @apply flex min-w-0 items-center gap-3 px-4 py-3.5; }
 
@@ -335,7 +338,9 @@ html.dark, html.dark .dark { --panel: #383838; }
   .form-error { @apply text-subhead wrap-anywhere text-destructive; }
   .form-result { @apply flex items-start gap-2 text-subhead text-success; }
   .inline-note { @apply rounded-md bg-muted px-3 py-2.5 text-footnote; }
-  .choice { @apply flex cursor-pointer items-start gap-3 rounded-md bg-secondary px-3 py-2.5 text-subhead transition-colors duration-150 hover:bg-secondary-hover; }
+  .choice { @apply flex cursor-pointer items-start gap-3 rounded-md bg-secondary px-3 py-2.5 text-subhead transition-colors duration-150; }
+  /* Hovering is a step short of the selected fill, so the two are not confused. */
+  .choice:not(.choice-selected):hover { background: color-mix(in srgb, var(--secondary), var(--secondary-hover)); }
   /* The filled radio marks the choice; the stronger fill repeats it. */
   .choice-selected { @apply bg-secondary-hover; }
   .choice:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -368,7 +373,7 @@ html.dark, html.dark .dark { --panel: #383838; }
   .review-body { @apply flex min-h-0 flex-1 flex-col; }
   .review-body > .review-scroll { @apply mt-3; }
   .review-scroll { @apply -mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1; scroll-padding-top: 2.75rem; }
-  .review-heading { @apply sticky top-0 z-10 flex items-center gap-1 bg-popover py-2 text-subhead font-medium; }
+  .review-heading { @apply sticky top-0 z-10 flex items-center gap-1 bg-popover py-2 text-callout; }
   .review-row { @apply grid gap-x-6 gap-y-2 border-t py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]; content-visibility: auto; contain-intrinsic-size: auto 4.5rem; }
   .review-target { @apply min-w-0; }
   .review-actions { @apply mt-2 flex flex-wrap items-center gap-2; }
@@ -411,7 +416,6 @@ html.dark, html.dark .dark { --panel: #383838; }
 .dialog-body + .dialog-footer, .review-body + .dialog-footer { margin-top: -1.25rem; }
 .dialog-body:has(+ .dialog-footer) { padding-bottom: 1.25rem; }
 .review-body:has(+ .dialog-footer) .review-scroll { padding-bottom: 1rem; }
-
 
 /* How far toasts sit from the bottom: above the tab bar where it is fixed, in the corner where it is not. */
 :root { --toast-bottom: calc(5rem + env(safe-area-inset-bottom)); }
@@ -532,7 +536,13 @@ html.dark, html.dark .dark { --panel: #383838; }
  * state shown by a fill gets the system's highlight colours.
  */
 @media (forced-colors: active) {
-  .panel, .dialog, .toast-flat, .notice, .empty-state, .connection-list, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
+  .toast-flat[data-sonner-toast][data-styled='true'] { border: 1px solid CanvasText; }
+  [role='tab'][aria-selected='false'] { border-bottom-color: Canvas; }
+  [role='tab'][aria-selected='true'] { border-bottom-color: Highlight; }
+  nav [aria-current='page']:focus-visible { outline-color: CanvasText; }
+  [role='progressbar'] { border: 1px solid CanvasText; }
+  [role='progressbar'] > * { background: Highlight; forced-color-adjust: none; }
+  .panel, .dialog, .notice, .empty-state, .connection-list, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
   button[data-variant]:not([data-variant='link']), .field-rule { border: 1px solid ButtonText; }
   [role='switch'] { border: 1px solid ButtonText; }
   [role='switch'] > span { background: ButtonText; forced-color-adjust: none; }

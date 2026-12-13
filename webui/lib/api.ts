@@ -144,7 +144,9 @@ export async function request<T>(path: string, init?: RequestInit, fallback?: st
   if (!response.ok) {
     const body = (payload ?? {}) as { error?: string; detail?: string }
     throw new ApiError(
-      body.error || fallback || `The request failed with an error (${response.status}). Try again.`,
+      body.error ||
+        fallback ||
+        `The server answered with an error (${response.status}). Try again.`,
       response.status,
       body.detail,
       !body.error && !fallback,

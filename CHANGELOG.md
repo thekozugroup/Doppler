@@ -103,6 +103,15 @@
 
 ### Fixed
 
+- Every pair created while another action runs gets its first check, in turn,
+  also when the read at the end of that action fails. A waiting row says so.
+- A pair row whose changes failed to apply no longer says its last check failed.
+- Row status lines ("Checking…", "Pausing hourly checks…") are announced by
+  screen readers.
+- Forced colours: the selected tab, toasts, the progress bar and the focus
+  ring on the current page are visible.
+- Library rows start at the edge of their rule, like every other list.
+
 - Toasts are readable in the light theme (their text was black on the dark
   panel), and their focus ring shows.
 - Windows High Contrast (forced colours): switches, fields, selected options,

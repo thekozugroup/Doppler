@@ -69,10 +69,7 @@ export function PlaylistRow({
     : false
 
   return (
-    <li
-      data-playlist={playlist.url}
-      className="flex flex-wrap items-center gap-x-2 py-3.5 pr-2 pl-4"
-    >
+    <li data-playlist={playlist.url} className="flex flex-wrap items-center gap-x-2 py-3.5">
       <div className="min-w-0 flex-1">
         <p className="text-callout font-medium wrap-anywhere">{playlist.name}</p>
 
@@ -127,6 +124,7 @@ export function PlaylistRow({
               <Button
                 variant="ghost"
                 size="icon"
+                className="-mr-2"
                 data-remove
                 aria-label={`Remove playlist: ${playlist.name}`}
               >

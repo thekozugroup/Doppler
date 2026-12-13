@@ -18,6 +18,8 @@ function TooltipContent({
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
         sideOffset={sideOffset}
+        // Kept off the window's edge.
+        collisionPadding={16}
         className={cn(
           'dark panel z-50 max-w-xs rounded-sm px-2.5 py-1.5 text-caption',
           'animate-in fade-in-0 duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0',

@@ -124,7 +124,7 @@ function Addition({
                 <SelectTrigger id={selectId} busy={working} className="review-select">
                   <SelectValue placeholder="Choose a recording" />
                 </SelectTrigger>
-                <SelectContent className="w-(--radix-select-trigger-width)">
+                <SelectContent className="w-(--radix-select-trigger-width) [&_[role=option]]:text-footnote">
                   {match.candidates.map((candidate) => (
                     <SelectItem key={candidate.id} value={candidate.id}>
                       {candidateLabel(candidate)}
@@ -233,7 +233,7 @@ function Problem({
                   >
                     <SelectValue placeholder="Choose a replacement" />
                   </SelectTrigger>
-                  <SelectContent className="w-(--radix-select-trigger-width)">
+                  <SelectContent className="w-(--radix-select-trigger-width) [&_[role=option]]:text-footnote">
                     {issue.candidates.map((candidate) => (
                       <SelectItem key={candidate.id} value={candidate.id}>
                         {candidateLabel(candidate)}
@@ -305,6 +305,7 @@ export function ReviewPanel({
   note,
   busy,
   held,
+  checkingSelf,
   reconnect,
   handlers,
 }: {
@@ -319,6 +320,8 @@ export function ReviewPanel({
   busy: string
   /** Something started on the page is running, such as a check of another pair. Actions here wait for it; closing does not. */
   held: boolean
+  /** The held action is a check of this same pair. */
+  checkingSelf: boolean
   handlers: ReviewHandlers
 }) {
   const destination = providerName(otherProvider(pair.source))
@@ -437,7 +440,9 @@ export function ReviewPanel({
           {note ? <p className="inline-note">{note}</p> : null}
           {held ? (
             <p id="review-held" className="inline-note">
-              Another action is running. You can decide on tracks when it finishes.
+              {checkingSelf
+                ? 'This pair is being checked. The list updates when the check finishes.'
+                : 'Another action is running. You can decide on tracks when it finishes.'}
             </p>
           ) : null}
           {remembered ? (

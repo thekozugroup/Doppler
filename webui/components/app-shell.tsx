@@ -65,7 +65,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
               Gamdl
             </Link>
 
-            <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
+            <nav aria-label="Main" className="hidden items-center gap-1.5 lg:flex">
               {NAV.map((item) => {
                 const active = isActive(item.href)
                 return (
@@ -110,7 +110,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
           className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 short:static lg:hidden"
           style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }}
         >
-          <ul className="dark panel pointer-events-auto mx-auto grid max-w-md grid-cols-5 gap-1 p-1">
+          <ul className="dark panel pointer-events-auto grid grid-cols-5 gap-1 p-1">
             {NAV.map((item) => {
               const active = isActive(item.href)
               const Icon = item.icon
@@ -122,7 +122,10 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                     className={cn(
                       'flex h-12 flex-col items-center justify-center gap-1 rounded-sm text-caption2 -outline-offset-2',
                       // The current tab is filled, so it differs by more than text colour.
-                      active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
+                      // Its focus ring is drawn inside it, so it takes the colour of its text.
+                      active
+                        ? 'bg-primary text-primary-foreground outline-primary-foreground'
+                        : 'text-muted-foreground',
                     )}
                   >
                     <span className="relative">

@@ -10,7 +10,7 @@ import { Check, WarningCircle } from '@/components/icons'
  * `dark`, and its colours are set on it in globals.css (`.toast-flat`), not
  * through Sonner's variables: those are read on the list, outside `dark`.
  */
-const TOKENS = { fontFamily: 'var(--font-sans)' } as React.CSSProperties
+const FONT = { fontFamily: 'var(--font-sans)' } as React.CSSProperties
 
 function Toaster(props: React.ComponentProps<typeof Sonner>) {
   // Escape puts a toast away, so one that covers something can be removed
@@ -34,7 +34,7 @@ function Toaster(props: React.ComponentProps<typeof Sonner>) {
     <Sonner
       // Sonner's own theme is not used; see `.toast-flat`.
       theme="light"
-      style={TOKENS}
+      style={FONT}
       // Clear of the tab bar where there is one: see --toast-bottom in globals.css.
       // Every toast is shown whole. Stacked, a newer one would hide an error that is still to be read.
       expand

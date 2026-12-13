@@ -19,11 +19,11 @@ const SCRIPT = `
       (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.classList.toggle('dark', dark);
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-    // The browser's own chrome follows the theme chosen here, not only the system's.
   } catch (e) {
     // Private-mode browsers can throw on localStorage. The default styling is
     // light, which is a fine place to land.
   }
+  // The browser's own chrome follows the theme chosen here, not only the system's.
   // This script owns the one theme-color tag, so a page change cannot put a stale one back.
   var meta = document.createElement('meta');
   meta.name = 'theme-color';
