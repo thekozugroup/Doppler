@@ -100,7 +100,11 @@ export function actionError(error: unknown, what: string): string {
  * "try again" names an action the page has no button for, so it is replaced.
  */
 export const whileRetrying = (reason: string) =>
-  `${reason.replace(/,? then try again\.$/i, '.').replace(/ Try again\.$/i, '')} This page tries again by itself.`
+  `${reason
+    .replace(/,? then try again\.$/i, '.')
+    .replace(/ Try again\.$/i, '')
+    // "Could not be loaded" is what "not updating" already says.
+    .replace(/^[^.]* could not be loaded\.$/i, '')} This page tries again by itself.`.trim()
 
 /** `fallback` is said when the server answers with an error and no message of its own. */
 export async function request<T>(path: string, init?: RequestInit, fallback?: string): Promise<T> {

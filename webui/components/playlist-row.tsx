@@ -124,7 +124,7 @@ export function PlaylistRow({
               <Button
                 variant="ghost"
                 size="icon"
-                className="-mr-2"
+                className="-mr-2 pointer-coarse:-mr-3.5"
                 data-remove
                 aria-label={`Remove playlist: ${playlist.name}`}
               >

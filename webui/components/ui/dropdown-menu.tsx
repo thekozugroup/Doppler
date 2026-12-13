@@ -3,14 +3,27 @@
 import * as React from 'react'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 
+import { toast } from 'sonner'
+
 import { cn } from '@/lib/utils'
 
 const DropdownMenu = DropdownMenuPrimitive.Root
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
 
+/**
+ * A toast at the bottom right can lie over an open menu and take its clicks,
+ * so toasts are put away when a menu opens. This is rendered inside the menu,
+ * which is only in the page while it is open.
+ */
+function PutToastsAway() {
+  React.useEffect(() => void toast.dismiss(), [])
+  return null
+}
+
 function DropdownMenuContent({
   className,
   sideOffset = 6,
+  children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
@@ -27,7 +40,10 @@ function DropdownMenuContent({
           className,
         )}
         {...props}
-      />
+      >
+        <PutToastsAway />
+        {children}
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   )
 }

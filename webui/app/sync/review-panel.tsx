@@ -124,7 +124,7 @@ function Addition({
                 <SelectTrigger id={selectId} busy={working} className="review-select">
                   <SelectValue placeholder="Choose a recording" />
                 </SelectTrigger>
-                <SelectContent className="w-(--radix-select-trigger-width) [&_[role=option]]:text-footnote">
+                <SelectContent className="review-options">
                   {match.candidates.map((candidate) => (
                     <SelectItem key={candidate.id} value={candidate.id}>
                       {candidateLabel(candidate)}
@@ -233,7 +233,7 @@ function Problem({
                   >
                     <SelectValue placeholder="Choose a replacement" />
                   </SelectTrigger>
-                  <SelectContent className="w-(--radix-select-trigger-width) [&_[role=option]]:text-footnote">
+                  <SelectContent className="review-options">
                     {issue.candidates.map((candidate) => (
                       <SelectItem key={candidate.id} value={candidate.id}>
                         {candidateLabel(candidate)}

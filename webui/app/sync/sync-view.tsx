@@ -32,6 +32,7 @@ import {
 import { restoreLostFocus } from '@/lib/focus'
 import { ERROR_TOAST_MS, notifyError, notifySuccess } from '@/lib/notify'
 import { formatCount, formatRelativeInline } from '@/lib/format'
+import { applyFailed } from '@/lib/bridge/outcome'
 import { nextQueued } from '@/lib/queue'
 import { cn } from '@/lib/utils'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
@@ -104,8 +105,6 @@ function PairRow({
     pair.enabled ? null : 'Hourly checks are paused',
     pair.eraCheck === false ? 'original-release check is off' : null,
   ].filter(Boolean) as string[]
-  // The stored error is from applying changes, not from the check whose time is shown.
-  const applyFailed = Boolean(pair.error) && plan?.state !== 'pending' && plan?.error === pair.error
   // A check or a pause started from the menu has no button of its own to show it running.
   const running = waiting
     ? 'Waiting for the running action…'
@@ -133,7 +132,7 @@ function PairRow({
         <p className="pair-facts tnum">
           {behaviour}
           {pair.checkedAt
-            ? applyFailed
+            ? applyFailed(pair, plan)
               ? ` · checked ${formatRelativeInline(pair.checkedAt)} · last apply failed`
               : ` · ${pair.error ? 'last check failed' : 'checked'} ${formatRelativeInline(pair.checkedAt)}`
             : ' · not checked yet'}
@@ -188,7 +187,7 @@ function PairRow({
             <Button
               variant="ghost"
               size="icon"
-              className="-mr-2 ml-auto"
+              className="-mr-2 ml-auto pointer-coarse:-mr-3.5"
               aria-label={`More actions for ${pair.name}`}
             >
               <MoreHoriz />
@@ -358,8 +357,6 @@ export function SyncPage() {
         const plan = await action<Plan>('preview', { id: pair.id })
         const problems = plan.issues?.length || 0
         if (plan.additions.length + plan.removals.length + problems) {
-          // Another dialog opened meanwhile is left alone. The row then
-          // offers the review.
           // The saved changes are read before Review opens, so it has them to show.
           const latest = await refreshBridge()
           const loaded = latest?.plans.some((item) => item.pairId === pair.id)
@@ -428,7 +425,7 @@ export function SyncPage() {
         await action('toggle', { id: pair.id })
         setNotice(`Hourly checks ${pair.enabled ? 'paused' : 'resumed'} for “${pair.name}”.`)
       },
-      'Hourly checks were not changed.',
+      pair.enabled ? 'Hourly checks were not paused.' : 'Hourly checks were not resumed.',
       pair,
     )
   const saved = (text: string, createdId?: string) => {
@@ -583,7 +580,7 @@ export function SyncPage() {
             {/* The pairs stay, marked as possibly out of date, when a later read fails. */}
             {loadError ? (
               <p role="alert" className="row-error mb-3">
-                This page is not updating. {whileRetrying(loadError)}
+                Not updating. {whileRetrying(loadError)}
               </p>
             ) : null}
             {ready ? null : (
@@ -640,12 +637,18 @@ export function SyncPage() {
       {!snapshot || ready ? connections : null}
 
       {panel?.kind === 'create' ? (
-        <PairForm verifierOn={Boolean(snapshot?.ai.enabled)} onClose={close} onSaved={saved} />
+        <PairForm
+          verifierOn={Boolean(snapshot?.ai.enabled)}
+          held={Boolean(busy)}
+          onClose={close}
+          onSaved={saved}
+        />
       ) : null}
       {panel?.kind === 'options' && active ? (
         <PairForm
           pair={active}
           verifierOn={Boolean(snapshot?.ai.enabled)}
+          held={Boolean(busy)}
           onClose={close}
           // Saving options discards the changes that were waiting, because
           // they were worked out under the old options. The dialog says so.
@@ -687,6 +690,8 @@ export function SyncPage() {
           pair={active}
           reconnect={missing}
           held={Boolean(busy)}
+          checkingSelf={busy === active.id}
+          waiting={queue.includes(active.id)}
           onClose={close}
           onCheck={() => {
             close()
@@ -716,10 +721,21 @@ export function SyncPage() {
               </p>
             ) : null}
             <DialogFooter>
+              {busy ? (
+                <p id="remove-held" className="track-meta">
+                  Another action is running. Remove the pair when it finishes.
+                </p>
+              ) : null}
               <Button variant="secondary" busy={removing} onClick={close}>
                 Cancel
               </Button>
-              <Button variant="destructive" pending={removing} onClick={() => void remove(active)}>
+              <Button
+                variant="destructive"
+                pending={removing}
+                busy={Boolean(busy)}
+                aria-describedby={busy ? 'remove-held' : undefined}
+                onClick={() => void remove(active)}
+              >
                 {removing ? 'Removing…' : 'Remove pair'}
               </Button>
             </DialogFooter>

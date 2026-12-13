@@ -103,6 +103,15 @@
 
 ### Fixed
 
+- While a check or another action runs, Create pair waits to load its
+  playlist lists, and Save options and Remove pair are held with a sentence;
+  before, they answered "Another check or change is still running".
+- Compare says when its pair is being checked, and shows the result afterwards.
+- A failed apply whose reason is stored only with the saved changes is
+  labelled "last apply failed" on the row.
+- Two status lines in a pair row no longer run together on one line.
+- Opening a row menu puts toasts away, so one cannot cover the menu.
+
 - Every pair created while another action runs gets its first check, in turn,
   also when the read at the end of that action fails. A waiting row says so.
 - A pair row whose changes failed to apply no longer says its last check failed.

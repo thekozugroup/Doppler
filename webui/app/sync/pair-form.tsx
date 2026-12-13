@@ -81,6 +81,7 @@ export function PairForm({
   pair,
   waiting = 0,
   verifierOn,
+  held,
   onClose,
   onSaved,
 }: {
@@ -88,6 +89,8 @@ export function PairForm({
   /** Changes and problems waiting for review on this pair. Saving its options clears them. */
   waiting?: number
   verifierOn: boolean
+  /** An action is running on the page. The server does one thing at a time, so this form waits for it. */
+  held: boolean
   onClose(): void
   /** `createdId` is set when a new pair was made, so its first check can start. */
   onSaved(notice: string, createdId?: string): void
@@ -130,18 +133,23 @@ export function PairForm({
       // The reason names the button this form has, not a "try again" it has not.
       setLoadError(
         actionError(err, 'Your playlists could not be loaded.').replace(
-          /(then try again|Try again)\.$/,
+          /(then try again|Try again( in a moment)?)\.$/,
           (end) =>
-            end.startsWith('then') ? 'then select Reload playlists.' : 'Select Reload playlists.',
+            end.startsWith('then')
+              ? 'then select Reload playlists.'
+              : end.includes('moment')
+                ? 'Select Reload playlists in a moment.'
+                : 'Select Reload playlists.',
         ),
       )
     } finally {
       setLoading(false)
     }
   }, [])
+  // The lists are read once nothing is running; a read during a check would be refused.
   React.useEffect(() => {
-    if (!pair) void load()
-  }, [load, pair])
+    if (!pair && !held) void load()
+  }, [load, pair, held])
   const destination = otherProvider(source)
   const appleRemoval = destination === 'apple' && mode === 'mirror'
   const kept = (pair?.skipped?.length || 0) + (pair?.accepted?.length || 0)
@@ -251,7 +259,11 @@ export function PairForm({
                   />
                 </div>
                 {/* The error stays while a reload runs, so its button keeps focus and shows it is working. */}
-                {loadError ? (
+                {held ? (
+                  <p role="status" className="status status-busy">
+                    An action is running. Your playlists load when it finishes.
+                  </p>
+                ) : loadError ? (
                   <div role="alert" className="space-y-3">
                     <p className="form-error">{loadError}</p>
                     <Button
@@ -465,10 +477,20 @@ export function PairForm({
             ) : null}
           </DialogBody>
           <DialogFooter>
+            {held && pair ? (
+              <p id="form-held" className="track-meta">
+                Another action is running. Save when it finishes.
+              </p>
+            ) : null}
             <Button variant="secondary" onClick={onClose} busy={busy}>
               Cancel
             </Button>
-            <Button type="submit" pending={busy} busy={!pair && (loading || Boolean(loadError))}>
+            <Button
+              type="submit"
+              pending={busy}
+              busy={held || (!pair && (loading || Boolean(loadError)))}
+              aria-describedby={held && pair ? 'form-held' : undefined}
+            >
               {busy ? (pair ? 'Saving…' : 'Creating…') : pair ? 'Save options' : 'Create pair'}
             </Button>
           </DialogFooter>

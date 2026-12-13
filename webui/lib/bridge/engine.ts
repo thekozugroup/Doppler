@@ -681,7 +681,8 @@ export async function applyPlan(
       fingerprint(destinationTracks) !== plan.destinationHash
     ) {
       plan.state = 'failed'
-      plan.error = 'A playlist has changed since the last check. Select Check now, then try again.'
+      plan.error =
+        'A playlist has changed since the last check. Select Check now, then apply again.'
       await saveState(state)
       throw new Error(plan.error)
     }

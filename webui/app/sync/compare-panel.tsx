@@ -34,6 +34,8 @@ export function ComparePanel({
   pair,
   reconnect,
   held,
+  checkingSelf,
+  waiting,
   onClose,
   onCheck,
 }: {
@@ -42,6 +44,10 @@ export function ComparePanel({
   reconnect: string
   /** Another action is running on the page; Check now waits for it. */
   held: boolean
+  /** The running action is a check of this pair. */
+  checkingSelf: boolean
+  /** This pair's first check starts by itself when the running action ends. */
+  waiting: boolean
   onClose(): void
   onCheck(): void
 }) {
@@ -72,12 +78,13 @@ export function ComparePanel({
       if (mine === request.current) setLoading(false)
     }
   }, [pair.id])
+  // Read again when a check of this pair ends: there is then something new to compare.
   React.useEffect(() => {
     void load()
     return () => {
       request.current += 1
     }
-  }, [load])
+  }, [load, checkingSelf])
   const differences = data ? data.moved + data.missing + data.extra : 0
   const rows = data ? (all ? data.rows : data.rows.filter((row) => row.state !== 'same')) : []
   const source = providerName(pair.source)
@@ -125,6 +132,12 @@ export function ComparePanel({
               <p className="mt-2">
                 Close this dialog and reconnect {reconnect} under Connections, then select Check
                 now.
+              </p>
+            ) : checkingSelf || waiting ? (
+              <p role="status" className="mt-2">
+                {checkingSelf
+                  ? 'This pair is being checked. The comparison appears when the check finishes.'
+                  : 'This pair will be checked when the running action finishes.'}
               </p>
             ) : (
               <>
