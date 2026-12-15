@@ -1,0 +1,116 @@
+'use client'
+
+import * as React from 'react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+
+import { Artwork } from '@/components/artwork'
+import { NavArrowLeft } from '@/components/icons'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { refreshBridge, useBridge } from '@/hooks/use-bridge'
+import { useStatus } from '@/hooks/use-status'
+import { buildEntries, findEntry } from '@/lib/entries'
+import { restoreLostFocus } from '@/lib/focus'
+import { DownloadDetail } from './download-detail'
+import { PairDetail } from './pair-detail'
+
+export function BackLink() {
+  return (
+    <Link href="/" className="back-link">
+      <NavArrowLeft className="size-4" />
+      Playlists
+    </Link>
+  )
+}
+
+/** The top of a playlist's page: cover, name, facts, then its actions. */
+export function PlaylistHead({
+  name,
+  artwork,
+  children,
+  actions,
+}: {
+  name: string
+  artwork?: string
+  /** The lines under the name. */
+  children: React.ReactNode
+  actions: React.ReactNode
+}) {
+  return (
+    <header className="playlist-head">
+      <Artwork src={artwork} className="size-24 rounded-md sm:size-32" />
+      <div className="min-w-0 flex-1">
+        <h1 className="page-title wrap-anywhere">{name}</h1>
+        {children}
+        <div className="playlist-actions">{actions}</div>
+      </div>
+    </header>
+  )
+}
+
+export function PlaylistPage() {
+  const params = useSearchParams()
+  const asked = { pair: params.get('pair'), url: params.get('url') }
+  const status = useStatus()
+  const bridge = useBridge(true)
+  const entries = React.useMemo(
+    () =>
+      buildEntries(
+        status.data?.playlists ?? [],
+        bridge.snapshot?.pairs ?? [],
+        bridge.snapshot?.plans ?? [],
+      ),
+    [status.data, bridge.snapshot],
+  )
+  const entry = findEntry(entries, asked)
+  // A synced playlist is read from the sync state, a downloaded one from the downloader's.
+  const failed = asked.pair
+    ? bridge.snapshot
+      ? ''
+      : bridge.error
+    : status.data
+      ? ''
+      : status.error
+  const loading = asked.pair ? !bridge.snapshot && !bridge.error : status.loading
+
+  if (entry?.pair && bridge.snapshot)
+    return <PairDetail entry={entry} pair={entry.pair} snapshot={bridge.snapshot} />
+  if (entry?.playlist) return <DownloadDetail entry={entry} playlist={entry.playlist} />
+
+  return (
+    <div className="page page-wide">
+      <BackLink />
+      {loading ? (
+        <div className="playlist-head" aria-busy="true" aria-label="Loading playlist">
+          <Skeleton className="size-24 sm:size-32" />
+          <div className="flex-1 space-y-3">
+            <Skeleton className="h-7 w-3/5" />
+            <Skeleton className="h-4 w-2/5" />
+          </div>
+        </div>
+      ) : failed ? (
+        <div className="empty-state" role="alert">
+          <p className="empty-title">This playlist could not be loaded</p>
+          <p>{failed}</p>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void Promise.all([refreshBridge(), status.refresh()]).then(restoreLostFocus)
+            }
+          >
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <div className="empty-state">
+          <p className="empty-title">This playlist is no longer here</p>
+          <p>It was removed, or the link is out of date.</p>
+          <Button asChild variant="secondary">
+            <Link href="/">Open Playlists</Link>
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -199,7 +199,7 @@ export function PairForm({
         onSaved('Pair created.', created.id)
       }
     } catch (err) {
-      setError(actionError(err, pair ? 'The options were not saved.' : 'The pair was not created.'))
+      setError(actionError(err, pair ? 'The options were not saved.' : 'The sync was not set up.'))
     } finally {
       setBusy(false)
     }
@@ -213,15 +213,13 @@ export function PairForm({
     >
       <DialogContent busy={busy} className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>
-            {pair ? `Options for “${pair.name}”` : 'Create a playlist pair'}
-          </DialogTitle>
+          <DialogTitle>{pair ? `Options for “${pair.name}”` : 'Sync two playlists'}</DialogTitle>
           <DialogDescription>
             {pair ? (
               <>
                 <span translate="no">{providerName(pair.source)}</span> leads,{' '}
                 <span translate="no">{providerName(destination)}</span> follows. To change the
-                playlists or the direction, remove this pair and create a new one.
+                playlists or the direction, remove this sync and add the playlists again.
               </>
             ) : (
               'One playlist leads and the other follows. The leading playlist is only written to when you replace an entry yourself.'
@@ -451,10 +449,10 @@ export function PairForm({
                 label="Download the Apple Music playlist"
                 description={
                   <>
-                    Adds it to Library, so its tracks are downloaded and its <code>.m3u8</code> file
-                    is rewritten whenever the playlist changes.
+                    Adds it to the downloads, so its tracks are downloaded and its{' '}
+                    <code>.m3u8</code> file is rewritten whenever the playlist changes.
                     {pair?.downloadUrl
-                      ? ' Turning this off stops playlist sync from starting downloads. To stop downloading the playlist, remove it in Library.'
+                      ? ' Turning this off stops playlist sync from starting downloads. To stop downloading the playlist, remove the sync, then remove the playlist.'
                       : null}
                   </>
                 }
@@ -491,7 +489,7 @@ export function PairForm({
               busy={held || (!pair && (loading || Boolean(loadError)))}
               aria-describedby={held && pair ? 'form-held' : undefined}
             >
-              {busy ? (pair ? 'Saving…' : 'Creating…') : pair ? 'Save options' : 'Create pair'}
+              {busy ? (pair ? 'Saving…' : 'Starting…') : pair ? 'Save options' : 'Start syncing'}
             </Button>
           </DialogFooter>
         </form>

@@ -85,8 +85,7 @@ function DialogContent({
         }}
         className={cn(
           // A column: the header and the footer keep their place, and the part
-          // between them scrolls. That part is a DialogBody, or the list of a
-          // Review or Compare dialog (`.review-scroll`).
+          // between them scrolls. That part is a DialogBody.
           'dialog fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-1rem)] lg:max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-5',
           'overflow-hidden rounded-lg outline-none bg-popover p-5 text-popover-foreground sm:p-6',
           'duration-200 ease-standard data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.98]',

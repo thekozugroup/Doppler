@@ -48,7 +48,7 @@ const autoMode = (value: unknown): Pair['auto'] =>
 async function linkDownload(pair: Pair, url: string | undefined): Promise<string> {
   if (!url)
     throw new Error(
-      'Apple Music did not give this playlist an address the downloader can use. Share the playlist in Apple Music, then add its link in Library.',
+      'Apple Music did not give this playlist an address the downloader can use. Share the playlist in Apple Music, then add its link with Add playlist.',
     )
   await addPlaylistUrl(url)
   const name = pair.source === 'apple' ? pair.sourceName : pair.destinationName
@@ -199,6 +199,8 @@ export async function POST(request: Request) {
             auto: autoMode(body.auto),
             eraCheck: body.eraCheck !== false,
           }
+          const cover = (source === 'apple' ? from : to).artwork || from.artwork || to.artwork
+          if (cover) pair.artwork = cover
           if (body.download === true)
             pair.downloadUrl = await linkDownload(pair, (source === 'apple' ? from : to).url)
           state.pairs.push(pair)

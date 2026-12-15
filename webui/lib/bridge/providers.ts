@@ -1,3 +1,4 @@
+import { artworkUrl } from './artwork.ts'
 import { unreachable } from './errors.ts'
 import type { Credentials } from './storage.ts'
 import { readCredentials, saveCredentials } from './storage.ts'
@@ -24,6 +25,7 @@ type AppleItem = {
     trackCount?: number
     albumName?: string
     releaseDate?: string
+    artwork?: { url?: string }
     playParams?: { globalId?: string }
   }
   relationships?: { catalog?: { data?: AppleItem[] } }
@@ -67,7 +69,7 @@ async function requestJson<T>(service: string, url: string, init: RequestInit): 
     }
     if (response.status === 401 || response.status === 403)
       throw new Error(
-        `${service} refused access. Disconnect and reconnect it on the Playlist sync page, and allow the playlist permissions it asks for.`,
+        `${service} refused access. Disconnect and reconnect it in Settings, and allow the playlist permissions it asks for.`,
       )
     if (response.status === 429)
       throw new Error(
@@ -100,6 +102,7 @@ function appleTrack(item: AppleItem, entry = false): Track {
     duration: attributes.durationInMillis ? attributes.durationInMillis / 1000 : undefined,
     album: attributes.albumName,
     releaseDate: attributes.releaseDate,
+    artwork: artworkUrl(attributes.artwork?.url),
   }
   if (entry) track.entryId = item.id
   return track
@@ -165,6 +168,7 @@ export class AppleProvider implements MusicProvider {
         name,
         editable: p.attributes?.canEdit === true,
         count: p.attributes?.trackCount,
+        artwork: artworkUrl(p.attributes?.artwork?.url, 320),
         // A shared playlist has a catalog address; a private one is reachable
         // only through the library path, which needs the downloader's cookies.
         url:
@@ -224,6 +228,7 @@ type YouTubeItem = {
     channelTitle?: string
     videoOwnerChannelTitle?: string
     resourceId?: { videoId?: string }
+    thumbnails?: Record<string, { url?: string } | undefined>
   }
   contentDetails?: { itemCount?: number; videoId?: string; duration?: string }
 }
@@ -264,6 +269,8 @@ function isoSeconds(value?: string): number | undefined {
   return Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0)
 }
 type YouTubePage = { items?: YouTubeItem[]; nextPageToken?: string }
+const youtubeArtwork = (item: YouTubeItem) =>
+  artworkUrl((item.snippet?.thumbnails?.medium || item.snippet?.thumbnails?.default)?.url)
 function youtubeTrack(item: YouTubeItem): Track {
   const title = item.snippet?.title || 'Unavailable track'
   // Do not invent an artist from arbitrary video titles. The review handles uncertainty.
@@ -278,6 +285,7 @@ function youtubeTrack(item: YouTubeItem): Track {
         / - Topic$/,
         '',
       ),
+    artwork: youtubeArtwork(item),
   }
 }
 export async function refreshYoutube(): Promise<NonNullable<Credentials['youtube']>> {
@@ -401,6 +409,7 @@ export class YoutubeProvider implements MusicProvider {
       name: p.snippet?.title || 'Untitled playlist',
       editable: true,
       count: p.contentDetails?.itemCount,
+      artwork: youtubeArtwork(p),
     }))
   }
   async tracks(id: string): Promise<Track[]> {

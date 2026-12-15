@@ -1,0 +1,229 @@
+'use client'
+
+import * as React from 'react'
+import Link from 'next/link'
+import { toast } from 'sonner'
+
+import { SettingGroup } from '@/components/setting-row'
+import { ConnectionPanel } from '@/components/sync/connection-panel'
+import { VerifierPanel } from '@/components/sync/verifier-panel'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { refreshBridge, useBridge } from '@/hooks/use-bridge'
+import { useStatus } from '@/hooks/use-status'
+import { whileRetrying } from '@/lib/api'
+import { providerName, type Provider } from '@/lib/bridge/types'
+import { restoreLostFocus } from '@/lib/focus'
+import { formatCount } from '@/lib/format'
+import { notifyError, notifySuccess } from '@/lib/notify'
+import { cn } from '@/lib/utils'
+
+/** Why connecting YouTube Music did not finish, by the code the sign-in callback sends. */
+const CONNECTION_ERRORS: Record<string, string> = {
+  cancelled: 'Google sign-in was cancelled. YouTube Music is not connected.',
+  'no-code': 'Google did not return an authorization code. Try connecting again.',
+  expired: 'The Google sign-in took too long and expired. Connect YouTube Music again.',
+  failed: 'YouTube Music sign-in did not finish. Try connecting again.',
+}
+
+function Row({
+  name,
+  tone,
+  state,
+  children,
+}: {
+  name: string
+  tone: string
+  state: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="connection">
+      <div className="min-w-0 flex-1">
+        <p className="text-subhead" translate="no">
+          {name}
+        </p>
+        <p className={cn('status mt-0.5 flex w-full min-w-0', tone)}>
+          <span className="truncate">{state}</span>
+        </p>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/** Whether the downloader is working and signed in. */
+export function StatusGroup() {
+  const { data, error, unreachable } = useStatus()
+  const running = data?.summary.running ?? 0
+  return (
+    <SettingGroup title="Status">
+      {!data && !error ? (
+        <Skeleton className="my-3 h-24" />
+      ) : (
+        <>
+          <Row
+            name="Downloader"
+            tone={
+              error || !data?.downloader.alive
+                ? 'status-bad'
+                : running > 0
+                  ? 'status-busy'
+                  : 'status-ok'
+            }
+            state={
+              error
+                ? unreachable
+                  ? 'Web UI unreachable'
+                  : 'Status unavailable'
+                : !data?.downloader.alive
+                  ? 'Offline'
+                  : running > 0
+                    ? `Downloading ${formatCount(running, 'playlist')}`
+                    : 'Ready'
+            }
+          >
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/activity">
+                Open log<span className="sr-only"> of the downloader</span>
+              </Link>
+            </Button>
+          </Row>
+          {data ? (
+            <Row
+              name="Apple Music sign-in for downloads"
+              tone={data.cookies.exists && !data.cookies.expired ? 'status-ok' : 'status-bad'}
+              state={
+                !data.cookies.exists ? 'Required' : data.cookies.expired ? 'Expired' : 'Signed in'
+              }
+            >
+              <Button
+                asChild
+                variant={data.cookies.exists && !data.cookies.expired ? 'ghost' : 'secondary'}
+                size="sm"
+              >
+                <Link href="/account">
+                  {data.cookies.exists ? 'Replace' : 'Set up'}
+                  <span className="sr-only"> Apple Music sign-in</span>
+                </Link>
+              </Button>
+            </Row>
+          ) : null}
+        </>
+      )}
+    </SettingGroup>
+  )
+}
+
+type Panel = { kind: 'connect'; provider: Provider } | { kind: 'verifier' }
+
+/** The connections playlist sync works through, and the verifier model. */
+export function ServicesGroup() {
+  const { snapshot, error } = useBridge(true)
+  const [panel, setPanel] = React.useState<Panel | null>(null)
+
+  React.useEffect(() => {
+    const query = new URLSearchParams(window.location.search)
+    // The callback sends a code, never a sentence, so a link cannot put words on this page.
+    const failed = query.get('connectionError')
+    if (failed) notifyError(CONNECTION_ERRORS[failed] || CONNECTION_ERRORS.failed)
+    else if (query.get('connected')) toast.success('YouTube Music is connected.')
+    if (failed || query.get('connected')) window.history.replaceState(null, '', '/settings')
+  }, [])
+
+  const saved = (text: string) => {
+    setPanel(null)
+    notifySuccess(text)
+    void refreshBridge().then(restoreLostFocus)
+  }
+
+  return (
+    <SettingGroup
+      id="services"
+      title="Sync services"
+      description="Playlist sync reads and changes playlists through these connections. The verifier model is optional: it checks that each track is the original release."
+    >
+      {!snapshot && error ? (
+        <div role="alert" className="py-3.5">
+          <p className="form-error">{error}</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-3"
+            onClick={() => void refreshBridge().then(restoreLostFocus)}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : !snapshot ? (
+        <Skeleton className="my-3 h-36" />
+      ) : (
+        <>
+          {error ? (
+            <p role="alert" className="row-error py-2">
+              Not updating. {whileRetrying(error)}
+            </p>
+          ) : null}
+          {(['apple', 'youtube'] as const).map((provider) => {
+            const connected = snapshot.connections[provider]
+            return (
+              <Row
+                key={provider}
+                name={providerName(provider)}
+                tone={connected ? 'status-ok' : ''}
+                state={connected ? 'Connected' : 'Not connected'}
+              >
+                <Button
+                  variant={connected ? 'ghost' : 'secondary'}
+                  size="sm"
+                  aria-label={`${connected ? 'Manage' : 'Connect'} ${providerName(provider)}`}
+                  onClick={() => setPanel({ kind: 'connect', provider })}
+                >
+                  {connected ? 'Manage' : 'Connect'}
+                </Button>
+              </Row>
+            )
+          })}
+          <Row
+            name="Verifier model"
+            tone={snapshot.ai.enabled ? 'status-ok' : ''}
+            state={snapshot.ai.enabled ? snapshot.ai.model : 'Off. Built-in rules only'}
+          >
+            <Button
+              variant={snapshot.ai.baseUrl ? 'ghost' : 'secondary'}
+              size="sm"
+              aria-label={`${snapshot.ai.baseUrl ? 'Manage' : 'Set up'} verifier model`}
+              onClick={() => setPanel({ kind: 'verifier' })}
+            >
+              {snapshot.ai.baseUrl ? 'Manage' : 'Set up'}
+            </Button>
+          </Row>
+        </>
+      )}
+
+      {panel?.kind === 'connect' && snapshot ? (
+        <ConnectionPanel
+          provider={panel.provider}
+          connected={snapshot.connections[panel.provider]}
+          youtubeConfigured={snapshot.youtubeConfigured}
+          onClose={() => setPanel(null)}
+          onChanged={saved}
+        />
+      ) : null}
+      {panel?.kind === 'verifier' && snapshot ? (
+        <VerifierPanel
+          status={snapshot.ai}
+          presets={snapshot.presets}
+          onClose={() => setPanel(null)}
+          onSaved={(enabled) =>
+            saved(
+              enabled
+                ? 'Verifier model saved. It is used from the next check.'
+                : 'Verifier model saved. It is off, so checks use the built-in rules only.',
+            )
+          }
+        />
+      ) : null}
+    </SettingGroup>
+  )
+}

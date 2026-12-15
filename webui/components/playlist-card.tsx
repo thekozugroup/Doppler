@@ -1,0 +1,61 @@
+import Link from 'next/link'
+
+import { Artwork } from '@/components/artwork'
+import { ArrowRight, NavArrowRight } from '@/components/icons'
+import { otherProvider, providerName } from '@/lib/bridge/types'
+import { entryStatus, type Entry } from '@/lib/entries'
+import { formatCount } from '@/lib/format'
+import { cn } from '@/lib/utils'
+
+/*
+ * One playlist on the Playlists page: its cover, its name, where it lives,
+ * and one status. The whole card opens the playlist.
+ */
+export function PlaylistCard({ entry, offline }: { entry: Entry; offline: boolean }) {
+  const { pair, playlist } = entry
+  const status = entryStatus(entry, offline)
+  const count = pair?.trackCount ?? playlist?.songCount
+  const progress = playlist?.status === 'running' && !offline ? playlist.progress : null
+  return (
+    <li>
+      <Link href={entry.href} className="playlist-card">
+        <Artwork src={entry.artwork} className="size-14 sm:size-16" />
+        <span className="min-w-0">
+          <span className="block truncate text-callout">{entry.name}</span>
+          <span className="card-facts">
+            {pair ? (
+              <span className="inline-flex items-center gap-1.5" translate="no">
+                {providerName(pair.source)}
+                <ArrowRight className="size-3" aria-label="to" />
+                {providerName(otherProvider(pair.source))}
+              </span>
+            ) : (
+              <span translate="no">Apple Music</span>
+            )}
+            {count ? <span className="tnum">{formatCount(count, 'track')}</span> : null}
+            {playlist?.status === 'complete' || playlist?.status === 'partial' ? (
+              <span>Downloaded</span>
+            ) : null}
+          </span>
+          {progress && progress.total > 0 ? (
+            <span
+              className="mt-2 block h-1 max-w-xs overflow-hidden rounded-full bg-secondary"
+              role="progressbar"
+              aria-valuenow={progress.current}
+              aria-valuemin={0}
+              aria-valuemax={progress.total}
+              aria-label={`${entry.name} download progress`}
+            >
+              <span
+                className="block h-full rounded-full bg-brand transition-[width] duration-200 ease-standard"
+                style={{ width: `${Math.min(100, (progress.current / progress.total) * 100)}%` }}
+              />
+            </span>
+          ) : null}
+        </span>
+        <span className={cn('status card-status', status.tone)}>{status.label}</span>
+        <NavArrowRight className="card-arrow" />
+      </Link>
+    </li>
+  )
+}

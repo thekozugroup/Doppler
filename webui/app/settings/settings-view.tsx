@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { ServicesGroup, StatusGroup } from './services'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -294,7 +295,7 @@ export function SettingsPage() {
 
   if (loadError) {
     return (
-      <div className="page">
+      <div className="page page-wide">
         <PageHeader title="Settings" />
         <div className="empty-state" role="alert">
           <p className="empty-title">Settings could not be loaded</p>
@@ -303,6 +304,8 @@ export function SettingsPage() {
             Try again
           </Button>
         </div>
+        <StatusGroup />
+        <ServicesGroup />
       </div>
     )
   }
@@ -337,6 +340,9 @@ export function SettingsPage() {
           {SAVE_LABEL[saveState]}
         </p>
       </PageHeader>
+
+      <StatusGroup />
+      <ServicesGroup />
 
       <SettingGroup title="Schedule">
         <SettingRow

@@ -3,16 +3,16 @@
 import * as React from 'react'
 import { inOrder } from '@/lib/status'
 import { errorMessage } from '@/lib/api'
-import { changeCount, problemCount, readBridge, type Snapshot } from '@/app/sync/api'
+import { changeCount, problemCount, readBridge, type Snapshot } from '@/components/sync/api'
 
 /*
  * One copy of the playlist-sync state and one polling loop, shared by the
- * Playlist sync page and the marker in the navigation. It follows the same
+ * pages that show it and the marker in the navigation. It follows the same
  * pattern as use-status: the state lives in this module, the first subscriber
  * starts the loop and the last one stops it.
  *
  * With only the navigation subscribed it reads once a minute. While the
- * Playlist sync page is open it reads every 15 seconds.
+ * page that shows the state is open it reads every 15 seconds.
  */
 
 const PAGE_MS = 15_000

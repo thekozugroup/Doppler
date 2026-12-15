@@ -1,9 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowRight, Refresh, Spinner, WarningTriangle } from '@/components/icons'
+import { Artwork } from '@/components/artwork'
+import { ArrowRight, Spinner, WarningTriangle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Select,
   SelectContent,
@@ -11,14 +11,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { releaseLine } from '@/lib/bridge/era'
 import {
   additionReady,
@@ -55,9 +47,7 @@ const ISSUE_GROUPS: Array<{ kind: Issue['kind']; title: string; help: string }> 
   },
 ]
 
-interface ReviewHandlers {
-  onClose(): void
-  onRecheck(): void
+export interface ReviewHandlers {
   onApply(): void
   onChoose(match: Match, index: number, targetId: string): void
   onAccept(match: Match, index: number): void
@@ -93,7 +83,10 @@ function Addition({
   const choosing = busy === `choose:${index}`
   return (
     <li className="review-row" data-row={`add:${match.source.id}:${index}`}>
-      <TrackText track={match.source} />
+      <div className="review-track">
+        <Artwork src={match.source.artwork || match.target?.artwork} className="size-10" />
+        <TrackText track={match.source} />
+      </div>
       <div className="review-target">
         {match.target && !choosable ? (
           <p className="track-meta flex items-start gap-1.5">
@@ -196,17 +189,20 @@ function Problem({
   const known = issue.was || issue.now
   return (
     <li className="review-row" data-row={`issue:${issue.id}`}>
-      <div className="min-w-0">
-        <TrackText
-          track={issue.kind === 'changed' ? issue.now : known}
-          fallback="Unknown entry. It was already unavailable at the first check."
-        />
-        <p className="track-meta mt-1">
-          <span translate="no">{providerName(service)}</span> playlist, position{' '}
-          <span className="tnum">{issue.position + 1}</span>
-          {issue.kind === 'changed' && issue.was ? <> · was {candidateLabel(issue.was)}</> : null}
-        </p>
-        <VerdictNote verdict={issue.verdict} />
+      <div className="review-track">
+        <Artwork src={(issue.now || issue.was)?.artwork} className="size-10" />
+        <div className="min-w-0">
+          <TrackText
+            track={issue.kind === 'changed' ? issue.now : known}
+            fallback="Unknown entry. It was already unavailable at the first check."
+          />
+          <p className="track-meta mt-1">
+            <span translate="no">{providerName(service)}</span> playlist, position{' '}
+            <span className="tnum">{issue.position + 1}</span>
+            {issue.kind === 'changed' && issue.was ? <> · was {candidateLabel(issue.was)}</> : null}
+          </p>
+          <VerdictNote verdict={issue.verdict} />
+        </div>
       </div>
       <div className="review-target">
         <div className="review-actions">
@@ -298,14 +294,22 @@ function Problem({
   )
 }
 
-export function ReviewPanel({
+/** How many decisions each list holds, for the links at the top of the page. */
+export const ISSUE_TITLES = Object.fromEntries(
+  ISSUE_GROUPS.map((group) => [group.kind, group.title]),
+) as Record<Issue['kind'], string>
+
+/*
+ * The changes a check proposed and the problems it found, each kind as its
+ * own list. Every row puts its decision in the same place with the same two
+ * buttons: the action first, then the way to leave the track as it is.
+ */
+export function Review({
   plan,
   pair,
   error,
   note,
   busy,
-  held,
-  checkingSelf,
   reconnect,
   handlers,
 }: {
@@ -313,15 +317,12 @@ export function ReviewPanel({
   pair: Pair
   /** The services to reconnect before anything can be checked or applied. Empty when both are connected. */
   reconnect: string
+  /** What the last action here failed with. */
   error: string
-  /** The outcome of the last action taken in this dialog, e.g. a replacement. */
+  /** The outcome of the last action taken here, e.g. a replacement. */
   note: string
-  /** The action running that was started in this dialog. */
+  /** The action running on this page, if any. Row actions are named `kind:row`. */
   busy: string
-  /** Something started on the page is running, such as a check of another pair. Actions here wait for it; closing does not. */
-  held: boolean
-  /** The held action is a check of this same pair. */
-  checkingSelf: boolean
   handlers: ReviewHandlers
 }) {
   const destination = providerName(otherProvider(pair.source))
@@ -330,7 +331,6 @@ export function ReviewPanel({
   const undecided = plan.additions.filter((match) => !additionReady(match)).length
   const fresh = Date.now() - Date.parse(plan.createdAt) <= PLAN_MAX_AGE_MS
   const applicable = plan.state === 'pending' && fresh && !plan.blocked && !undecided && changes > 0
-  const [tab, setTab] = React.useState(changes || !issues.length ? 'changes' : 'problems')
   const working = Boolean(busy)
   const ready = !reconnect
   // A track skipped or kept is remembered and not offered again. How to undo
@@ -363,24 +363,27 @@ export function ReviewPanel({
   // offered for them. The rows stay usable.
   const aged = !stale && !fresh
   // What the rows see as "something is running": their controls are held.
-  const rowBusy = busy || (stale ? 'stale' : held ? 'held' : '')
+  const rowBusy = busy || (stale ? 'stale' : '')
   // An action can remove the control that was used, or its whole row, taking
   // keyboard focus with it. Focus then goes to the next control in the same
-  // row, or to the row that took its place, and only failing those to the dialog.
-  const body = React.useRef<HTMLDivElement>(null)
-  // Where the whole dialog scrolls, what an action reported can be above what
-  // is in view. It is brought into view, so the action is seen to have answered.
+  // row, or to the row that took its place, and only failing those to the
+  // heading of this section.
+  const root = React.useRef<HTMLElement>(null)
+  const heading = React.useRef<HTMLHeadingElement>(null)
+  const notes = React.useRef<HTMLDivElement>(null)
+  // What an action reported can be above what is in view. It is brought into
+  // view, so the action is seen to have answered.
   const failure = React.useRef<HTMLParagraphElement>(null)
   React.useEffect(() => {
     if (error) failure.current?.scrollIntoView({ block: 'nearest' })
-    else if (note || remembered) body.current?.scrollIntoView({ block: 'nearest' })
+    else if (note || remembered) notes.current?.scrollIntoView({ block: 'nearest' })
   }, [error, note, remembered])
   const acted = React.useRef<{ key: string; index: number } | null>(null)
   const wasBusy = React.useRef(false)
   React.useEffect(() => {
-    const dialog = body.current?.closest<HTMLElement>('[role="dialog"]')
-    if (!dialog) return
-    const rows = () => [...dialog.querySelectorAll<HTMLElement>('[data-row]')]
+    const section = root.current
+    if (!section) return
+    const rows = () => [...section.querySelectorAll<HTMLElement>('[data-row]')]
     if (busy) {
       // Noted once, as the action starts. The list is read again while the
       // action is still running, and by then the control may be gone.
@@ -392,157 +395,140 @@ export function ReviewPanel({
       return
     }
     // Only as an action ends. The list is also read again every few seconds,
-    // and that must not move focus or scroll the list.
+    // and that must not move focus or scroll the page.
     if (!wasBusy.current) return
     wasBusy.current = false
-    if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return
     const last = acted.current
     acted.current = null
+    // Focus is moved only if the action took it away from a row here.
+    const focused = document.activeElement
+    if (!last || (focused && focused !== document.body)) return
     const list = rows()
-    const row = last
-      ? list.find((item) => item.dataset.row === last.key) ||
-        list[Math.min(last.index, list.length - 1)]
-      : undefined
+    const row =
+      list.find((item) => item.dataset.row === last.key) ||
+      list[Math.min(last.index, list.length - 1)]
     const control = row?.querySelector<HTMLElement>('button, [role="combobox"]')
-    ;(control || dialog).focus()
+    ;(control || heading.current)?.focus()
   }, [busy, plan])
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !working) handlers.onClose()
-      }}
-    >
-      <DialogContent busy={working} className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Review “{pair.name}”</DialogTitle>
-          <DialogDescription>
+    <section ref={root} aria-labelledby="decisions-title" className="scroll-mt-20" id="decisions">
+      <div className="section-bar">
+        <div>
+          <h2 id="decisions-title" ref={heading} tabIndex={-1} className="section-title">
+            Changes and decisions
+          </h2>
+          <p className="section-note mt-1">
             <span translate="no">{providerName(pair.source)}</span> leads,{' '}
-            <span translate="no">{destination}</span> follows. Applying changes writes to{' '}
+            <span translate="no">{destination}</span> follows. Applying writes to{' '}
             <span translate="no">{destination}</span> only.
-          </DialogDescription>
-        </DialogHeader>
-        {/* Always in the dialog, so a note that appears after an action is announced. */}
-        <div ref={body} role="status" className="scroll-mt-14 space-y-2 empty:hidden">
-          {plan.blocked ? <p className="inline-note">{plan.blocked}</p> : null}
-          {plan.removalsHeld ? (
-            <p className="inline-note">
-              Removals are held back: an unavailable entry on the leading playlist could not be
-              identified, so a track on the following playlist may still belong to it.
-            </p>
-          ) : null}
-          {plan.verifierError ? (
-            <p className="inline-note">
-              The verifier model was not used for this check, so only the built-in rules ran.{' '}
-              {plan.verifierError}
-            </p>
-          ) : null}
-          {note ? <p className="inline-note">{note}</p> : null}
-          {held ? (
-            <p id="review-held" className="inline-note">
-              {checkingSelf
-                ? 'This pair is being checked. The list updates when the check finishes.'
-                : 'Another action is running. You can decide on tracks when it finishes.'}
-            </p>
-          ) : null}
-          {remembered ? (
-            <p className="form-help">
-              A track you skipped or kept is not offered again. To undo that, open Change options
-              for this pair and forget its remembered decisions.
-            </p>
-          ) : null}
+          </p>
         </div>
-        {/* What just failed comes first; an older stored error must not hide it. */}
-        {error ? (
-          <p ref={failure} role="alert" className="form-error scroll-mt-14">
-            {error}
+      </div>
+      {/* Always here, so a note that appears after an action is announced. */}
+      <div ref={notes} role="status" className="mb-4 scroll-mt-20 space-y-2 empty:hidden">
+        {plan.blocked ? <p className="inline-note">{plan.blocked}</p> : null}
+        {plan.removalsHeld ? (
+          <p className="inline-note">
+            Removals are held back: an unavailable entry on the leading playlist could not be
+            identified, so a track on the following playlist may still belong to it.
           </p>
         ) : null}
-        {plan.error && plan.error !== error ? <p className="form-error">{plan.error}</p> : null}
-        <Tabs value={tab} onValueChange={setTab} className="review-body">
-          <TabsList aria-label="What to review">
-            <TabsTrigger value="changes">
-              Changes <span className="tab-count">{changes}</span>
-            </TabsTrigger>
-            <TabsTrigger value="problems">
-              Problems <span className="tab-count">{issues.length}</span>
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="changes" className="review-scroll">
-            {changes ? null : (
-              <p className="review-empty">
-                Nothing to add or remove. Both playlists hold the same{' '}
-                {formatCount(plan.unchanged, 'track')}.
-              </p>
-            )}
-            {plan.additions.length > 0 ? (
-              <section aria-labelledby="add-title">
-                <h3 id="add-title" className="review-heading">
-                  Add to <span translate="no">{destination}</span>
-                  <span className="tab-count">{plan.additions.length}</span>
-                </h3>
-                <ul>
-                  {plan.additions.map((match, index) => (
-                    <Addition
-                      key={`${match.source.id}-${index}`}
-                      match={match}
-                      index={index}
-                      busy={rowBusy}
-                      handlers={rowHandlers}
-                    />
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            {plan.removals.length > 0 ? (
-              <section aria-labelledby="remove-title">
-                <h3 id="remove-title" className="review-heading">
-                  Remove from <span translate="no">{destination}</span>
-                  <span className="tab-count">{plan.removals.length}</span>
-                </h3>
-                <ul>
-                  {plan.removals.map((track, index) => (
-                    <li className="review-row" key={`${track.id}-${index}`}>
-                      <TrackText track={track} />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-          </TabsContent>
-          <TabsContent value="problems" className="review-scroll">
-            {issues.length ? null : <p className="review-empty">No problems to decide on.</p>}
-            {ISSUE_GROUPS.map((group) => {
-              const items = issues.filter((issue) => issue.kind === group.kind)
-              if (!items.length) return null
-              return (
-                <section key={group.kind} aria-labelledby={`issues-${group.kind}`}>
-                  <h3 id={`issues-${group.kind}`} className="review-heading">
-                    {group.title}
-                    <span className="tab-count">{items.length}</span>
-                  </h3>
-                  <p className="form-help pb-3">{group.help}</p>
-                  <ul>
-                    {items.map((issue) => (
-                      <Problem
-                        key={issue.id}
-                        issue={issue}
-                        pair={pair}
-                        busy={rowBusy}
-                        handlers={rowHandlers}
-                      />
-                    ))}
-                  </ul>
-                </section>
-              )
-            })}
-          </TabsContent>
-        </Tabs>
-        <DialogFooter>
+        {plan.verifierError ? (
+          <p className="inline-note">
+            The verifier model was not used for this check, so only the built-in rules ran.{' '}
+            {plan.verifierError}
+          </p>
+        ) : null}
+        {note ? <p className="inline-note">{note}</p> : null}
+        {remembered ? (
+          <p className="form-help">
+            A track you skipped or kept is not offered again. To undo that, open Sync options and
+            forget the remembered decisions.
+          </p>
+        ) : null}
+      </div>
+      {/* What just failed comes first; an older stored error must not hide it. */}
+      {error ? (
+        <p ref={failure} role="alert" className="form-error mb-4 scroll-mt-20">
+          {error}
+        </p>
+      ) : null}
+      {plan.error && plan.error !== error ? <p className="form-error mb-4">{plan.error}</p> : null}
+
+      <div className="decision-lists">
+        {plan.additions.length > 0 ? (
+          <section aria-labelledby="add-title">
+            <h3 id="add-title" className="review-heading">
+              Add to <span translate="no">{destination}</span>
+              <span className="tab-count">{plan.additions.length}</span>
+            </h3>
+            <ul className="group-list">
+              {plan.additions.map((match, index) => (
+                <Addition
+                  key={`${match.source.id}-${index}`}
+                  match={match}
+                  index={index}
+                  busy={rowBusy}
+                  handlers={rowHandlers}
+                />
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        {plan.removals.length > 0 ? (
+          <section aria-labelledby="remove-title">
+            <h3 id="remove-title" className="review-heading">
+              Remove from <span translate="no">{destination}</span>
+              <span className="tab-count">{plan.removals.length}</span>
+            </h3>
+            <p className="form-help pb-3">
+              No longer on <span translate="no">{providerName(pair.source)}</span>. To keep one, add
+              it back there, then select Check now.
+            </p>
+            <ul className="group-list">
+              {plan.removals.map((track, index) => (
+                <li className="review-row" key={`${track.id}-${index}`}>
+                  <div className="review-track">
+                    <Artwork src={track.artwork} className="size-10" />
+                    <TrackText track={track} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        {ISSUE_GROUPS.map((group) => {
+          const items = issues.filter((issue) => issue.kind === group.kind)
+          if (!items.length) return null
+          return (
+            <section key={group.kind} aria-labelledby={`issues-${group.kind}`}>
+              <h3 id={`issues-${group.kind}`} className="review-heading">
+                {group.title}
+                <span className="tab-count">{items.length}</span>
+              </h3>
+              <p className="form-help pb-3">{group.help}</p>
+              <ul className="group-list">
+                {items.map((issue) => (
+                  <Problem
+                    key={issue.id}
+                    issue={issue}
+                    pair={pair}
+                    busy={rowBusy}
+                    handlers={rowHandlers}
+                  />
+                ))}
+              </ul>
+            </section>
+          )
+        })}
+      </div>
+
+      {changes > 0 ? (
+        <div className="apply-bar">
           {/* The reason Apply is unavailable, next to the button it explains. */}
-          <p id="apply-note" className="track-meta mr-auto tnum">
+          <p id="apply-note" className="track-meta tnum">
             {!ready
-              ? `Close this dialog and reconnect ${reconnect} under Connections to check or apply.`
+              ? `Reconnect ${reconnect} in Settings to check or apply.`
               : stale
                 ? 'These changes are out of date. Select Check now.'
                 : aged
@@ -554,27 +540,15 @@ export function ReviewPanel({
                       : `${formatCount(plan.unchanged, 'track')} already the same on both.`}
           </p>
           <Button
-            variant="secondary"
-            busy={working || held || !ready}
-            pending={busy === 'recheck'}
-            aria-describedby={!ready ? 'apply-note' : held ? 'review-held' : undefined}
-            onClick={handlers.onRecheck}
+            busy={working || !applicable || !ready}
+            pending={busy === 'apply'}
+            aria-describedby="apply-note"
+            onClick={handlers.onApply}
           >
-            {busy === 'recheck' ? null : <Refresh />}
-            {busy === 'recheck' ? 'Checking…' : 'Check now'}
+            {busy === 'apply' ? 'Applying…' : `Apply ${formatCount(changes, 'change')}`}
           </Button>
-          {changes > 0 ? (
-            <Button
-              busy={working || held || !applicable || !ready}
-              pending={busy === 'apply'}
-              aria-describedby={held ? 'apply-note review-held' : 'apply-note'}
-              onClick={handlers.onApply}
-            >
-              {busy === 'apply' ? 'Applying…' : `Apply ${formatCount(changes, 'change')}`}
-            </Button>
-          ) : null}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+      ) : null}
+    </section>
   )
 }

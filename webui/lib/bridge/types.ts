@@ -14,12 +14,15 @@ export interface Track {
   compilation?: boolean
   /** The service still lists the entry but can no longer play it. */
   unavailable?: boolean
+  /** Address of a small square cover image, on the service's own image host. */
+  artwork?: string
 }
 export interface Playlist {
   id: string
   name: string
   count?: number
   editable: boolean
+  artwork?: string
   /** Apple only: a URL the downloader accepts for this playlist. */
   url?: string
 }
@@ -46,6 +49,10 @@ export interface Pair {
   destinationId: string
   sourceName: string
   destinationName: string
+  /** Cover of the Apple Music playlist, or failing that of its first track. */
+  artwork?: string
+  /** Tracks on the leading playlist at the last check that finished. */
+  trackCount?: number
   mode: 'add' | 'mirror'
   interval: number
   enabled: boolean

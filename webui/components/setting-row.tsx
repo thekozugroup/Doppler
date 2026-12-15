@@ -28,17 +28,20 @@ const RowIds = React.createContext<{
 }>({})
 
 export function SettingGroup({
+  id,
   title,
   description,
   children,
 }: {
+  /** For a link that leads to this group. */
+  id?: string
   title: string
   description?: React.ReactNode
   children: React.ReactNode
 }) {
   const headingId = React.useId()
   return (
-    <section aria-labelledby={headingId} className="section-split">
+    <section id={id} aria-labelledby={headingId} className="section-split scroll-mt-20">
       <div className="section-split-head">
         <h2 id={headingId} className="section-title mb-1">
           {title}

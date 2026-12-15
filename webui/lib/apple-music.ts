@@ -2,6 +2,8 @@
 // naming.py). The two processes must agree on what counts as "the same
 // playlist" or the UI will happily add a URL the daemon considers a duplicate.
 
+import { artworkUrl } from './bridge/artwork.ts'
+
 // Case-sensitive on purpose: Apple's playlist ids are case-sensitive, and the
 // daemon's regex has no IGNORECASE flag.
 const PLAYLIST_ID_RE = /pl\.[A-Za-z0-9][A-Za-z0-9._-]*/
@@ -70,6 +72,7 @@ function safeDecode(value: string): string {
 export interface ResolvedPlaylistMeta {
   name?: string
   songCount?: number
+  artwork?: string
 }
 
 function cleanTitle(raw: string): string {
@@ -174,6 +177,7 @@ export async function fetchPlaylistMetadata(
     return {
       name: name || undefined,
       songCount: Number.isFinite(songCount) ? songCount : undefined,
+      artwork: artworkUrl(decodeEntities(matchMetaContent(html, 'og:image') || ''), 320),
     }
   } catch {
     // Resolution is a nicety; the slug name keeps working without it.

@@ -21,15 +21,17 @@ const nextConfig = {
             value: 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
           },
           {
-            // Next needs inline styles and, in dev, eval. No external origins
-            // are contacted at runtime, so everything else is locked to self.
+            // Next needs inline styles and, in dev, eval. The only external
+            // origins contacted at runtime are Apple's sign-in script and the
+            // music services' image hosts, for cover art (see
+            // lib/bridge/artwork.ts). Everything else is locked to self.
             key: 'Content-Security-Policy',
             value: [
               "default-src 'self'",
               "script-src 'self' https://js-cdn.music.apple.com 'unsafe-inline'" +
                 (process.env.NODE_ENV === 'production' ? '' : " 'unsafe-eval'"),
               "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' data: blob:",
+              "img-src 'self' data: blob: https://*.mzstatic.com https://i.ytimg.com https://*.ggpht.com https://*.googleusercontent.com",
               "font-src 'self' data:",
               "connect-src 'self' https://*.music.apple.com https://*.itunes.apple.com",
               "frame-src https://*.music.apple.com https://*.apple.com",

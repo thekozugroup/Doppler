@@ -145,9 +145,11 @@ so already-downloaded tracks would silently vanish from the playlist file.
 ## Web UI (`webui/`)
 
 Next.js 16 App Router, React 19, Tailwind CSS 4 (configured in
-`app/globals.css`; there is no `tailwind.config`). Five routes: Library,
-Playlist sync, Activity, Settings and Apple Music sign-in. They are always on screen: a
-row in the top bar on a wide screen, a tab bar at the bottom on a phone. The
+`app/globals.css`; there is no `tailwind.config`). Three tabs: Playlists,
+Activity and Settings. They are always on screen: a row in the top bar on a
+wide screen, a tab bar at the bottom on a phone. A playlist's own page
+(`/playlist`) belongs to Playlists, and Apple Music sign-in (`/account`) to
+Settings. The
 top bar also shows the downloader's state on every route.
 
 The design tokens, type ramp and shared component classes live in

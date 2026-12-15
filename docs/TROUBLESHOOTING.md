@@ -39,7 +39,7 @@ Music subscription, or the playlist is not visible to that account's storefront.
 Open the playlist URL in a browser signed in to the same account.
 
 **"Apple could not find that playlist".** The playlist was deleted or made
-private. Remove it from the Library page.
+private. Open it from the Playlists page and choose Remove playlist.
 
 **Tracks are skipped with a `.wvd` message.** Lossless and Atmos need a Widevine
 device file at `/config/device.wvd`. Without one, use the AAC quality setting —
@@ -50,7 +50,7 @@ it needs no device file and is what Apple's own web player serves.
 ## The playlist file looks wrong
 
 **Fewer tracks than Apple shows.** Some tracks are not available in your
-storefront, or failed to download. The Library page shows the count as
+storefront, or failed to download. The playlist's page shows the count as
 "missing"; the log names each one. Missing tracks are deliberately left out of
 the `.m3u8` so players do not show dead entries — turn that off with
 `prunePlaylistEntries: false` if you would rather keep them.

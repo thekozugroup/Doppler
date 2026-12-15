@@ -11,7 +11,7 @@ export default function NotFound() {
       <PageHeader title="Page not found" lede="This address does not match a page in Gamdl." />
       <div>
         <Button asChild variant="secondary">
-          <Link href="/">Open Library</Link>
+          <Link href="/">Open Playlists</Link>
         </Button>
       </div>
     </div>

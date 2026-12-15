@@ -107,7 +107,7 @@ hint, and use **Keep this recording** when you know better.
 ## Downloads and Navidrome
 
 Turn on **Download the Apple Music playlist** for a pair to add its Apple
-playlist to **Library**. The downloader then keeps the files and the playlist's
+playlist to the downloads. The downloader then keeps the files and the playlist's
 `.m3u8` current, regenerating it whenever the playlist changes, and is told
 immediately when a sync changes that playlist instead of waiting for its next
 cycle. A private library playlist is downloaded through the downloader's

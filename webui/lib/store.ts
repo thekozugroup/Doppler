@@ -15,6 +15,7 @@ import {
 } from './paths.ts'
 import { atomicWriteJson, atomicWriteText, readJson, withFileLock } from './fsx.ts'
 import { canonicalKey, extractSlugName } from './apple-music.ts'
+import { artworkUrl } from './bridge/artwork.ts'
 
 export interface StatusEntry {
   status?: string
@@ -34,6 +35,7 @@ export interface StatusEntry {
 export interface NameCacheEntry {
   name?: string
   songCount?: number
+  artwork?: string
 }
 
 export interface Heartbeat {
@@ -84,6 +86,7 @@ export async function writeNameCacheEntry(url: string, entry: NameCacheEntry): P
     const merged = { ...(data[url] || {}) }
     if (entry.name !== undefined) merged.name = entry.name
     if (entry.songCount !== undefined) merged.songCount = entry.songCount
+    if (entry.artwork !== undefined) merged.artwork = entry.artwork
     data[url] = merged
     // 0600 to match NameCache.set_name: not secret, but it lives beside
     // cookies.txt and inherits the same posture.
@@ -323,6 +326,7 @@ export interface PlaylistView {
   lastError: string
   progress: { current: number; total: number } | null
   playlistFile: string | null
+  artwork: string | null
 }
 
 // Characters a filename cannot hold are stored on disk as fullwidth lookalikes
@@ -356,6 +360,76 @@ function foldForMatch(value: string): string {
   return unmapped.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, ' ').trim()
 }
 
+/** The playlist file on disk that belongs to a playlist, by recorded path or by name. */
+function matchM3u(entry: StatusEntry, name: string, m3uInfos: M3uInfo[]): M3uInfo | null {
+  const statusFileBase = (entry.playlistFile || '').split('/').pop() || ''
+  return (
+    (statusFileBase && m3uInfos.find((m) => m.fileName === statusFileBase)) ||
+    m3uInfos.find((m) => foldForMatch(m.fileName.replace(/\.m3u8?$/, '')) === foldForMatch(name)) ||
+    null
+  )
+}
+
+export interface FileTrack {
+  title: string
+  artist: string
+  /** Seconds, when the playlist file records it. */
+  duration?: number
+}
+
+/** The tracks an extended M3U lists, in order. Exported for tests. */
+export function parseM3uTracks(content: string): FileTrack[] {
+  const tracks: FileTrack[] = []
+  let info: { duration?: number; display: string } | null = null
+  for (const raw of content.replace(/^\uFEFF/, '').split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    const extinf = line.match(/^#EXTINF:(-?\d+)?[^,]*,(.*)$/i)
+    if (extinf) {
+      const seconds = Number(extinf[1])
+      info = { duration: seconds > 0 ? seconds : undefined, display: extinf[2].trim() }
+      continue
+    }
+    if (line.startsWith('#')) continue
+    // Without a description, the file name is all there is.
+    const display =
+      info?.display ||
+      (line.split(/[\\/]/).pop() || line)
+        .replace(/\.[A-Za-z0-9]{2,5}$/, '')
+        .replace(/^\d+[ .-]+/, '')
+    // The downloader writes "Artist - Title".
+    const split = display.match(/^(.+?) - (.+)$/)
+    tracks.push({
+      title: split?.[2] || display,
+      artist: split?.[1] || '',
+      ...(info?.duration ? { duration: info.duration } : {}),
+    })
+    info = null
+  }
+  return tracks
+}
+
+/** The tracks in a downloaded playlist's file, or null when it has no file yet. */
+export async function readPlaylistTracks(
+  playlistM3uDir: string,
+  url: string,
+): Promise<FileTrack[] | null> {
+  const [statusMap, nameCache, m3uInfos] = await Promise.all([
+    readStatusMap(),
+    readNameCache(),
+    scanM3uDir(playlistM3uDir),
+  ])
+  const entry = statusMap[url] || {}
+  const name = entry.name || nameCache[url]?.name || extractSlugName(url)
+  const matched = matchM3u(entry, name, m3uInfos)
+  if (!matched) return null
+  // The name comes from a directory listing, so it cannot point outside the folder.
+  const content = await fsp
+    .readFile(path.join(playlistM3uDir, matched.fileName), 'utf-8')
+    .catch(() => null)
+  return content === null ? null : parseM3uTracks(content)
+}
+
 export async function buildPlaylistViews(playlistM3uDir: string): Promise<PlaylistView[]> {
   const [urls, statusMap, nameCache, m3uInfos] = await Promise.all([
     readPlaylistUrls(),
@@ -369,13 +443,7 @@ export async function buildPlaylistViews(playlistM3uDir: string): Promise<Playli
     const cache = nameCache[url] || {}
     const name = entry.name || cache.name || extractSlugName(url)
 
-    const statusFileBase = (entry.playlistFile || '').split('/').pop() || ''
-    const matched =
-      (statusFileBase && m3uInfos.find((m) => m.fileName === statusFileBase)) ||
-      m3uInfos.find(
-        (m) => foldForMatch(m.fileName.replace(/\.m3u8?$/, '')) === foldForMatch(name),
-      ) ||
-      null
+    const matched = matchM3u(entry, name, m3uInfos)
 
     return {
       url,
@@ -390,6 +458,7 @@ export async function buildPlaylistViews(playlistM3uDir: string): Promise<Playli
       lastError: entry.lastError || '',
       progress: entry.progress || null,
       playlistFile: entry.playlistFile || null,
+      artwork: artworkUrl(cache.artwork, 320) || null,
     }
   })
 }

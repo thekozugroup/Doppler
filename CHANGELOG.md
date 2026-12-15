@@ -2,8 +2,31 @@
 
 ## Unreleased
 
+### Changed
+
+- **Three tabs: Playlists, Activity, Settings.** The home page lists every
+  playlist as one card with its cover, where it lives, its track count and one
+  status. A sync pair and the download of its Apple Music playlist are one
+  entry. Playlist sync and Apple Music sign-in no longer have tabs of their
+  own: the connections, the verifier model and the downloader status are in
+  Settings, and `/sync` redirects to Playlists.
+- **A page per playlist.** Opening a card shows the playlist's tracks with
+  covers, then the changes and problems of the last check, one list per kind,
+  with the decision buttons in the same place on every row. Review and Compare
+  are no longer dialogs.
+- **Line view.** At the top of a synced playlist, both services are drawn as
+  two columns of thin lines, one per track: grey for the same on both, yellow
+  for a track waiting for a decision, green to add, red to remove, a broken
+  line for a track on one service only. A legend gives the counts in words.
+
 ### Added
 
+- **Cover art.** Playlist and track covers are read from Apple Music and
+  YouTube Music and loaded from their image hosts, which the content security
+  policy now allows for images only. A playlist without a cover gets a plain
+  tile.
+- **Tracks of a downloaded playlist**, read from its `.m3u8` file
+  (`GET /api/playlists/tracks?url=`).
 - **Original-release checks.** Every track a sync would add, and every track
   already in a paired playlist, is checked against rules for compilations,
   best-ofs, remixes, live versions, covers, karaoke, re-recordings and altered

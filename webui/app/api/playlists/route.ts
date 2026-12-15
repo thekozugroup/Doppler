@@ -65,7 +65,7 @@ export async function POST(request: Request) {
     if (!result.added) {
       return NextResponse.json(
         {
-          error: 'That playlist is already in Library.',
+          error: 'That playlist is already on the Playlists page.',
           detail: `Already configured as ${result.duplicate}`,
           key: canonicalKey(url),
         },
@@ -143,7 +143,7 @@ export async function DELETE(request: Request) {
     if (!removed.length) {
       return NextResponse.json(
         {
-          error: 'That playlist is no longer in Library. Reload the page.',
+          error: 'That playlist is no longer on the list. Go back to Playlists.',
           detail: `${url} is not in playlists.txt`,
         },
         { status: 404 },

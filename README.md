@@ -40,7 +40,7 @@ docker compose up -d --build
 Open <http://localhost:3000>, then:
 
 1. **Apple Music sign-in** → upload a `cookies.txt` export from a browser signed in to Apple Music.
-2. **Library** → paste a playlist link and press Add.
+2. **Playlists** → **Add playlist**, paste a playlist link and press Download.
 
 That is the whole setup. The first sync starts immediately; after that it runs
 every hour by default.

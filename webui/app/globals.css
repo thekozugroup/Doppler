@@ -51,6 +51,7 @@
   /* The one accent. As a fill it is a mark, never a text background. */
   --brand: #fc4c02;
   --warning: #ad3400;
+  --caution: #a87900;
   --destructive: #c0150b;
   --destructive-fill: #c0150b;
   --destructive-foreground: #ffffff;
@@ -82,6 +83,7 @@
 
   --brand: #fc4c02;
   --warning: #ff8a52;
+  --caution: #ffd60a;
   --destructive: #ff7369;
   /* A filled destructive button keeps the light theme's red: the text tint is too pale to read as danger. */
   --destructive-fill: #c0150b;
@@ -119,6 +121,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   --color-popover-foreground: var(--popover-foreground);
   --color-brand: var(--brand);
   --color-warning: var(--warning);
+  --color-caution: var(--caution);
   --color-destructive: var(--destructive);
   --color-overlay: var(--overlay);
   --color-destructive-fill: var(--destructive-fill);
@@ -303,8 +306,8 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .notice-title { @apply text-callout font-medium; }
   .notice-detail { @apply mt-0.5 text-footnote text-muted-foreground; @apply text-pretty; }
 
-  .connection-list { @apply grid divide-y rounded-lg bg-muted md:grid-cols-3 md:divide-x md:divide-y-0; }
-  .connection { @apply flex min-w-0 items-center gap-3 px-4 py-3.5; }
+  /* A row in Settings that states what something is and offers one button for it. */
+  .connection { @apply flex min-w-0 items-center gap-3 py-3.5; }
 
   .empty-state { @apply flex flex-col items-start gap-4 rounded-lg bg-muted px-4 py-6; }
   .empty-state p { @apply max-w-[60ch] text-subhead text-muted-foreground; @apply text-pretty; }
@@ -312,16 +315,62 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   /* A title and its sentence read as one block; the action after them keeps the full gap. */
   .empty-state .empty-title + p { @apply -mt-3; }
 
-  .pair-row { @apply flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:gap-6; }
-  .pair-route { @apply mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-subhead text-muted-foreground; }
+  .pair-route { @apply mt-2 flex min-w-0 flex-wrap items-center gap-x-1.5 text-subhead text-muted-foreground; }
   .pair-route > [translate] { @apply whitespace-nowrap; }
   .pair-facts { @apply mt-1 text-footnote text-muted-foreground; }
-  .pair-actions { @apply flex shrink-0 flex-wrap items-center gap-2; }
-  /* On a phone the count takes its own line, so the button and the menu always share one. */
-  .pair-problems { @apply flex items-center gap-1.5 text-footnote max-sm:order-3 max-sm:basis-full; @apply tabular-nums; }
-  /* Status lines in a row each take their own line. */
-  .pair-row .status { @apply flex w-fit; }
-  .pair-problems svg { @apply text-warning; }
+
+  /* Back to the list a page was opened from. It sits close above the page's heading. */
+  .back-link { @apply -mb-6 inline-flex min-h-8 w-fit items-center gap-1 text-footnote text-muted-foreground hover:text-foreground pointer-coarse:min-h-11; }
+
+  /* A small square cover. Without an image it is a plain tile with a glyph. */
+  .artwork { @apply relative grid aspect-square shrink-0 place-items-center overflow-hidden rounded-sm bg-secondary text-muted-foreground; }
+  .artwork img { @apply absolute inset-0 size-full object-cover; }
+
+  /*
+   * The Playlists page: one long card per playlist, one under the other. On a
+   * phone the status goes under the name; from 640px it has its own column.
+   */
+  .card-list { @apply flex flex-col gap-2; }
+  .playlist-card { @apply grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-lg bg-muted p-3 pr-4 transition-colors hover:bg-secondary-hover sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]; }
+  .playlist-card > .artwork { @apply row-span-2 sm:row-span-1; }
+  .card-facts { @apply mt-0.5 flex flex-wrap items-center gap-x-2 text-footnote text-muted-foreground; }
+  .card-facts > * + *::before { content: "·"; @apply mr-2; }
+  .card-status { @apply col-start-2 sm:col-start-3 sm:row-start-1; }
+  .card-arrow { @apply col-start-3 row-span-2 row-start-1 size-4 text-muted-foreground sm:col-start-4 sm:row-span-1; }
+
+  .playlist-head { @apply flex flex-col gap-5 sm:flex-row sm:items-start sm:gap-8; }
+  .playlist-actions { @apply mt-4 flex flex-wrap items-center gap-2; }
+  .add-sync { @apply mt-6 flex flex-wrap items-center gap-3 border-t pt-5; }
+
+  /*
+   * Both playlists as two columns of thin lines, one line per track. A line's
+   * colour is its state; the same colour marks the track's row in the list
+   * below. Lines get thinner before the picture gets taller.
+   */
+  :where(.song-lines i, .song-row) { --line: color-mix(in srgb, var(--foreground) 20%, transparent); }
+  [data-state='moved'] { --line: color-mix(in srgb, var(--foreground) 60%, transparent); }
+  [data-state='add'] { --line: var(--success); }
+  [data-state='remove'] { --line: var(--destructive); }
+  [data-state='conflict'] { --line: var(--caution); }
+  [data-state='absent'] { --line: transparent; }
+  .song-lines { @apply mb-6 rounded-lg bg-muted p-4; }
+  .lines-picture { @apply grid grid-cols-2 gap-x-4; }
+  .lines-label { @apply mb-2 flex items-baseline justify-between gap-2 text-caption text-muted-foreground; }
+  .lines { @apply flex flex-col; }
+  .lines > i { flex: 1 1 0; min-height: 2px; max-height: 5px; background: linear-gradient(var(--line), var(--line)) top / 100% 60% no-repeat; }
+  .lines-legend { @apply mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-footnote text-muted-foreground; }
+  .lines-legend li { @apply flex items-center gap-2; }
+  .lines-legend i { @apply h-[3px] w-4 shrink-0; background: linear-gradient(var(--line), var(--line)); }
+  /* On one service only: a broken line, so it differs from "the same" by more than its place. */
+  .lines > i[data-state='only'], .lines-legend i[data-state='only'] { background-image: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 7px); }
+
+  .song-row { @apply relative flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2.5 pl-3 outline-none; }
+  .song-row::before { content: ""; @apply absolute top-2.5 bottom-2.5 left-0 w-[3px]; background: var(--line); }
+  .song-row:not([data-state]) { @apply pl-0; }
+  .song-row:not([data-state])::before { content: none; }
+  .song-position { @apply w-6 shrink-0 text-right text-footnote text-muted-foreground; }
+  /* On a phone the note goes under the title, in line with it. */
+  .song-note { @apply basis-full pl-[5.5rem] text-footnote sm:max-w-[45%] sm:basis-auto sm:pl-0 sm:text-right; }
 
   /* On a phone the time goes under the message, which then has the full width. */
   .event-row { @apply flex flex-wrap items-start gap-x-3 gap-y-1 py-3 text-subhead sm:flex-nowrap; }
@@ -367,24 +416,21 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .verdict-kept { @apply text-muted-foreground; }
 
   /*
-   * The list of a Review or Compare dialog. It scrolls in place of a
-   * DialogBody, under controls that stay put. The side padding leaves room
-   * for a focus ring inside the scroll box, and the scroll padding keeps a
-   * focused control clear of the sticky group heading.
+   * A playlist's page. Its changes and problems are listed by kind, each kind
+   * under its own heading, and every row has the same two columns: the track,
+   * then what was found for it and the buttons that decide it.
    */
-  .review-body { @apply flex min-h-0 flex-1 flex-col; }
-  .review-body > .review-scroll { @apply mt-3; }
-  .review-scroll { @apply -mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1; scroll-padding-top: 2.75rem; }
-  .review-heading { @apply sticky top-0 z-10 flex items-center gap-1 bg-popover py-2 text-callout; box-shadow: 0 1px 0 var(--border); }
-  /* The heading draws the rule above its first row, so it is still there when rows scroll under it. */
-  .review-heading + ul > .review-row:first-child { @apply border-t-0; }
+  .decision-lists { @apply flex flex-col gap-10; }
+  .review-heading { @apply flex items-center gap-1 pb-2 text-callout; }
+  .review-track { @apply flex min-w-0 items-start gap-3; }
+  .apply-bar { @apply mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg bg-muted px-4 py-3; }
   /* The list of recordings is as wide as its field and set in the field's type. */
   .review-options { width: var(--radix-select-trigger-width); }
   .review-options [role="option"] { @apply text-footnote; }
-  .review-row { @apply grid gap-x-6 gap-y-2 border-t py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]; content-visibility: auto; contain-intrinsic-size: auto 4.5rem; }
+  .review-row { @apply grid gap-x-6 gap-y-2 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]; }
   .review-target { @apply min-w-0; }
   .review-actions { @apply mt-2 flex flex-wrap items-center gap-2; }
-  .review-empty { @apply py-10 text-center text-subhead text-muted-foreground; @apply text-balance; }
+  .review-target > .review-actions:first-child { @apply mt-0; }
   .dialog-body { @apply -mx-5 -my-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-1 empty:hidden sm:-mx-6 sm:px-6; }
   /* A form that fills a dialog: its fields scroll and its buttons do not. */
   .dialog-form { @apply flex min-h-0 flex-1 flex-col gap-5; }
@@ -392,17 +438,6 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .dialog-footer > p { @apply mr-auto basis-full sm:basis-auto; }
   .review-label { @apply basis-full text-caption text-muted-foreground; }
 
-  .compare-summary { @apply flex flex-wrap items-end justify-between gap-4 border-y py-3; }
-  .compare-summary p { @apply text-footnote text-muted-foreground; @apply tabular-nums; }
-  .compare-service { @apply block text-caption text-muted-foreground md:hidden; }
-  /* Fixed layout gives the two track columns the same width. */
-  .compare-table { @apply w-full border-collapse text-left md:table-fixed; }
-  .compare-table th { @apply sticky top-0 z-10 bg-popover px-2 py-2 text-caption font-medium text-muted-foreground; }
-  .compare-table td { @apply border-t px-2 py-2 align-top text-footnote; }
-  .compare-table tbody tr { content-visibility: auto; contain-intrinsic-size: auto 3rem; }
-  .compare-state { @apply flex items-start gap-1.5 text-footnote text-muted-foreground; }
-  .compare-state svg { @apply mt-0.5 shrink-0; }
-  .compare-moved .compare-state, .compare-missing .compare-state, .compare-extra .compare-state { @apply text-foreground; }
 }
 
 /*
@@ -420,9 +455,8 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
 .review-actions > :not([data-variant]) + button[data-variant='ghost'] { margin-left: -0.75rem; }
 
 /* What scrolls in a dialog is cut off at the footer's rule, not above it. */
-.dialog-body + .dialog-footer, .review-body + .dialog-footer { margin-top: -1.25rem; }
+.dialog-body + .dialog-footer { margin-top: -1.25rem; }
 .dialog-body:has(+ .dialog-footer) { padding-bottom: 1.25rem; }
-.review-body:has(+ .dialog-footer) .review-scroll { padding-bottom: 1rem; }
 
 /* How far toasts sit from the bottom: above the tab bar where it is fixed, in the corner where it is not. */
 :root { --toast-bottom: calc(5rem + env(safe-area-inset-bottom)); --toast-side: 1rem; }
@@ -471,10 +505,6 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   /* A control scrolled to by focus stops below the strip. */
   .dialog * { scroll-margin-top: 3.5rem; }
   .dialog-body, .dialog-form { flex: none; overflow: visible; }
-  .review-body { flex: none; }
-  .review-scroll { flex: none; overflow: visible; }
-  .review-heading { position: static; }
-  .compare-table th { position: static; }
 }
 
 @keyframes strip-rule {
@@ -486,18 +516,6 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   50% { opacity: 0.35; }
 }
 
-@media (max-width: 767px) {
-  /*
-   * Two track columns do not fit a phone or a narrow window. Each row stacks instead: position
-   * and track for one service, then the other, then the status. Each track
-   * cell carries its service name, since the header row is hidden.
-   */
-  .compare-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .compare-table tbody tr { display: grid; grid-template-columns: 2rem minmax(0, 1fr); border-top: 1px solid var(--border); padding-block: 0.5rem; }
-  .compare-table td { border-top: 0; padding-block: 0.25rem; }
-  .compare-table td:last-child { grid-column: 2; }
-  .compare-table tbody tr:first-child { border-top: 0; padding-top: 0; }
-}
 
 /*
  * Vestibular safety. A hard requirement: the progress indicators would
@@ -552,7 +570,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   nav ul [aria-current='page']:focus-visible { outline-color: HighlightText; }
   [role='progressbar'] { border: 1px solid CanvasText; }
   [role='progressbar'] > * { background: Highlight; forced-color-adjust: none; }
-  .panel, .dialog, .notice, .empty-state, .connection-list, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
+  .panel, .dialog, .notice, .empty-state, .playlist-card, .song-lines, .apply-bar, .artwork, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
   button[data-variant]:not([data-variant='link']), .field-rule { border: 1px solid ButtonText; }
   [role='switch'] { border: 1px solid ButtonText; }
   [role='switch'] > span { background: ButtonText; forced-color-adjust: none; }
@@ -561,4 +579,5 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .choice input:checked::before { background: Highlight; forced-color-adjust: none; }
   [role='radio'][aria-checked='true'], nav [aria-current='page'], [data-highlighted] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .status::before { background: CanvasText; forced-color-adjust: none; }
+  .lines > i, .lines-legend i, .song-row::before { forced-color-adjust: none; }
 }

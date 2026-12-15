@@ -1,10 +1,6 @@
-import type { Metadata } from 'next'
-import { SyncPage } from './sync-view'
+import { redirect } from 'next/navigation'
 
-export const metadata: Metadata = {
-  title: 'Playlist sync',
-  description: 'Sync changes between Apple Music and YouTube Music.',
-}
+// Playlist sync used to be a page of its own. Its pairs are now on Playlists.
 export default function Page() {
-  return <SyncPage />
+  redirect('/')
 }

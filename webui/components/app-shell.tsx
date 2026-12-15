@@ -4,7 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
-import { Activity, DataTransferBoth, Playlist, Settings, User } from '@/components/icons'
+import { Activity, Playlist, Settings } from '@/components/icons'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { pairsToReview, useBridge } from '@/hooks/use-bridge'
@@ -13,16 +13,15 @@ import { formatCount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /*
- * Five destinations are the whole app, so they are always on screen: a row in
- * the top bar on a wide screen, a tab bar within thumb reach on a phone or
- * tablet. There is nothing to open or collapse.
+ * Three tabs are the whole app: the playlists, what has happened, and how it
+ * is set up. They are always on screen: a row in the top bar on a wide
+ * screen, a tab bar within thumb reach on a phone or tablet. A playlist's own
+ * page belongs to Playlists, and the Apple Music sign-in to Settings.
  */
 const NAV = [
-  { href: '/', label: 'Library', icon: Playlist },
-  { href: '/sync', label: 'Playlist sync', short: 'Sync', icon: DataTransferBoth },
-  { href: '/activity', label: 'Activity', icon: Activity },
-  { href: '/settings', label: 'Settings', icon: Settings },
-  { href: '/account', label: 'Apple Music sign-in', short: 'Sign-in', icon: User },
+  { href: '/', label: 'Playlists', icon: Playlist, also: ['/playlist'] },
+  { href: '/activity', label: 'Activity', icon: Activity, also: [] },
+  { href: '/settings', label: 'Settings', icon: Settings, also: ['/account'] },
 ] as const
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -42,9 +41,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function Frame({ pathname, children }: { pathname: string; children: React.ReactNode }) {
-  // Marked in the navigation, so any screen says whether Playlist sync needs a visit.
+  // Marked in the navigation, so any screen says whether a playlist needs a visit.
   const toReview = pairsToReview(useBridge().snapshot)
-  const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href))
+  const isActive = (item: (typeof NAV)[number]) =>
+    [item.href, ...item.also].some((href) =>
+      href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`),
+    )
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -67,7 +69,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
 
             <nav aria-label="Main" className="hidden items-center gap-1.5 lg:flex">
               {NAV.map((item) => {
-                const active = isActive(item.href)
+                const active = isActive(item)
                 return (
                   <Link
                     key={item.href}
@@ -82,7 +84,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                     )}
                   >
                     {item.label}
-                    {item.href === '/sync' ? <ReviewMark count={toReview} /> : null}
+                    {item.href === '/' ? <ReviewMark count={toReview} /> : null}
                   </Link>
                 )
               })}
@@ -110,9 +112,9 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
           className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 short:static lg:hidden"
           style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }}
         >
-          <ul className="dark panel pointer-events-auto grid grid-cols-5 gap-1 p-1">
+          <ul className="dark panel pointer-events-auto grid grid-cols-3 gap-1 p-1">
             {NAV.map((item) => {
-              const active = isActive(item.href)
+              const active = isActive(item)
               const Icon = item.icon
               return (
                 <li key={item.href}>
@@ -130,7 +132,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                   >
                     <span className="relative">
                       <Icon className="size-5" />
-                      {item.href === '/sync' && toReview > 0 ? (
+                      {item.href === '/' && toReview > 0 ? (
                         <span
                           className={cn(
                             'absolute -top-0.5 -right-1.5 size-2 rounded-full bg-brand',
@@ -142,8 +144,8 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                       ) : null}
                     </span>
                     <span>
-                      {'short' in item ? item.short : item.label}
-                      {item.href === '/sync' && toReview > 0 ? (
+                      {item.label}
+                      {item.href === '/' && toReview > 0 ? (
                         <span className="sr-only">, {toReview} to review</span>
                       ) : null}
                     </span>
@@ -178,7 +180,7 @@ function DownloaderStatus() {
   let tone = ''
   let label = 'Connecting…'
   // Where the next question gets answered: the log, or the sign-in page.
-  let target = { href: '/activity', name: 'the activity log' }
+  let target = { href: '/activity', name: 'Activity' }
 
   if (error) {
     // Checked first: an earlier answer still held must not be shown as current.

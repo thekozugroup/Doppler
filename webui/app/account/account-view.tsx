@@ -71,7 +71,7 @@ export function AccountPage() {
         (result) => result.requested,
         () => false,
       )
-      // The top bar and Library read the sign-in state from the shared status.
+      // The top bar and Playlists read the sign-in state from the shared status.
       // Both are read before the result is shown, so it is said once and correctly.
       const [reread] = await Promise.all([load(), refreshStatus()])
       if ((reread ?? result.status).expired) {
@@ -140,7 +140,7 @@ export function AccountPage() {
     <div className="page">
       <PageHeader
         title="Apple Music sign-in"
-        lede="The downloader signs in with cookies exported from your browser. They last a few months, then need replacing. Playlist sync uses a separate connection, set up on the Playlist sync page."
+        lede="The downloader signs in with cookies exported from your browser. They last a few months, then need replacing. Playlist sync uses a separate connection, under Sync services in Settings."
       />
 
       <section aria-label="Sign-in status" className="flex flex-col gap-4">
@@ -260,7 +260,7 @@ export function AccountPage() {
                     ? 'Signed in. All playlists are being checked now.'
                     : 'Signed in. Downloads start at the next scheduled check.'}{' '}
                 <Link href="/" className="text-link text-foreground">
-                  Go to Library
+                  Go to Playlists
                 </Link>
               </span>
             </p>

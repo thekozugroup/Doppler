@@ -1,12 +1,12 @@
 import type { Metadata } from 'next'
-import { LibraryPage } from './library-view'
+import { PlaylistsPage } from './playlists-view'
 
 export const metadata: Metadata = {
   // A page in the root segment does not get the layout's title template.
-  title: { absolute: 'Library · Gamdl' },
-  description: 'Your Apple Music playlists',
+  title: { absolute: 'Playlists · Gamdl' },
+  description: 'Your playlists, their downloads and their sync with YouTube Music',
 }
 
 export default function Page() {
-  return <LibraryPage />
+  return <PlaylistsPage />
 }

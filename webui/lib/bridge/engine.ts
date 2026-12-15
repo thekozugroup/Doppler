@@ -1,3 +1,4 @@
+import { firstArtwork } from './artwork.ts'
 import { randomUUID } from 'node:crypto'
 import { requestSync } from '../control.ts'
 import { readAi, verifyTracks, type AiConfig } from './ai.ts'
@@ -419,6 +420,9 @@ async function check(state: BridgeState, pair: Pair, factory: ProviderFactory): 
     state.plans = [...state.plans.filter((p) => p.pairId !== pair.id), result.plan]
     pair.checkedAt = result.plan.createdAt
     delete pair.error
+    // A pair made before covers were kept, or whose playlist has none of its own.
+    pair.trackCount = result.memory.source.length
+    pair.artwork ??= firstArtwork(result.memory.source) || firstArtwork(result.memory.destination)
     await saveMemory(pair.id, result.memory)
     await saveState(state)
     // The Apple side is what the downloader mirrors; tell it when that moved.

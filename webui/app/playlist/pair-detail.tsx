@@ -1,0 +1,550 @@
+'use client'
+
+import * as React from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+
+import { ArrowRight, Check, MoreHoriz, Refresh, WarningCircle } from '@/components/icons'
+import { SongLines } from '@/components/song-lines'
+import { action, readBridge, type Snapshot } from '@/components/sync/api'
+import { PairForm } from '@/components/sync/pair-form'
+import { Review } from '@/components/sync/review'
+import { TrackList, type TrackItem } from '@/components/track-list'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Skeleton } from '@/components/ui/skeleton'
+import { refreshBridge } from '@/hooks/use-bridge'
+import { actionError, errorMessage } from '@/lib/api'
+import { releaseLine } from '@/lib/bridge/era'
+import { applyFailed } from '@/lib/bridge/outcome'
+import {
+  otherProvider,
+  providerName,
+  type Comparison,
+  type Pair,
+  type Plan,
+} from '@/lib/bridge/types'
+import { entryStatus, toReview, type Entry } from '@/lib/entries'
+import { focusContent } from '@/lib/focus'
+import { formatCount, formatRelativeInline } from '@/lib/format'
+import { songRows, type SongRow } from '@/lib/lines'
+import { notifySuccess } from '@/lib/notify'
+import { cn } from '@/lib/utils'
+import { DownloadSection } from './download-detail'
+import { BackLink, PlaylistHead } from './playlist-view'
+
+const autoLabel = (pair: Pair) =>
+  pair.auto === 'all'
+    ? 'applied automatically'
+    : pair.auto === 'additions'
+      ? 'verified additions applied automatically'
+      : 'applied after your review'
+
+/** One row of the track list, from one row of the comparison. */
+function trackItem(row: SongRow, index: number, pair: Pair): TrackItem {
+  const track = row.apple || row.youtube!
+  const destination = providerName(otherProvider(pair.source))
+  const note =
+    row.state === 'add'
+      ? `To add to ${destination}`
+      : row.state === 'remove'
+        ? `To remove from ${destination}`
+        : row.state === 'conflict'
+          ? 'Needs a decision'
+          : row.state === 'moved'
+            ? `Position ${row.applePosition} on Apple Music, ${row.youtubePosition} on YouTube Music`
+            : row.state === 'only'
+              ? `Only on ${providerName(row.apple ? 'apple' : 'youtube')}`
+              : ''
+  return {
+    key: `${index}:${track.id}`,
+    position: pair.source === 'apple' ? row.applePosition : row.youtubePosition,
+    artwork: row.apple?.artwork || row.youtube?.artwork,
+    title: track.title,
+    meta: [track.artist, releaseLine(track)].filter(Boolean).join(' · '),
+    state: row.state,
+    note,
+  }
+}
+
+/** Both playlists as they were at the last check that finished. Read again when `stamp` changes. */
+function useComparison(pairId: string, stamp: string) {
+  const [data, setData] = React.useState<Comparison | null>(null)
+  const [error, setError] = React.useState('')
+  const [loading, setLoading] = React.useState(true)
+  // Only the answer to the latest request is shown.
+  const request = React.useRef(0)
+  const load = React.useCallback(async () => {
+    const mine = ++request.current
+    setLoading(true)
+    try {
+      const result = await readBridge<Comparison>(
+        `?compare=${encodeURIComponent(pairId)}`,
+        'The tracks could not be loaded. Try again.',
+      )
+      if (mine === request.current) {
+        setData(result)
+        setError('')
+      }
+    } catch (err) {
+      if (mine === request.current)
+        setError(errorMessage(err, 'The tracks could not be loaded. Try again.'))
+    } finally {
+      if (mine === request.current) setLoading(false)
+    }
+  }, [pairId])
+  React.useEffect(() => {
+    void load()
+    return () => {
+      request.current += 1
+    }
+  }, [load, stamp])
+  return { data, error, loading, load }
+}
+
+export function PairDetail({
+  entry,
+  pair,
+  snapshot,
+}: {
+  entry: Entry
+  pair: Pair
+  snapshot: Snapshot
+}) {
+  const router = useRouter()
+  const params = useSearchParams()
+  const plan = entry.plan
+  const [busy, setBusy] = React.useState('')
+  // One action at a time: the server does one thing at a time too.
+  const running = React.useRef(false)
+  // What the last action failed with, and where on the page it is said.
+  const [failure, setFailure] = React.useState<{ text: string; at: 'head' | 'review' } | null>(null)
+  const [note, setNote] = React.useState('')
+  const [panel, setPanel] = React.useState<'options' | 'remove' | null>(null)
+  const [removing, setRemoving] = React.useState(false)
+  const [removeError, setRemoveError] = React.useState('')
+
+  const source = providerName(pair.source)
+  const destination = providerName(otherProvider(pair.source))
+  const missing = (['apple', 'youtube'] as const)
+    .filter((provider) => !snapshot.connections[provider])
+    .map(providerName)
+    .join(' and ')
+  const ready = !missing
+  const waiting = toReview(plan)
+  const status = entryStatus(entry)
+  const checking = busy === 'check'
+
+  // Every check, apply and decision changes what the comparison holds.
+  const comparison = useComparison(
+    pair.id,
+    [pair.checkedAt, pair.syncedAt, plan?.id, plan?.state].join('|'),
+  )
+  const rows = React.useMemo(
+    () => (comparison.data?.checkedAt ? songRows(comparison.data, plan, pair) : []),
+    [comparison.data, plan, pair],
+  )
+  const items = React.useMemo(
+    () => rows.map((row, index) => trackItem(row, index, pair)),
+    [rows, pair],
+  )
+
+  const run = async (key: string, fn: () => Promise<void>, what: string, at: 'head' | 'review') => {
+    if (running.current) return
+    running.current = true
+    setFailure(null)
+    setNote('')
+    setBusy(key)
+    let failed = ''
+    try {
+      await fn()
+    } catch (err) {
+      failed = actionError(err, what)
+    } finally {
+      const latest = await refreshBridge()
+      const now = latest?.pairs.find((item) => item.id === pair.id)
+      // A failed check is stored on the pair and shown under its name, so it is not said twice.
+      if (failed && now?.error !== failed) setFailure({ text: failed, at })
+      running.current = false
+      setBusy('')
+    }
+  }
+  const check = () =>
+    run(
+      'check',
+      async () => {
+        const result = await action<Plan>('preview', { id: pair.id })
+        const found =
+          result.additions.length + result.removals.length + (result.issues?.length || 0)
+        notifySuccess(
+          found
+            ? `${formatCount(found, 'change')} to review.`
+            : 'The same on both services. Nothing to add, remove or fix.',
+        )
+      },
+      'The check did not finish.',
+      'head',
+    )
+  const toggle = () =>
+    run(
+      'toggle',
+      async () => {
+        await action('toggle', { id: pair.id })
+        notifySuccess(`Hourly checks ${pair.enabled ? 'paused' : 'resumed'}.`)
+      },
+      pair.enabled ? 'Hourly checks were not paused.' : 'Hourly checks were not resumed.',
+      'head',
+    )
+  const decide = (key: string, name: string, data: Record<string, unknown>, what: string) =>
+    void run(key, async () => void (await action(name, { id: plan?.id, ...data })), what, 'review')
+
+  // A pair that was just created shows nothing useful until its first check.
+  const isNew = params.get('new') === '1'
+  React.useEffect(() => {
+    if (!isNew) return
+    router.replace(entry.href, { scroll: false })
+    if (ready && !pair.checkedAt) void check()
+    // Once, for the address this page was opened with.
+  }, [isNew])
+
+  const remove = async () => {
+    setRemoveError('')
+    setRemoving(true)
+    try {
+      await action('remove', { id: pair.id })
+      notifySuccess(
+        entry.playlist
+          ? `Sync removed for “${pair.name}”. It is still downloaded.`
+          : `“${pair.name}” removed.`,
+      )
+      router.push('/')
+      void refreshBridge()
+    } catch (err) {
+      setRemoveError(actionError(err, 'The sync was not removed.'))
+      setRemoving(false)
+    }
+  }
+  const closePanel = () => {
+    setPanel(null)
+    setRemoveError('')
+  }
+
+  const facts = [
+    `${pair.mode === 'mirror' ? 'Additions and removals' : 'Additions only'}, ${autoLabel(pair)}`,
+    pair.checkedAt
+      ? applyFailed(pair, plan)
+        ? `checked ${formatRelativeInline(pair.checkedAt)}`
+        : `${pair.error ? 'last check failed' : 'checked'} ${formatRelativeInline(pair.checkedAt)}`
+      : 'not checked yet',
+  ]
+  const exceptions = [
+    pair.enabled ? null : 'Hourly checks are paused',
+    pair.eraCheck === false ? 'original-release check is off' : null,
+  ].filter(Boolean) as string[]
+  const events = snapshot.events.filter((event) => event.pairId === pair.id).slice(0, 5)
+
+  return (
+    <div className="page page-wide">
+      <BackLink />
+      <PlaylistHead
+        name={pair.name}
+        artwork={entry.artwork}
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              busy={Boolean(busy) || !ready}
+              pending={checking}
+              aria-describedby={ready ? undefined : 'reconnect-note'}
+              onClick={() => void check()}
+            >
+              {checking ? null : <Refresh />}
+              {checking ? 'Checking…' : 'Check now'}
+            </Button>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="More actions">
+                  <MoreHoriz />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onSelect={() => setPanel('options')}>
+                  Sync options
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={Boolean(busy)} onSelect={() => void toggle()}>
+                  {pair.enabled ? 'Pause hourly checks' : 'Resume hourly checks'}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-destructive" onSelect={() => setPanel('remove')}>
+                  Remove sync
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+      >
+        <p className="pair-route">
+          <span translate="no">{source}</span>
+          <ArrowRight className="size-3.5" aria-label="to" />
+          <span translate="no">{destination}</span>
+          {pair.sourceName !== pair.destinationName ? (
+            <span className="truncate">({pair.destinationName})</span>
+          ) : null}
+        </p>
+        <p className="pair-facts tnum">{facts.join(' · ')}</p>
+        <p className={cn('status mt-2 flex w-fit', status.tone)}>
+          {waiting ? (
+            <a href="#decisions" className="text-link">
+              {status.label}
+            </a>
+          ) : (
+            status.label
+          )}
+        </p>
+        {exceptions.length > 0 ? (
+          <p className="status status-warn mt-1.5 flex w-fit">
+            {exceptions.join(' · ').replace(/^./, (first) => first.toUpperCase())}
+          </p>
+        ) : null}
+        {ready ? null : (
+          <p id="reconnect-note" className="section-note mt-1.5">
+            Reconnect {missing} in Settings to check this playlist.
+          </p>
+        )}
+        {/* Always here, so the words are announced when they appear. */}
+        <p role="status" className={busy === 'toggle' ? 'status status-busy mt-1.5' : 'sr-only'}>
+          {busy === 'toggle'
+            ? pair.enabled
+              ? 'Pausing hourly checks…'
+              : 'Resuming hourly checks…'
+            : ''}
+        </p>
+        {pair.error ? (
+          <p role="alert" className="row-error">
+            {pair.error}
+          </p>
+        ) : plan?.error && plan.state !== 'pending' ? (
+          // Changes that could not be applied are no longer offered, so the reason is kept here.
+          <p role="alert" className="row-error">
+            {plan.error}
+          </p>
+        ) : null}
+        {failure?.at === 'head' ? (
+          <p role="alert" className="row-error">
+            {failure.text}
+          </p>
+        ) : null}
+      </PlaylistHead>
+
+      <section aria-labelledby="tracks-title">
+        <h2 id="tracks-title" className="section-title">
+          Tracks
+        </h2>
+        {comparison.error ? (
+          <div role="alert" className="space-y-3">
+            <p className="form-error">{comparison.error}</p>
+            <Button
+              variant="secondary"
+              size="sm"
+              pending={comparison.loading}
+              onClick={() => void comparison.load()}
+            >
+              {comparison.loading ? 'Loading…' : 'Try again'}
+            </Button>
+          </div>
+        ) : !comparison.data ? (
+          <div className="space-y-2" aria-busy="true" aria-label="Loading tracks">
+            <Skeleton className="h-28" />
+            <Skeleton className="h-14" />
+            <Skeleton className="h-14" />
+          </div>
+        ) : !comparison.data.checkedAt ? (
+          <p className="section-note" role="status">
+            {checking
+              ? 'Reading both playlists. The tracks appear when the check finishes.'
+              : 'No check has finished yet, so there are no tracks to show. Select Check now.'}
+          </p>
+        ) : (
+          <>
+            <SongLines rows={rows} />
+            <TrackList items={items} covers />
+          </>
+        )}
+      </section>
+
+      {plan && (waiting > 0 || plan.state !== 'pending') ? (
+        <Review
+          plan={plan}
+          pair={pair}
+          error={failure?.at === 'review' ? failure.text : ''}
+          note={note}
+          reconnect={missing}
+          busy={busy}
+          handlers={{
+            onApply: () =>
+              void run(
+                'apply',
+                async () => {
+                  const result = await action<{ added: number; removed: number }>('apply', {
+                    id: plan.id,
+                  })
+                  // The lists this was pressed in are gone when it has worked.
+                  focusContent()
+                  notifySuccess(
+                    `Added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
+                  )
+                },
+                'The changes were not applied.',
+                'review',
+              ),
+            onChoose: (match, index, targetId) =>
+              decide(
+                `choose:${index}`,
+                'resolve',
+                { sourceId: match.source.id, targetId, index },
+                'Your choice was not saved.',
+              ),
+            onAccept: (match, index) =>
+              decide(
+                `accept:${index}`,
+                'accept',
+                { sourceId: match.source.id, index },
+                'The recording was not kept.',
+              ),
+            onSkip: (match, index) =>
+              decide(
+                `skip:${index}`,
+                'skip',
+                { sourceId: match.source.id, index },
+                'The track was not skipped.',
+              ),
+            onFind: (issue) =>
+              decide(
+                `find:${issue.id}`,
+                'find-replacements',
+                { issueId: issue.id },
+                'The search did not finish.',
+              ),
+            onKeep: (issue) =>
+              decide(`keep:${issue.id}`, 'keep', { issueId: issue.id }, 'The entry was not kept.'),
+            onRepair: (issue, targetId) =>
+              void run(
+                `repair:${issue.id}`,
+                async () => {
+                  const result = await action<{ manualRemoval: boolean }>('repair', {
+                    id: plan.id,
+                    issueId: issue.id,
+                    targetId,
+                  })
+                  setNote(
+                    result.manualRemoval
+                      ? 'Replacement added. Apple Music does not let apps remove playlist tracks, so remove the old entry yourself in Apple Music.'
+                      : 'Entry replaced.',
+                  )
+                },
+                'The entry was not replaced.',
+                'review',
+              ),
+          }}
+        />
+      ) : null}
+
+      {entry.playlist ? <DownloadSection playlist={entry.playlist} /> : null}
+
+      {events.length > 0 ? (
+        <section aria-labelledby="recent-title">
+          <h2 id="recent-title" className="section-title">
+            Recent changes
+          </h2>
+          <ul className="group-list">
+            {events.map((event) => (
+              <li key={event.id} className="event-row wrap-anywhere">
+                {event.status === 'success' ? (
+                  <Check className="mt-0.5 size-4 text-success" aria-label="Succeeded" />
+                ) : (
+                  <WarningCircle className="mt-0.5 size-4 text-destructive" aria-label="Failed" />
+                )}
+                <p className="min-w-0 flex-1">{event.message}</p>
+                <time className="track-meta tnum shrink-0" dateTime={event.at}>
+                  {formatRelativeInline(event.at)}
+                </time>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {panel === 'options' ? (
+        <PairForm
+          pair={pair}
+          verifierOn={snapshot.ai.enabled}
+          held={Boolean(busy)}
+          onClose={closePanel}
+          // Saving options discards the changes that were waiting, because
+          // they were worked out under the old options. The dialog says so.
+          waiting={waiting}
+          onSaved={(text) => {
+            closePanel()
+            notifySuccess(waiting > 0 ? `${text} The waiting changes were cleared.` : text)
+            void refreshBridge()
+          }}
+        />
+      ) : null}
+      {panel === 'remove' ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !removing) closePanel()
+          }}
+        >
+          <DialogContent busy={removing}>
+            <DialogHeader>
+              <DialogTitle>Remove sync for “{pair.name}”?</DialogTitle>
+              <DialogDescription>
+                Hourly checks stop, and the saved changes and remembered decisions are deleted. The
+                playlists on both services, and anything already downloaded, are not changed.
+              </DialogDescription>
+            </DialogHeader>
+            {removeError ? (
+              <p role="alert" className="form-error">
+                {removeError}
+              </p>
+            ) : null}
+            <DialogFooter>
+              {busy ? (
+                <p id="remove-held" className="track-meta">
+                  Another action is running. Remove the sync when it finishes.
+                </p>
+              ) : null}
+              <Button variant="secondary" busy={removing} onClick={closePanel}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                pending={removing}
+                busy={Boolean(busy)}
+                aria-describedby={busy ? 'remove-held' : undefined}
+                onClick={() => void remove()}
+              >
+                {removing ? 'Removing…' : 'Remove sync'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </div>
+  )
+}
