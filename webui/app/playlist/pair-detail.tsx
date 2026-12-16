@@ -4,7 +4,7 @@ import * as React from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 
 import { ArrowRight, Check, MoreHoriz, Refresh, WarningCircle } from '@/components/icons'
-import { SongLines } from '@/components/song-lines'
+import { SongLegend, SongLines } from '@/components/song-lines'
 import { action, readBridge, type Snapshot } from '@/components/sync/api'
 import { PairForm } from '@/components/sync/pair-form'
 import { Review } from '@/components/sync/review'
@@ -262,6 +262,7 @@ export function PairDetail({
       <PlaylistHead
         name={pair.name}
         artwork={entry.artwork}
+        aside={rows.length > 0 ? <SongLines rows={rows} /> : null}
         actions={
           <>
             <Button
@@ -379,7 +380,7 @@ export function PairDetail({
           </p>
         ) : (
           <>
-            <SongLines rows={rows} />
+            <SongLegend rows={rows} />
             <TrackList items={items} covers />
           </>
         )}

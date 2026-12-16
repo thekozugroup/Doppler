@@ -338,27 +338,32 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .card-status { @apply col-start-2 sm:col-start-3 sm:row-start-1; }
   .card-arrow { @apply col-start-3 row-span-2 row-start-1 size-4 text-muted-foreground sm:col-start-4 sm:row-span-1; }
 
-  .playlist-head { @apply flex flex-col gap-5 sm:flex-row sm:items-start sm:gap-8; }
+  /* On a phone the cover and the line picture share the first row, and the text follows. */
+  .playlist-head { @apply grid grid-cols-[auto_minmax(0,1fr)] items-start gap-5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-8; }
+  .playlist-head > .artwork { @apply col-start-1 row-start-1; }
+  .playlist-head-text { @apply col-span-2 col-start-1 row-start-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1; }
+  .playlist-head > .song-lines { @apply col-start-2 row-start-1 self-end justify-self-end sm:col-start-3 sm:self-start; }
   .playlist-actions { @apply mt-4 flex flex-wrap items-center gap-2; }
   .add-sync { @apply mt-6 flex flex-wrap items-center gap-3 border-t pt-5; }
 
   /*
-   * Both playlists as two columns of thin lines, one line per track. A line's
-   * colour is its state; the same colour marks the track's row in the list
-   * below. Lines get thinner before the picture gets taller.
+   * Both playlists as two small squares of thin lines, one line per track,
+   * beside the playlist's name. A line's colour is its state; the same colour
+   * marks the track's row in the list below.
    */
-  :where(.song-lines i, .song-row) { --line: color-mix(in srgb, var(--foreground) 20%, transparent); }
+  :where(.song-lines i, .lines-legend i, .song-row) { --line: color-mix(in srgb, var(--foreground) 20%, transparent); }
   [data-state='moved'] { --line: color-mix(in srgb, var(--foreground) 60%, transparent); }
   [data-state='add'] { --line: var(--success); }
   [data-state='remove'] { --line: var(--destructive); }
   [data-state='conflict'] { --line: var(--caution); }
   [data-state='absent'] { --line: transparent; }
-  .song-lines { @apply mb-6 rounded-lg bg-muted p-4; }
-  .lines-picture { @apply grid grid-cols-2 gap-x-4; }
-  .lines-label { @apply mb-2 flex items-baseline justify-between gap-2 text-caption text-muted-foreground; }
-  .lines { @apply flex flex-col; }
-  .lines > i { flex: 1 1 0; min-height: 2px; max-height: 5px; background: linear-gradient(var(--line), var(--line)) top / 100% 60% no-repeat; }
-  .lines-legend { @apply mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-footnote text-muted-foreground; }
+  .song-lines { @apply flex shrink-0 gap-4; }
+  .song-lines > div { @apply flex w-16 flex-col items-center sm:w-20; }
+  .lines { @apply flex size-16 flex-col rounded-sm bg-muted p-1.5 sm:size-20; }
+  .lines > i { flex: 1 1 0; max-height: 4px; background: linear-gradient(var(--line), var(--line)) top / 100% 60% no-repeat; }
+  .song-lines[data-dense] .lines > i { background-size: 100% 100%; }
+  .lines-label { @apply mt-1.5 text-caption2 whitespace-nowrap text-muted-foreground; }
+  .lines-legend { @apply mb-3 flex flex-wrap gap-x-5 gap-y-1.5 text-footnote text-muted-foreground; }
   .lines-legend li { @apply flex items-center gap-2; }
   .lines-legend i { @apply h-[3px] w-4 shrink-0; background: linear-gradient(var(--line), var(--line)); }
   /* On one service only: a broken line, so it differs from "the same" by more than its place. */
@@ -570,7 +575,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   nav ul [aria-current='page']:focus-visible { outline-color: HighlightText; }
   [role='progressbar'] { border: 1px solid CanvasText; }
   [role='progressbar'] > * { background: Highlight; forced-color-adjust: none; }
-  .panel, .dialog, .notice, .empty-state, .playlist-card, .song-lines, .apply-bar, .artwork, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
+  .panel, .dialog, .notice, .empty-state, .playlist-card, .lines, .apply-bar, .artwork, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
   button[data-variant]:not([data-variant='link']), .field-rule { border: 1px solid ButtonText; }
   [role='switch'] { border: 1px solid ButtonText; }
   [role='switch'] > span { background: ButtonText; forced-color-adjust: none; }

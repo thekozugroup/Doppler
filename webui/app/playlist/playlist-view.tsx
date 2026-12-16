@@ -30,21 +30,25 @@ export function PlaylistHead({
   artwork,
   children,
   actions,
+  aside,
 }: {
   name: string
   artwork?: string
   /** The lines under the name. */
   children: React.ReactNode
   actions: React.ReactNode
+  /** A small picture beside the name. */
+  aside?: React.ReactNode
 }) {
   return (
     <header className="playlist-head">
       <Artwork src={artwork} className="size-24 rounded-md sm:size-32" />
-      <div className="min-w-0 flex-1">
+      <div className="playlist-head-text">
         <h1 className="page-title wrap-anywhere">{name}</h1>
         {children}
         <div className="playlist-actions">{actions}</div>
       </div>
+      {aside}
     </header>
   )
 }
