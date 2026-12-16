@@ -1,0 +1,172 @@
+import { applyFailed } from '../bridge/outcome.ts'
+import {
+  additionReady,
+  providerName,
+  type Pair,
+  type Plan,
+  type Provider,
+} from '../bridge/types.ts'
+import type { CookieStatus, PlaylistView } from '../store.ts'
+
+/*
+ * Everything that is wrong or waiting, as one flat list an agent can read out.
+ * Each item says who can act on it: `agent` means a tool of this server can,
+ * `user` means only the person can (a sign-in, a decision, an approval).
+ */
+export interface SystemIssue {
+  kind:
+    | 'downloader_offline'
+    | 'download_signin_missing'
+    | 'download_signin_expired'
+    | 'download_signin_expiring'
+    | 'service_not_connected'
+    | 'download_failed'
+    | 'tracks_missing'
+    | 'sync_check_failed'
+    | 'sync_apply_failed'
+    | 'decisions_waiting'
+    | 'changes_ready'
+  severity: 'error' | 'warning' | 'info'
+  /** Who can do something about it. */
+  actor: 'agent' | 'user'
+  /** The playlist it is about: a pair id for a synced playlist, or the address of a download. */
+  pair_id?: string
+  url?: string
+  playlist?: string
+  message: string
+  /** What to do next, in a sentence. */
+  next: string
+}
+
+export interface IssueInput {
+  playlists: PlaylistView[]
+  downloaderAlive: boolean
+  cookies: CookieStatus
+  pairs: Pair[]
+  plans: Plan[]
+  connections: Record<Provider, boolean>
+}
+
+/** Days before expiry from which the downloads sign-in is reported. */
+const EXPIRING_DAYS = 14
+
+export function findIssues(input: IssueInput): SystemIssue[] {
+  const issues: SystemIssue[] = []
+  const { cookies } = input
+  if (!input.downloaderAlive && input.playlists.length > 0)
+    issues.push({
+      kind: 'downloader_offline',
+      severity: 'error',
+      actor: 'user',
+      message: 'The downloader is not responding, so nothing is being downloaded.',
+      next: 'Ask the person to start it with `docker compose up -d gamdl-downloader`. The read_log tool shows why it stopped.',
+    })
+  if (!cookies.exists)
+    issues.push({
+      kind: 'download_signin_missing',
+      severity: 'error',
+      actor: 'user',
+      message: 'There is no Apple Music sign-in for downloads (cookies.txt).',
+      next: 'Ask the person to open Settings, Apple Music sign-in, and upload a cookies.txt export from their browser.',
+    })
+  else if (cookies.expired)
+    issues.push({
+      kind: 'download_signin_expired',
+      severity: 'error',
+      actor: 'user',
+      message: 'The Apple Music sign-in for downloads has expired.',
+      next: 'Ask the person to sign in to music.apple.com in their browser, export cookies.txt again, and upload it under Settings, Apple Music sign-in.',
+    })
+  else if (cookies.daysUntilExpiry !== null && cookies.daysUntilExpiry <= EXPIRING_DAYS)
+    issues.push({
+      kind: 'download_signin_expiring',
+      severity: 'warning',
+      actor: 'user',
+      message: `The Apple Music sign-in for downloads expires in ${cookies.daysUntilExpiry} ${cookies.daysUntilExpiry === 1 ? 'day' : 'days'}.`,
+      next: 'Tell the person, so they can upload a new cookies.txt under Settings before downloads stop.',
+    })
+  if (input.pairs.length > 0)
+    for (const provider of ['apple', 'youtube'] as const)
+      if (!input.connections[provider])
+        issues.push({
+          kind: 'service_not_connected',
+          severity: 'error',
+          actor: 'user',
+          message: `${providerName(provider)} is not connected, so synced playlists cannot be checked.`,
+          next: `Ask the person to connect ${providerName(provider)} under Settings, Sync services.`,
+        })
+
+  for (const playlist of input.playlists) {
+    const about = { url: playlist.url, playlist: playlist.name }
+    if (playlist.status === 'failed') {
+      // A retry cannot fix a rejected sign-in; only new cookies can.
+      const signIn = /sign-?in|cookie|\b40[13]\b|unauthori[sz]ed/i.test(playlist.lastError ?? '')
+      issues.push({
+        kind: 'download_failed',
+        severity: 'error',
+        actor: signIn ? 'user' : 'agent',
+        ...about,
+        message: `The last download of “${playlist.name}” failed${playlist.lastError ? `: ${playlist.lastError}` : '.'}`,
+        next: signIn
+          ? 'Ask the person to upload a new cookies.txt under Settings, Apple Music sign-in. Trying again will not help.'
+          : 'Call check_downloads for this url to try again, then get_status.',
+      })
+    } else if (playlist.status === 'partial' && (playlist.missingCount ?? 0) > 0)
+      issues.push({
+        kind: 'tracks_missing',
+        severity: 'info',
+        actor: 'user',
+        ...about,
+        message: `${playlist.missingCount} of the tracks in “${playlist.name}” are not available from Apple Music.`,
+        next: 'Nothing to do unless the person wants to replace those tracks in the playlist.',
+      })
+  }
+
+  for (const pair of input.pairs) {
+    const plan = input.plans.find((item) => item.pairId === pair.id)
+    const about = { pair_id: pair.id, playlist: pair.name }
+    if (applyFailed(pair, plan))
+      issues.push({
+        kind: 'sync_apply_failed',
+        severity: 'error',
+        actor: 'agent',
+        ...about,
+        message: `Applying changes to “${pair.name}” failed: ${plan?.error}`,
+        next: 'Call check_sync for this pair to read both playlists again, then get_decisions.',
+      })
+    else if (pair.error)
+      issues.push({
+        kind: 'sync_check_failed',
+        severity: 'error',
+        actor: /reconnect|connect /i.test(pair.error) ? 'user' : 'agent',
+        ...about,
+        message: `The last check of “${pair.name}” failed: ${pair.error}`,
+        next: /reconnect|connect /i.test(pair.error)
+          ? 'Ask the person to reconnect the service under Settings, Sync services.'
+          : 'Call check_sync for this pair to try again.',
+      })
+    if (plan?.state !== 'pending') continue
+    const undecided = plan.additions.filter((match) => !additionReady(match)).length
+    const problems = plan.issues?.length || 0
+    const changes = plan.additions.length + plan.removals.length
+    if (undecided + problems > 0)
+      issues.push({
+        kind: 'decisions_waiting',
+        severity: 'warning',
+        actor: 'user',
+        ...about,
+        message: `“${pair.name}” has ${undecided + problems} ${undecided + problems === 1 ? 'track' : 'tracks'} waiting for a decision.`,
+        next: 'Call get_decisions, put each choice to the person, and record only the choices they approve with decide.',
+      })
+    else if (changes > 0)
+      issues.push({
+        kind: 'changes_ready',
+        severity: 'info',
+        actor: 'user',
+        ...about,
+        message: `“${pair.name}” has ${changes} ${changes === 1 ? 'change' : 'changes'} ready to apply.`,
+        next: 'Call get_decisions, show the person what would be added and removed, and call apply_changes only after they approve.',
+      })
+  }
+  return issues
+}

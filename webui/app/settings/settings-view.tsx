@@ -1,7 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { ServicesGroup, StatusGroup } from './services'
+import { AgentsGroup, ServicesGroup, StatusGroup } from './services'
+import { Check } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -306,6 +307,7 @@ export function SettingsPage() {
         </div>
         <StatusGroup />
         <ServicesGroup />
+        <AgentsGroup />
       </div>
     )
   }
@@ -333,16 +335,18 @@ export function SettingsPage() {
             'status',
             saveState === 'saving' && 'status-busy',
             saveState === 'failed' && 'status-bad',
-            saveState === 'saved' && 'status-ok',
+            saveState === 'saved' && 'status-confirm',
             saveState === 'idle' && 'sr-only',
           )}
         >
+          {saveState === 'saved' ? <Check className="confirm-check" /> : null}
           {SAVE_LABEL[saveState]}
         </p>
       </PageHeader>
 
       <StatusGroup />
       <ServicesGroup />
+      <AgentsGroup />
 
       <SettingGroup title="Schedule">
         <SettingRow

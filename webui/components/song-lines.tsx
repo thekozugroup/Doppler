@@ -43,10 +43,12 @@ export function SongLines({ rows }: { rows: SongRow[] }) {
     >
       {(['apple', 'youtube'] as const).map((service) => (
         <div key={service} aria-hidden="true">
-          <div className="lines">
-            {rows.map((row, index) => (
-              <i key={index} data-state={row[service] ? row.state : 'absent'} />
-            ))}
+          <div className="lines-tile">
+            <div className="lines">
+              {rows.map((row, index) => (
+                <i key={index} data-state={row[service] ? row.state : 'absent'} />
+              ))}
+            </div>
           </div>
           <p className="lines-label" translate="no">
             {providerName(service)}

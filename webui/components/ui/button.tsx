@@ -99,7 +99,11 @@ function Button({
       }
       {...props}
     >
-      {pending ? <Spinner /> : null}
+      {pending ? (
+        <span className="icon-swap inline-flex">
+          <Spinner />
+        </span>
+      ) : null}
       {children}
     </button>
   )

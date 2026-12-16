@@ -540,6 +540,7 @@ export function Review({
                       : `${formatCount(plan.unchanged, 'track')} already the same on both.`}
           </p>
           <Button
+            size="field"
             busy={working || !applicable || !ready}
             pending={busy === 'apply'}
             aria-describedby="apply-note"

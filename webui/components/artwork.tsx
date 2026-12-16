@@ -11,11 +11,20 @@ import { cn } from '@/lib/utils'
  * cover, or when the image does not load, a plain tile takes its place so
  * every row keeps the same shape.
  */
-export function Artwork({ src, className }: { src?: string | null; className?: string }) {
+export function Artwork({
+  src,
+  className,
+  morph,
+}: {
+  src?: string | null
+  className?: string
+  /** Names this cover for the card-to-page transition (see lib/morph.ts). */
+  morph?: string
+}) {
   const [failed, setFailed] = React.useState(false)
   React.useEffect(() => setFailed(false), [src])
   return (
-    <span className={cn('artwork', className)} aria-hidden="true">
+    <span className={cn('artwork', className)} aria-hidden="true" data-morph={morph}>
       {src && !failed ? (
         // Loaded from the music service's own image host, at the size asked for.
         <img

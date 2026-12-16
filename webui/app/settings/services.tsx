@@ -4,14 +4,14 @@ import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 
-import { SettingGroup } from '@/components/setting-row'
+import { SettingGroup, SettingSwitch } from '@/components/setting-row'
 import { ConnectionPanel } from '@/components/sync/connection-panel'
 import { VerifierPanel } from '@/components/sync/verifier-panel'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
-import { whileRetrying } from '@/lib/api'
+import { actionError, errorMessage, request, whileRetrying } from '@/lib/api'
 import { providerName, type Provider } from '@/lib/bridge/types'
 import { restoreLostFocus } from '@/lib/focus'
 import { formatCount } from '@/lib/format'
@@ -224,6 +224,107 @@ export function ServicesGroup() {
           }
         />
       ) : null}
+    </SettingGroup>
+  )
+}
+
+interface AgentSettings {
+  writes: boolean
+  /** Whether the web UI asks for a token, which an agent then has to send too. */
+  protected: boolean
+}
+
+/** The MCP endpoint agents connect to, and whether they may make changes. */
+export function AgentsGroup() {
+  const [state, setState] = React.useState<AgentSettings | null>(null)
+  const [loadError, setLoadError] = React.useState('')
+  const [saveError, setSaveError] = React.useState('')
+  const [address, setAddress] = React.useState('/api/mcp')
+  const [copied, setCopied] = React.useState(false)
+  const load = React.useCallback(async () => {
+    try {
+      setState(await request<AgentSettings>('/api/mcp/settings'))
+      setLoadError('')
+    } catch (err) {
+      setLoadError(errorMessage(err, 'The agent settings could not be loaded. Try again.'))
+    }
+  }, [])
+  React.useEffect(() => {
+    // The address is this page's own origin, which is only known in the browser.
+    setAddress(`${window.location.origin}/api/mcp`)
+    void load()
+  }, [load])
+
+  const setWrites = async (writes: boolean) => {
+    if (!state) return
+    const before = state
+    setSaveError('')
+    // Shown at once, and put back if the server does not accept it.
+    setState({ ...state, writes })
+    try {
+      await request('/api/mcp/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ writes }),
+      })
+    } catch (err) {
+      setState(before)
+      setSaveError(actionError(err, 'The setting was not saved.'))
+    }
+  }
+
+  return (
+    <SettingGroup
+      id="agents"
+      title="Agents"
+      description="An AI agent can connect over MCP to check on the system, retry failed downloads and checks, and bring you the tracks that need a decision."
+    >
+      <div className="connection">
+        <div className="min-w-0 flex-1">
+          <p className="text-subhead">MCP address</p>
+          <p className="track-meta mt-0.5">
+            <code className="wrap-anywhere" translate="no">
+              {address}
+            </code>
+          </p>
+          <p className="form-help mt-1">
+            {state?.protected
+              ? 'Send the web UI token as a Bearer token in the Authorization header.'
+              : 'No token is set, so anything that can reach this address can connect. Set WEBUI_AUTH_TOKEN to require one.'}
+          </p>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            void navigator.clipboard?.writeText(address).then(() => {
+              setCopied(true)
+              setTimeout(() => setCopied(false), 2000)
+            })
+          }}
+        >
+          <span role="status">{copied ? 'Copied' : 'Copy'}</span>
+          <span className="sr-only"> MCP address</span>
+        </Button>
+      </div>
+      {loadError ? (
+        <div role="alert" className="py-3.5">
+          <p className="form-error">{loadError}</p>
+          <Button variant="secondary" size="sm" className="mt-3" onClick={() => void load()}>
+            Try again
+          </Button>
+        </div>
+      ) : !state ? (
+        <Skeleton className="my-3 h-14" />
+      ) : (
+        <SettingSwitch
+          label="Let agents make changes you approved"
+          description="When off, an agent can read, check and retry, and has to send you to the playlist’s page to decide or apply. When on, it can record a decision or apply changes after you approve it in your conversation with it."
+          checked={state.writes}
+          onChange={(value) => void setWrites(value)}
+          error={saveError || undefined}
+        />
+      )}
     </SettingGroup>
   )
 }

@@ -1,3 +1,6 @@
+'use client'
+
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
 import { Artwork } from '@/components/artwork'
@@ -5,6 +8,7 @@ import { ArrowRight, NavArrowRight } from '@/components/icons'
 import { otherProvider, providerName } from '@/lib/bridge/types'
 import { entryStatus, type Entry } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
+import { morphTo } from '@/lib/morph'
 import { cn } from '@/lib/utils'
 
 /*
@@ -16,10 +20,20 @@ export function PlaylistCard({ entry, offline }: { entry: Entry; offline: boolea
   const status = entryStatus(entry, offline)
   const count = pair?.trackCount ?? playlist?.songCount
   const progress = playlist?.status === 'running' && !offline ? playlist.progress : null
+  const router = useRouter()
   return (
     <li>
-      <Link href={entry.href} className="playlist-card">
-        <Artwork src={entry.artwork} className="size-14 sm:size-16" />
+      <Link
+        href={entry.href}
+        className="playlist-card"
+        onClick={(event) => {
+          // A click that opens a new tab or window is left to the browser.
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button)
+            return
+          if (morphTo(entry.href, () => router.push(entry.href))) event.preventDefault()
+        }}
+      >
+        <Artwork src={entry.artwork} className="size-14 sm:size-16" morph={entry.href} />
         <span className="min-w-0">
           <span className="block truncate text-callout">{entry.name}</span>
           <span className="card-facts">

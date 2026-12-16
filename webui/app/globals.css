@@ -359,7 +359,10 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   [data-state='absent'] { --line: transparent; }
   .song-lines { @apply flex shrink-0 gap-4; }
   .song-lines > div { @apply flex w-16 flex-col items-center sm:w-20; }
-  .lines { @apply flex size-16 flex-col rounded-sm bg-muted p-1.5 sm:size-20; }
+  .lines-tile { @apply size-16 rounded-sm bg-muted p-1.5 sm:size-20; }
+  /* The lines are wiped in from the top, the second square a moment after the first. */
+  .lines { @apply flex size-full flex-col; animation: wipe-down 500ms var(--ease-standard) both; }
+  .song-lines > div + div .lines { animation-delay: 90ms; }
   .lines > i { flex: 1 1 0; max-height: 4px; background: linear-gradient(var(--line), var(--line)) top / 100% 60% no-repeat; }
   .song-lines[data-dense] .lines > i { background-size: 100% 100%; }
   .lines-label { @apply mt-1.5 text-caption2 whitespace-nowrap text-muted-foreground; }
@@ -516,6 +519,33 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   to { border-bottom-color: var(--border); }
 }
 
+@keyframes wipe-down {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0); }
+}
+
+/* An icon that replaces another arrives small and blurred, so the swap reads as one shape changing. */
+@keyframes icon-swap {
+  from { opacity: 0; transform: scale(0.5); filter: blur(4px); }
+}
+.icon-swap { animation: icon-swap 180ms var(--ease-standard); }
+
+/* A change that was saved: the check is drawn, and pulses once. */
+.status-confirm::before { content: none; }
+.confirm-check { margin-top: calc((1lh - 0.875rem) / 2); width: 0.875rem; height: 0.875rem; flex: none; color: var(--success); animation: confirm-pulse 450ms var(--ease-standard) 180ms; }
+.confirm-check path { stroke-dasharray: 24; animation: confirm-draw 260ms var(--ease-standard) both; }
+@keyframes confirm-draw {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes confirm-pulse {
+  40% { transform: scale(1.35); }
+}
+
+/* Opening a playlist: its cover moves from the card to the page, and the rest changes quickly behind it. */
+::view-transition-group(playlist-art) { animation-duration: 300ms; animation-timing-function: var(--ease-standard); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
+
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
@@ -575,7 +605,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   nav ul [aria-current='page']:focus-visible { outline-color: HighlightText; }
   [role='progressbar'] { border: 1px solid CanvasText; }
   [role='progressbar'] > * { background: Highlight; forced-color-adjust: none; }
-  .panel, .dialog, .notice, .empty-state, .playlist-card, .lines, .apply-bar, .artwork, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
+  .panel, .dialog, .notice, .empty-state, .playlist-card, .lines-tile, .apply-bar, .artwork, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
   button[data-variant]:not([data-variant='link']), .field-rule { border: 1px solid ButtonText; }
   [role='switch'] { border: 1px solid ButtonText; }
   [role='switch'] > span { background: ButtonText; forced-color-adjust: none; }

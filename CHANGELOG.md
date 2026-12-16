@@ -22,6 +22,23 @@
 
 ### Added
 
+- **MCP for agents.** `POST /api/mcp` is a Model Context Protocol endpoint
+  (Streamable HTTP, JSON answers, no session). An agent can read the system
+  status and its open issues (downloader offline, cookies missing, expired or
+  expiring within 14 days, a service not connected, failed downloads and
+  checks, tracks waiting for a decision), list playlists, read the decisions
+  of a playlist and the downloader log, and start a check, a download retry
+  or a search for replacement recordings. Each issue says whether the agent
+  or the person has to act. Recording a decision and applying changes are
+  refused unless "Let agents make changes you approved" is on under Settings,
+  Agents (off by default) and the call carries `approved_by_user: true`. The
+  endpoint uses the same sign-in as the web UI (`WEBUI_AUTH_TOKEN` as a
+  Bearer token).
+- **Motion.** A playlist's cover grows from its card into the head of its
+  page and back (view transitions, where the browser has them). The Saved
+  note in Settings draws a check. The theme icon and button spinners
+  crossfade with a short blur. The line view is revealed with a wipe. All of
+  it is off when the system asks for reduced motion.
 - **Cover art.** Playlist and track covers are read from Apple Music and
   YouTube Music and loaded from their image hosts, which the content security
   policy now allows for images only. A playlist without a cover gets a plain

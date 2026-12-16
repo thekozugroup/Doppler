@@ -71,7 +71,13 @@ export function ThemeToggle() {
           onClick={() => setMode(next.value)}
           aria-label={`Appearance: ${active.label}. Switch to ${next.label}.`}
         >
-          <Icon />
+          {/* Keyed, so the icon that replaces another arrives with the swap animation. */}
+          <span
+            key={active.value}
+            className={mode === null ? 'inline-flex' : 'icon-swap inline-flex'}
+          >
+            <Icon />
+          </span>
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom" align="end" sideOffset={14}>

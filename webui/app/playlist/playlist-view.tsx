@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 
 import { Artwork } from '@/components/artwork'
 import { NavArrowLeft } from '@/components/icons'
@@ -12,12 +12,22 @@ import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
 import { buildEntries, findEntry } from '@/lib/entries'
 import { restoreLostFocus } from '@/lib/focus'
+import { arrived, morphTo } from '@/lib/morph'
 import { DownloadDetail } from './download-detail'
 import { PairDetail } from './pair-detail'
 
 export function BackLink() {
+  const router = useRouter()
   return (
-    <Link href="/" className="back-link">
+    <Link
+      href="/"
+      className="back-link"
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return
+        // The cover shrinks back into the card it was opened from.
+        if (morphTo('', () => router.push('/'))) event.preventDefault()
+      }}
+    >
       <NavArrowLeft className="size-4" />
       Playlists
     </Link>
@@ -42,7 +52,7 @@ export function PlaylistHead({
 }) {
   return (
     <header className="playlist-head">
-      <Artwork src={artwork} className="size-24 rounded-md sm:size-32" />
+      <Artwork src={artwork} className="size-24 rounded-md sm:size-32" morph="head" />
       <div className="playlist-head-text">
         <h1 className="page-title wrap-anywhere">{name}</h1>
         {children}
@@ -77,6 +87,8 @@ export function PlaylistPage() {
       ? ''
       : status.error
   const loading = asked.pair ? !bridge.snapshot && !bridge.error : status.loading
+  // Lets a transition that opened this page run, once the head is in the document.
+  React.useLayoutEffect(arrived, [Boolean(entry)])
 
   if (entry?.pair && bridge.snapshot)
     return <PairDetail entry={entry} pair={entry.pair} snapshot={bridge.snapshot} />

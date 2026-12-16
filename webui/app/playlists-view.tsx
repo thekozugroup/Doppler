@@ -28,6 +28,7 @@ import { actionError, api, whileRetrying } from '@/lib/api'
 import { buildEntries, entryStatus } from '@/lib/entries'
 import { restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatEvery } from '@/lib/format'
+import { arrived } from '@/lib/morph'
 import { notifyError } from '@/lib/notify'
 import { waitingFor } from '@/lib/readiness'
 
@@ -202,6 +203,9 @@ export function PlaylistsPage() {
       setChecking(false)
     }
   }
+
+  // Lets a transition back to this page run, once the cards are in the document.
+  React.useLayoutEffect(arrived, [entries.length > 0])
 
   const failed = [error, bridge.error].filter((reason): reason is string => Boolean(reason))
 

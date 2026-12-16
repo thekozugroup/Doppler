@@ -136,6 +136,41 @@ one, tracks fall back to AAC rather than failing.
 
 ---
 
+## Agents (MCP)
+
+The web UI has a Model Context Protocol endpoint at `/api/mcp`, so an AI agent
+can check on the system and bring you what needs a decision. Settings, Agents
+shows the address.
+
+Example client entry (the header is needed only when `WEBUI_AUTH_TOKEN` is set):
+
+```json
+{
+  "mcpServers": {
+    "gamdl": {
+      "type": "http",
+      "url": "http://your-host:3000/api/mcp",
+      "headers": { "Authorization": "Bearer YOUR_WEBUI_AUTH_TOKEN" }
+    }
+  }
+}
+```
+
+| Tool | What it does | Needs the Settings switch |
+| --- | --- | --- |
+| `get_status` | Downloader, sign-ins and every open issue, each marked as for the agent or for you | no |
+| `list_playlists` | Every playlist with its status | no |
+| `get_decisions` | Additions, removals and problems waiting on one synced playlist | no |
+| `read_log` | Last lines of the downloader log | no |
+| `check_sync`, `check_downloads`, `find_replacements` | Start a check, retry downloads, search for other recordings | no |
+| `decide`, `apply_changes` | Record a decision, apply the changes to the following service | yes |
+
+`decide` and `apply_changes` are refused until you turn on "Let agents make
+changes you approved" under Settings, Agents, and the agent must pass
+`approved_by_user: true`. The server cannot check that you approved; the
+switch is the control. An agent cannot renew a sign-in: expired cookies or a
+disconnected service are reported as issues for you to fix in Settings.
+
 ## Playlist files
 
 Each playlist becomes one UTF-8 `.m3u8` in `playlistM3uDir`, regenerated every
