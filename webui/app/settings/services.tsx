@@ -439,10 +439,13 @@ export function AgentsGroup({
             )}
           </p>
         </div>
-        {/* Always there and as wide as the word, so the button does not move when it shows. */}
+        {/* Always there and as wide as the word, so the button does not move when it shows. Below 22rem there is no room to keep for it: the button's own label changes instead. */}
         <span
           aria-hidden="true"
-          className={cn('text-footnote text-muted-foreground', !copied && 'invisible')}
+          className={cn(
+            'text-footnote text-muted-foreground max-[22rem]:hidden',
+            !copied && 'invisible',
+          )}
         >
           Copied
         </span>
@@ -461,7 +464,12 @@ export function AgentsGroup({
             })
           }}
         >
-          Copy
+          <span className="max-[22rem]:hidden">Copy</span>
+          {/* Both words share one cell, so the button is as wide as the longer one and does not change size. */}
+          <span className="inline-grid justify-items-center min-[22rem]:hidden">
+            <span className={cn('col-start-1 row-start-1', copied && 'invisible')}>Copy</span>
+            <span className={cn('col-start-1 row-start-1', !copied && 'invisible')}>Copied</span>
+          </span>
         </Button>
       </div>
       {loadError && quiet ? null : loadError ? (

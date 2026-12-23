@@ -4,6 +4,44 @@
 
 ### Changed
 
+- **Replacements: one search, no second copy.**
+  - Search results for replacements are saved. After one track is replaced,
+    the other problem tracks keep their candidates and do not need a second
+    search.
+  - For a track to add, choosing a recording that is already in the playlist
+    as another track's counterpart no longer adds a second copy. The two
+    tracks share that entry.
+  - For 10 minutes after any replacement, the new recording is treated as
+    present even when the service's playlist read does not list it yet. This
+    holds on YouTube Music too, so an automatic sync cannot add it twice.
+  - The comparison no longer shows a track as missing when two tracks share
+    one recording.
+  - **MCP:** `decide` with `replace_entry` when Apple Music is the playlist
+    copied from: the old entry is not listed again, so the answer tells the
+    agent to tell the person at once to remove it. A target that is the entry
+    being replaced, or an entry already replaced and still in the playlist,
+    is refused. Refusals of `decide` end with "Nothing was done."
+- **Review page, round 9.**
+  - A row under "Remove from …" or "Remove these yourself in …" uses the
+    whole width of the list. Before, its text used the first of two columns
+    (374 of 1,034 px at 1440 px).
+  - The focus ring of the "Remove …" heading no longer crosses the help text
+    below it.
+  - After **Replace track** on an Apple Music playlist the note reads
+    "Replacement added. Remove the old track yourself in Apple Music. It is
+    listed below." or "Kept the recording already in the playlist. Remove the
+    old track yourself in Apple Music. It is listed below."
+  - Under "Remove from …" (removals the app makes) a row shows only where the
+    track is, "YouTube Music playlist, position 3". The help above the list
+    already says "No longer on …". Under "Remove these yourself in …" each
+    row keeps its reason.
+  - "position" and its number stay on one line.
+- Sync form: **Start syncing** with no playlist chosen shows "Choose the
+  playlist to copy from." and "Choose the playlist to copy to." Before, both
+  fields showed "Choose a playlist."
+- Settings → Agents below 352 px: no space is kept beside **Copy** for the
+  word "Copied". The button's label changes to "Copied" for two seconds and
+  the button keeps its size.
 - **Each removal says why it is listed and where it is.** A removal row
   reads "Replaced by you · Apple Music playlist, position N" or "No longer on
   YouTube Music · Apple Music playlist, position N". In the agent tools, each item of `removals[]` has `reason`
@@ -415,8 +453,9 @@
   playlist copied to, the old entry, not the replacement, is listed under
   "Remove these yourself in Apple Music" until you remove it and is no longer
   a problem to decide. When Apple Music is the playlist copied from, it is no
-  longer listed anywhere: remove it straight away. The same replacement
-  cannot be added twice.
+  longer listed anywhere: remove it straight away. Choosing a
+  recording that is already in the playlist adds nothing: that entry is kept
+  (see above).
 - Videos with non-English or compound notes ((Video Oficial), (Clip
   Officiel), (Audio Only), [Remastered in 4K]) were listed as missing although
   already in the playlist.
@@ -457,6 +496,15 @@
   From "Movie"' are read as the song and its version, not as artist "Song".
 - An apply that leaves problem tracks undecided keeps the check open, so the
   playlist no longer shows "In sync" while Activity says "N to decide".
+- Replacing an entry that two tracks share gives both tracks the new
+  recording; before, one of them was proposed again as a track to add. A
+  track that shares an entry stays matched while that entry is in the
+  playlist, also after the track left the leading playlist and came back.
+- Recordings found for a problem track are kept for a week.
+- A YouTube title such as "!!! - Live" on the channel "!!!" is again read as
+  artist and song.
+- MCP: a POST whose Content-Type is not `application/json` is answered with
+  HTTP 415.
 - A damaged replacement record in a sync's saved memory no longer stops
   checks. Automatic syncs report a waiting by-hand removal once, not after
   every added track.

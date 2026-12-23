@@ -126,6 +126,14 @@ Results from a typed search join the list; they do not replace it, and the
 chosen recording stays chosen. A replacement is made only when you select
 **Replace track**.
 
+Search results for replacements are saved. After one track is replaced, the
+other problem tracks keep their candidates and do not need a second search.
+
+| Case | What happens |
+| --- | --- |
+| For a track to add, you choose a recording that is already in the playlist as another track's counterpart | No second copy is added. The two tracks share that entry, and the comparison shows neither as missing |
+| The service's playlist read does not list a new replacement yet | For 10 minutes after any replacement the new recording is treated as present, on Apple Music and on YouTube Music, so an automatic sync cannot add it twice |
+
 **YouTube allowance.** Google gives each project 10,000 units a day and one
 search costs 100. The app counts what it uses (an estimate: it cannot see
 other use of the same project) and Settings shows how many searches are left.
@@ -262,9 +270,10 @@ syncing. With **Additions and removals**, the page lists the removals under
 "Remove these yourself in Apple Music". **Apply** still adds the tracks to add;
 the removals stay listed until you remove those tracks in Apple Music and
 select **Check now**. When a check has only such removals, there is nothing to
-apply. Each removal row says why it is listed and where it is: "Replaced by
+apply. Each removal row there says why it is listed and where it is: "Replaced by
 you · Apple Music playlist, position N" or "No longer on YouTube Music · Apple
-Music playlist, position N". The old track of a replacement stays listed with
+Music playlist, position N". Under "Remove from YouTube Music", removals the
+app makes, a row shows only the position. The old track of a replacement stays listed with
 **Additions only** too, until you remove it.
 
 The sync covers track membership, including repeated tracks. It does not rename

@@ -438,7 +438,12 @@ export function decodeEntities(text: string): string {
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
   })
 }
-const sameName = (a: string, b: string) => Boolean(nameKey(a)) && nameKey(a) === nameKey(b)
+// A name of punctuation alone ("!!!", "$") has no key: it is then the same
+// name only when it is written the same.
+const sameName = (a: string, b: string) =>
+  nameKey(a) || nameKey(b)
+    ? nameKey(a) === nameKey(b)
+    : Boolean(a.trim()) && a.trim().toLowerCase() === b.trim().toLowerCase()
 export function youtubeTrack(item: YouTubeItem, escaped = false): Track {
   const text = (value?: string) => (escaped && value ? decodeEntities(value) : value)
   const title = text(item.snippet?.title) || 'Unavailable track'
@@ -447,8 +452,8 @@ export function youtubeTrack(item: YouTubeItem, escaped = false): Track {
   // video from the release itself. Its title is the track's title and never
   // carries the artist, so a dash in it is part of the title: "Blue Monday -
   // 2011 Total Version", "Piano Sonata No. 14 - I. Adagio sostenuto".
-  const artTrack = / - Topic$/.test(owner)
-  const channel = owner.replace(/ - Topic$/, '')
+  const artTrack = /\s+-\s+Topic\s*$/.test(owner)
+  const channel = owner.replace(/\s+-\s+Topic\s*$/, '').trim()
   // Do not invent an artist from arbitrary video titles. The review handles uncertainty.
   const found = artTrack ? null : title.match(/^(.+?)\s[-–—]\s(.+)$/)
   // "Bohemian Rhapsody - Remastered 2011" names a song and its version, not

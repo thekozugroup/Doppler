@@ -677,8 +677,24 @@ test('a check with nothing but by-hand removals is not reported as ready to appl
 
 test('a request over the size limit is answered 413, not as a parse error', async () => {
   const { readRequest } = await import('../lib/mcp/rpc.ts')
-  const post = (body: string) => new Request('http://localhost/api/mcp', { method: 'POST', body })
+  const post = (body: string, type: string | null = 'application/json') =>
+    new Request('http://localhost/api/mcp', {
+      method: 'POST',
+      // A Blob without a type is a body sent with no Content-Type at all.
+      body: type === null ? new Blob([body]) : body,
+      headers: type === null ? {} : { 'Content-Type': type },
+    })
   assert.deepEqual(await readRequest(post('{"a":1}')), { body: { a: 1 } })
+  assert.deepEqual(await readRequest(post('{"a":1}', 'Application/JSON; charset=utf-8')), {
+    body: { a: 1 },
+  })
+  // What a web page can post to another site without asking is not read.
+  for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'text/json', null])
+    assert.deepEqual(
+      await readRequest(post('{"a":1}', type)),
+      { status: 415, code: -32600, message: 'Content-Type must be application/json.' },
+      String(type),
+    )
   assert.deepEqual(await readRequest(post('{')), {
     status: 400,
     code: -32700,
@@ -1223,7 +1239,7 @@ test('sentences that name a control of the web UI are reworded for an agent', as
         issue_id: 'i1',
         target_id: 'nope',
       }),
-      'target_id is not among candidates[].id of this problem. Call get_decisions.',
+      'target_id is not among candidates[].id of this problem. Call get_decisions. Nothing was done.',
     )
     assert.equal(
       await errorOf('decide', {
@@ -1232,7 +1248,29 @@ test('sentences that name a control of the web UI are reworded for an agent', as
         source_id: '2',
         target_id: 'nope',
       }),
-      'target_id is not among candidates[].id of this track. Call get_decisions.',
+      'target_id is not among candidates[].id of this track. Call get_decisions. Nothing was done.',
+    )
+    // Every refusal that wrote nothing says so, once.
+    for (const [tool, args] of [
+      ['decide', { decision: 'keep_entry', issue_id: 'i1' }],
+      ['decide', { decision: 'skip_track', source_id: '2' }],
+      ['apply_changes', {}],
+    ] as const)
+      assert.equal(
+        await errorOf(tool, { ...args, plan_id: 'gone', approved_by_user: true }),
+        'These changes are out of date. Call check_sync, then try again. Nothing was done.',
+      )
+    assert.equal(
+      await errorOf('decide', { ...approved, decision: 'keep_entry', issue_id: 'gone' }),
+      'That problem is no longer listed. Call check_sync to see the current list. Nothing was done.',
+    )
+    assert.equal(
+      await errorOf('decide', { ...approved, decision: 'skip_track', source_id: 'gone' }),
+      'That track is no longer among the changes. Call check_sync to see the current list. Nothing was done.',
+    )
+    assert.equal(
+      await errorOf('decide', { ...approved, decision: 'keep_entry' }),
+      'This decision needs issue_id. Nothing was done.',
     )
   })
   const { searchTimes } = await import('../lib/mcp/tools.ts')
@@ -1947,7 +1985,10 @@ test('each removal says why it is listed and where the track is', () => {
   assert.match(tool.description, /position, on removals and problems, is .* counted from 1/)
   const decide = TOOLS.find((item) => item.name === 'decide')!.description
   assert.match(decide, /already in that playlist is not added again/)
-  assert.match(decide, /under removals\[\] with by_hand and reason `replaced`/)
+  assert.match(
+    decide,
+    /When Apple Music is the playlist copied to, the old entry stays under removals\[\] \(by_hand, reason `replaced`\) until the person removes it; when it is the playlist copied from, it is not listed again, so tell the person now\./,
+  )
 })
 
 test('a plan with nothing but problem tracks is counted as problem tracks', () => {

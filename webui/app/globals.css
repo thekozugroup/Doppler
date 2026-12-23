@@ -457,7 +457,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
    * then what was found for it and the buttons that decide it.
    */
   .decision-lists { @apply flex flex-col gap-10; }
-  .review-heading { @apply flex items-center gap-1 pb-2 text-callout; }
+  .review-heading { @apply mb-2 flex items-center gap-1 text-callout; }
   .review-track { @apply flex min-w-0 items-start gap-3; }
   .apply-bar { @apply mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg bg-muted px-4 py-3; }
   /* The list of recordings is as wide as its field and set in the field's type. */
@@ -505,7 +505,7 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
 /* What scrolls in a dialog is cut off at the footer's rule, not above it. */
 /* A heading that receives focus after its section replaced what was focused. */
 .section-title[tabindex='-1']:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
-.review-heading[tabindex='-1']:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+.review-heading[tabindex='-1']:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .dialog-body + .dialog-footer { margin-top: -1rem; }
 /* The description, once it is in the body, keeps one gap whatever spacing the body's fields use. */
 .dialog-body > .dialog-lede { margin-bottom: 1.25rem; }
@@ -673,6 +673,9 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
 /* A group heading and its count are one text, so the count of a heading that wraps stands after its last word, not at the right edge. Not layered: it replaces the flex layout of the heading. */
 .review-heading { display: block; }
 .review-heading > .tab-count { display: inline-block; margin-left: 0.625rem; }
+
+/* A row with nothing to decide has no second column, so its track takes the whole row. Not layered: it replaces the two columns of the row. */
+.review-row:has(> .review-track:only-child) { grid-template-columns: minmax(0, 1fr); }
 
 /* On a very narrow screen each footer button takes a whole line, so a wrapped footer has one edge. */
 @media (max-width: 22rem) {

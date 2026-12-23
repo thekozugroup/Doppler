@@ -53,19 +53,26 @@ export interface Memory {
   verdicts: Record<string, Verdict>
   /** The rules those verdicts were given under. Other rules: the verdicts are dropped. */
   rulesKey?: string
-  /** Search results by source id for tracks waiting to be added, and by
-   *  `issue:<side>:<recording id>` for flagged entries. */
-  searches?: Record<string, { at: string; candidates: Track[] }>
   /**
-   * Entries a person replaced on a service that cannot remove playlist
-   * tracks. The old entry stays in its playlist until the person removes it,
-   * and until then it is neither matched nor reported as a problem again.
+   * Search results by source id for tracks waiting to be added, and by
+   * `issue:<side>:<recording id>` for problem tracks. `listed`: the
+   * recordings as a search on request listed them, already in order.
+   */
+  searches?: Record<string, { at: string; candidates: Track[]; listed?: true }>
+  /**
+   * Replacements a person made that a check still has to know about. Where
+   * the service cannot remove playlist tracks, the old entry stays in its
+   * playlist until the person removes it, and until then it is neither
+   * matched nor reported as a problem again. Everywhere, the new recording
+   * counts as being in the playlist for a few minutes, even while the
+   * service's reading does not list it yet.
    */
   replaced?: Replaced[]
   /**
    * Source recordings a person matched to a playlist entry that is also the
    * counterpart of another source track ("use the one that is there"). Such
-   * a track needs no entry of its own, so it is not added again.
+   * a track needs no entry of its own, so it is not added again. It stays
+   * listed for as long as the entry it is linked to is in the playlist.
    */
   shared?: string[]
 }
@@ -78,6 +85,8 @@ export interface Replaced {
   by: string
   /** When the replacement was made. A service's reading can lag behind an add. */
   at?: string
+  /** The service removed the old entry itself: nothing waits for the person. */
+  removed?: true
 }
 /**
  * The replacements of a saved memory that can be read. The file is a cache a
@@ -89,7 +98,7 @@ export function cleanReplaced(saved: unknown): Replaced[] {
   const text = (value: unknown): value is string => typeof value === 'string' && value !== ''
   return saved.flatMap((item): Replaced[] => {
     if (!item || typeof item !== 'object') return []
-    const { side, entryId, id, by, at } = item as Record<string, unknown>
+    const { side, entryId, id, by, at, removed } = item as Record<string, unknown>
     if ((side !== 'source' && side !== 'destination') || !text(id) || !text(by)) return []
     return [
       {
@@ -98,6 +107,7 @@ export function cleanReplaced(saved: unknown): Replaced[] {
         id,
         by,
         ...(text(at) && Number.isFinite(Date.parse(at)) ? { at } : {}),
+        ...(removed === true ? { removed } : {}),
       },
     ]
   })

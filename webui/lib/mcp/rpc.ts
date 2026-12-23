@@ -10,12 +10,17 @@ export const MAX_REQUEST_BYTES = 100_000
 
 /**
  * The JSON of one POST, or the error to answer it with. A body over the limit
- * is not a parse error: the client is told the size, with HTTP 413.
+ * is not a parse error: the client is told the size, with HTTP 413. A body
+ * that is not sent as JSON is not read at all, with HTTP 415: a web page can
+ * post text or a form to another site without asking, but not JSON.
  */
 export async function readRequest(
   request: Request,
   max = MAX_REQUEST_BYTES,
 ): Promise<{ body: unknown } | { status: number; code: number; message: string }> {
+  const type = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+  if (type !== 'application/json')
+    return { status: 415, code: -32600, message: 'Content-Type must be application/json.' }
   try {
     return { body: JSON.parse(await readBody(request, max)) }
   } catch (error) {

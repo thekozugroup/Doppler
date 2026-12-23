@@ -4,7 +4,7 @@ import { requestSync } from '../control.ts'
 import { readAi, verifyTracks, type AiConfig } from './ai.ts'
 import { blockedIssues, ruleVerdict } from './era.ts'
 import { formatCount } from '../format.ts'
-import { explain } from './errors.ts'
+import { explain, Refusal } from './errors.ts'
 import { chooseMatch, fingerprint, sameTrack, scoreReplacement } from './matching.ts'
 import { plainTitle, providerFor, QuotaError, type MusicProvider } from './providers.ts'
 import { DEFAULT_RULES, rulesEmpty, rulesKey, type Rules } from './rules.ts'
@@ -91,50 +91,84 @@ export function outOfSequence(values: number[]): Set<number> {
   return new Set(values.map((_, index) => index).filter((index) => !kept.has(index)))
 }
 
+/** How the tracks of one playlist line up with the entries of the other. */
+interface Alignment {
+  /** By source place: the entry that is this track's own counterpart. */
+  own: Array<number | undefined>
+  /**
+   * By source place: the entry a track without one of its own shares with
+   * another track (see `Memory.shared`).
+   */
+  also: Array<number | undefined>
+}
 /**
  * Line the two playlists up, using known links before metadata. Entries of
  * `destination` at the places in `skip` are nobody's counterpart.
+ *
+ * This is the one rule every reading of a pair follows: the check, the
+ * comparison and a replacement. Tracks are placed in playlist order, those in
+ * `shared` after all others, so a sharing track never takes the entry
+ * another track needs. It gets a spare copy when there is one, and otherwise
+ * the entry it is linked to.
  */
 function align(
   source: Track[],
   destination: Track[],
   links: Record<string, string>,
   skip: Iterable<number> = [],
-): Array<number | undefined> {
-  const taken = new Set<number>(skip)
-  return source.map((track) => {
+  shared: Set<string> = new Set(),
+): Alignment {
+  const skipped = new Set(skip)
+  const taken = new Set(skipped)
+  const own: Alignment['own'] = source.map(() => undefined)
+  const also: Alignment['also'] = source.map(() => undefined)
+  const places = source.map((_, index) => index)
+  const sharing = (index: number) => shared.has(source[index].id)
+  for (const index of [...places.filter((at) => !sharing(at)), ...places.filter(sharing)]) {
+    const track = source[index]
     const linked = links[track.id]
-    let index = destination.findIndex(
-      (candidate, at) => !taken.has(at) && (candidate.id === linked || sameTrack(track, candidate)),
-    )
-    if (index < 0) return undefined
-    // Prefer the linked recording over a metadata lookalike further up.
-    if (linked && destination[index].id !== linked) {
-      const exact = destination.findIndex(
-        (candidate, at) => !taken.has(at) && candidate.id === linked,
+    // The linked recording goes before a metadata lookalike further up.
+    let at = linked
+      ? destination.findIndex((candidate, place) => !taken.has(place) && candidate.id === linked)
+      : -1
+    if (at < 0)
+      at = destination.findIndex(
+        (candidate, place) => !taken.has(place) && sameTrack(track, candidate),
       )
-      if (exact >= 0) index = exact
+    if (at >= 0) {
+      taken.add(at)
+      own[index] = at
+    } else if (linked && sharing(index)) {
+      at = destination.findIndex(
+        (candidate, place) => !skipped.has(place) && candidate.id === linked,
+      )
+      if (at >= 0) also[index] = at
     }
-    taken.add(index)
-    return index
-  })
+  }
+  return { own, also }
 }
 
-/** Whether `track` is the old entry of a replacement the service could not finish. */
+/** Whether `track` is the old entry of a replacement that is still in its playlist. */
 const isReplaced = (item: Replaced, side: Replaced['side'], track: Track) =>
-  item.side === side && (item.entryId ? track.entryId === item.entryId : track.id === item.id)
+  !item.removed &&
+  item.side === side &&
+  (item.entryId ? track.entryId === item.entryId : track.id === item.id)
 /** Whether the recording that took the old entry's place is in `tracks`. */
 const replacementListed = (item: Replaced, tracks: Track[]) =>
   tracks.some((track) => track.id === item.by && !isReplaced(item, item.side, track))
 /**
- * The replacements still waiting for a person: the old entry and the
- * recording that took its place are both still in the playlist. Once the
- * person has removed either, the entry is judged like any other again.
+ * The replacements that still count: the old entry waits for a person to
+ * remove it, or the service's reading does not list the new recording yet.
+ *
+ * A replacement waits while the old entry and the recording that took its
+ * place are both in the playlist. Once the person has removed either, the
+ * entry is judged like any other again.
  *
  * A service can answer with the playlist as it was a moment before an add.
  * So for a few minutes after a replacement, a reading without the new
- * recording does not end the wait. A reading without the old entry does, at
- * once: the person removed it.
+ * recording does not end the wait, and the recording is taken to be there
+ * (see `lagging`) whether or not the old entry is. A record made at a time
+ * still to come, or at none, gets no such trust.
  */
 function standing(
   memory: Memory,
@@ -144,18 +178,34 @@ function standing(
 ): Replaced[] {
   return cleanReplaced(memory.replaced).filter((item) => {
     const tracks = item.side === 'source' ? source : destination
-    if (!tracks.some((track) => isReplaced(item, item.side, track))) return false
-    if (replacementListed(item, tracks)) return true
+    const listed = replacementListed(item, tracks)
     const age = item.at ? now - Date.parse(item.at) : Infinity
-    return age >= 0 && age < REPLACEMENT_GRACE
+    const recent = age >= 0 && age < REPLACEMENT_GRACE
+    return tracks.some((track) => isReplaced(item, item.side, track))
+      ? listed || recent
+      : !listed && recent
   })
 }
+/** The replacements among `replaced` that the reading of their playlist does not list yet. */
+const lagging = (replaced: Replaced[], source: Track[], destination: Track[]) =>
+  replaced.filter((item) => !replacementListed(item, item.side === 'source' ? source : destination))
 
 /** The source recordings of `memory` that share another track's entry (see `Memory.shared`). */
 const sharedIn = (memory: Memory) =>
   new Set(
-    (Array.isArray(memory.shared) ? memory.shared : []).filter((id) => typeof id === 'string'),
+    (Array.isArray(memory.shared) ? memory.shared : []).filter(
+      (id): id is string => typeof id === 'string',
+    ),
   )
+const setShared = (memory: Memory, shared: Set<string>) => {
+  if (shared.size) memory.shared = [...shared]
+  else delete memory.shared
+}
+/** The places in `tracks` of old entries that wait to be removed by hand. */
+const waitingAt = (replaced: Replaced[], side: Replaced['side'], tracks: Track[]) =>
+  tracks
+    .map((_, at) => at)
+    .filter((at) => replaced.some((item) => isReplaced(item, side, tracks[at])))
 
 export function compare(memory: Memory): Comparison {
   // A source entry that was replaced, and waits to be removed by hand, is no
@@ -168,21 +218,14 @@ export function compare(memory: Memory): Comparison {
   )
   const { destination } = memory
   // Nor is a destination entry that waits to be removed anyone's counterpart.
-  const old = destination
-    .map((_, at) => at)
-    .filter((at) => replaced.some((item) => isReplaced(item, 'destination', destination[at])))
-  const matched = align(source, destination, memory.links, old)
-  // A track that shares another track's entry is on both playlists too.
-  const shared = sharedIn(memory)
-  const sharedAt = (track: Track, index: number) =>
-    matched[index] === undefined && shared.has(track.id)
-      ? destination.findIndex(
-          (candidate, at) =>
-            candidate.id === memory.links[track.id] &&
-            !replaced.some((item) => isReplaced(item, 'destination', destination[at])),
-        )
-      : -1
-  const pairs = matched
+  const { own, also } = align(
+    source,
+    destination,
+    memory.links,
+    waitingAt(replaced, 'destination', destination),
+    sharedIn(memory),
+  )
+  const pairs = own
     .map((at, index) => ({ at, index }))
     .filter((item): item is { at: number; index: number } => item.at !== undefined)
   const moved = outOfSequence(pairs.map((item) => item.at))
@@ -190,16 +233,8 @@ export function compare(memory: Memory): Comparison {
     pairs.filter((_, index) => moved.has(index)).map((item) => item.index),
   )
   const rows: CompareRow[] = source.map((track, index) => {
-    const at = matched[index]
-    const also = sharedAt(track, index)
-    if (also >= 0)
-      return {
-        state: 'same',
-        source: track,
-        destination: destination[also],
-        sourcePosition: index + 1,
-        destinationPosition: also + 1,
-      }
+    // A track that shares another track's entry is on both playlists too.
+    const at = own[index] ?? also[index]
     return at === undefined
       ? { state: 'missing', source: track, sourcePosition: index + 1 }
       : {
@@ -210,7 +245,7 @@ export function compare(memory: Memory): Comparison {
           destinationPosition: at + 1,
         }
   })
-  const used = new Set(matched.filter((at) => at !== undefined))
+  const used = new Set(own)
   destination.forEach((track, at) => {
     if (!used.has(at))
       rows.push({ state: 'extra', destination: track, destinationPosition: at + 1 })
@@ -240,6 +275,11 @@ const withdrawn = (track: Track, was: Track | undefined): Track =>
   was
     ? { ...was, entryId: track.entryId, unavailable: true }
     : { ...track, title: 'Unavailable track', artist: '' }
+/** Where the recordings found for a problem track are kept in `Memory.searches`. */
+const issueKey = (issue: Issue): string | undefined => {
+  const wanted = issue.was || issue.now
+  return wanted && `issue:${issue.side}:${wanted.id}`
+}
 const searchFresh = (entry: { at: string } | undefined) =>
   Boolean(entry) && Date.now() - Date.parse(entry!.at) < SEARCH_TTL
 
@@ -276,9 +316,7 @@ export async function analyse(
   // Replacements this reading does not list yet (see `standing`). The new
   // recording is taken to be there: it is not added a second time, and its
   // counterpart is not listed for removal.
-  const lagging = replaced.filter(
-    (item) => !replacementListed(item, item.side === 'source' ? sourceRaw : destinationRaw),
-  )
+  const unlisted = lagging(replaced, sourceRaw, destinationRaw)
   // An entry the service withdrew keeps the identity it had at the last
   // check, so it still lines up with its counterpart and is never re-added
   // or mistaken for a removal.
@@ -320,44 +358,37 @@ export async function analyse(
   const links = { ...old.links }
   const searches: NonNullable<Memory['searches']> = {}
   const searched = options.searched || {}
-  const byHand = destinationTracks.filter((track) => awaitsRemoval('destination', track))
-  const remaining = destinationTracks.filter((track) => !byHand.includes(track))
+  const hand = waitingAt(replaced, 'destination', destinationTracks)
+  const byHand = hand.map((at) => destinationTracks[at])
   const additions: Plan['additions'] = []
-  let unchanged = 0
   // Once the service's daily allowance is spent, the remaining tracks are
   // listed without candidates and searched for by a later check.
   let searchLimited = 0
-  const take = (index: number) => {
-    remaining.splice(index, 1)
-    unchanged++
-  }
-  // A track that shares another track's entry is placed after the others,
-  // so it never takes the entry the other one needs. It is satisfied by a
-  // spare copy when there is one, and otherwise by the entry it shares.
+  // A skipped track, an old entry that waits to be removed and an
+  // unidentified dead entry (it cannot be searched for; it is reported only)
+  // ask for nothing on the other playlist.
+  const wanted = sourceTracks.filter(
+    (track) =>
+      !skipped.has(track.id) &&
+      !awaitsRemoval('source', track) &&
+      !(track.unavailable && track.title === 'Unavailable track'),
+  )
   const shared = sharedIn(old)
-  const sharesEntry = (track: Track) =>
-    shared.has(track.id) &&
-    destinationTracks.some(
-      (candidate) => candidate.id === links[track.id] && !awaitsRemoval('destination', candidate),
+  const { own, also } = align(wanted, destinationTracks, links, hand, shared)
+  const taken = new Set<number>(own.filter((at): at is number => at !== undefined))
+  /** Where an entry holding recording `id` is that is nobody's counterpart yet. */
+  const spare = (id: string | undefined) =>
+    destinationTracks.findIndex(
+      (candidate, at) => candidate.id === id && !taken.has(at) && !hand.includes(at),
     )
-  const ordered = [
-    ...sourceTracks.filter((track) => !shared.has(track.id)),
-    ...sourceTracks.filter((track) => shared.has(track.id)),
-  ]
-  for (const track of ordered) {
-    if (skipped.has(track.id) || awaitsRemoval('source', track)) continue
-    // An unidentified dead entry cannot be searched for; it is reported only.
-    if (track.unavailable && track.title === 'Unavailable track') continue
-    let index = remaining.findIndex((candidate) => sameTrack(track, candidate))
-    if (index < 0 && links[track.id])
-      index = remaining.findIndex((candidate) => candidate.id === links[track.id])
-    if (index >= 0) {
-      take(index)
-      continue
-    }
+  // Tracks that share an entry, or whose replacement is not listed yet, are
+  // there as well.
+  let unchanged = taken.size
+  for (const [index, track] of wanted.entries()) {
+    if (own[index] !== undefined) continue
     if (
-      sharesEntry(track) ||
-      lagging.some((item) => item.side === 'destination' && item.by === links[track.id])
+      also[index] !== undefined ||
+      unlisted.some((item) => item.side === 'destination' && item.by === links[track.id])
     ) {
       unchanged++
       continue
@@ -396,29 +427,33 @@ export async function analyse(
       match.target = chosen
       delete match.reason
     }
-    index = match.target
-      ? remaining.findIndex((candidate) => candidate.id === match.target?.id)
-      : -1
-    if (index >= 0) {
+    const at = match.target ? spare(match.target.id) : -1
+    if (at >= 0) {
+      // The recording is already there, under a name the comparison did not
+      // recognise. It is this track's own entry from now on.
       links[track.id] = match.target!.id
-      take(index)
+      shared.delete(track.id)
+      taken.add(at)
+      unchanged++
     } else {
       additions.push(match)
       searches[track.id] = cached || searched[track.id]
     }
   }
-  for (const item of lagging) {
-    if (item.side !== 'source' || !links[item.by]) continue
-    const index = remaining.findIndex((candidate) => candidate.id === links[item.by])
-    if (index >= 0) take(index)
-  }
+  for (const item of unlisted)
+    if (item.side === 'source') {
+      const at = spare(links[item.by])
+      if (at >= 0) taken.add(at)
+    }
+  const remaining = destinationTracks.filter((_, at) => !taken.has(at) && !hand.includes(at))
 
   // --- Library rules -----------------------------------------------------
   // Verdicts given under other rules say nothing about these.
   const key = rulesKey(rules)
   const verdicts = old.rulesKey === key ? { ...old.verdicts } : {}
   let verifierError: string | undefined
-  if (pair.eraCheck !== false && !rulesEmpty(rules)) {
+  const audited = pair.eraCheck !== false && !rulesEmpty(rules)
+  if (audited) {
     const accepted = new Set(pair.accepted || [])
     for (const match of additions)
       if (match.target) {
@@ -518,38 +553,49 @@ export async function analyse(
           candidates: [],
         })
     }
-    // Where searching costs nothing, flagged entries arrive with a
-    // replacement already looked up, so a person only has to approve it.
-    const lookups = issues
-      .filter((issue) => issue.kind === 'not-original' && issue.now)
-      .filter((issue) => (issue.side === 'source' ? source : destination).freeSearch)
-      .slice(0, SUGGEST_BUDGET)
-    for (const issue of lookups) {
-      const cacheKey = `issue:${issue.side}:${issue.now!.id}`
-      const saved = old.searches?.[cacheKey]
-      const cached = searchFresh(saved) ? saved : searched[cacheKey]
+  }
+  // Recordings found for a problem track are kept for a week, like other
+  // searches: a later check lists them again without searching, and names
+  // the one today's rules would use. Where searching costs nothing, a
+  // flagged entry that has none is looked up now, so a person only has to
+  // approve the replacement.
+  const lookups: Issue[] = []
+  let looked = 0
+  for (const issue of issues) {
+    const cacheKey = issueKey(issue)
+    if (!cacheKey) continue
+    const saved = old.searches?.[cacheKey]
+    let entry = searchFresh(saved) ? saved : searched[cacheKey]
+    if (!entry) {
+      const provider = issue.side === 'source' ? source : destination
+      if (issue.kind !== 'not-original' || !provider.freeSearch || looked >= SUGGEST_BUDGET)
+        continue
+      looked++
       try {
-        const entry = cached || {
+        entry = {
           at: new Date().toISOString(),
-          candidates: await (issue.side === 'source' ? source : destination).search(issue.now!, {
-            album: issue.verdict?.originalAlbum,
-          }),
+          candidates: await provider.search(issue.now!, { album: issue.verdict?.originalAlbum }),
         }
-        searches[cacheKey] = searched[cacheKey] = entry
-        rankReplacements(issue, entry.candidates, rules)
       } catch {
         // A suggestion is a convenience. The entry is still listed, and Find
         // replacements searches again on request.
+        continue
       }
     }
-    if (options.ai?.enabled && !verifierError)
-      await modelSuggest(
-        lookups.filter((issue) => issue.candidates.length),
-        options.ai,
-        rules,
-        options.verify,
-      )
+    searches[cacheKey] = searched[cacheKey] = entry
+    // What a person was shown stays as it was listed; what the service
+    // answered is put in order.
+    if (entry.listed) rankReplacements(issue, [], rules, entry.candidates)
+    else rankReplacements(issue, entry.candidates, rules)
+    lookups.push(issue)
   }
+  if (audited && options.ai?.enabled && !verifierError)
+    await modelSuggest(
+      lookups.filter((issue) => issue.candidates.length),
+      options.ai,
+      rules,
+      options.verify,
+    )
 
   // An unidentified dead source entry may be the counterpart of a
   // destination track, so nothing is removed while one exists.
@@ -574,12 +620,14 @@ export async function analyse(
       !(track.unavailable && track.title === 'Unavailable track') &&
       !awaitsRemoval('source', track),
   )
-  const order = align(
-    live,
-    destinationTracks,
-    links,
-    byHand.map((track) => destinationTracks.indexOf(track)),
-  ).filter((at): at is number => at !== undefined)
+  const order = align(live, destinationTracks, links, hand, shared).own.filter(
+    (at): at is number => at !== undefined,
+  )
+  // A share lasts as long as the shared entry does, also while its track is
+  // away from the leading playlist: on its return it is not added again.
+  const stillShared = [...shared].filter((id) =>
+    destinationTracks.some((candidate, at) => candidate.id === links[id] && !hand.includes(at)),
+  )
   const plan: Plan = {
     id: randomUUID(),
     pairId: pair.id,
@@ -613,9 +661,7 @@ export async function analyse(
       rulesKey: key,
       searches,
       replaced: replaced.length ? replaced : undefined,
-      shared: sourceTracks.some(sharesEntry)
-        ? [...new Set(sourceTracks.filter(sharesEntry).map((track) => track.id))]
-        : undefined,
+      shared: stillShared.length ? stillShared : undefined,
     },
   }
 }
@@ -800,7 +846,7 @@ function pending(state: BridgeState, planId: string): { plan: Plan; pair: Pair }
   const plan = state.plans.find((p) => p.id === planId)
   const pair = state.pairs.find((p) => p.id === plan?.pairId)
   if (!plan || !pair || plan.state !== 'pending')
-    throw new Error('These changes are out of date. Select Check now, then try again.')
+    throw new Refusal('These changes are out of date. Select Check now, then try again.')
   return { plan, pair }
 }
 const addition = (plan: Plan, sourceId: string, index?: number) => {
@@ -809,7 +855,7 @@ const addition = (plan: Plan, sourceId: string, index?: number) => {
       ? index
       : plan.additions.findIndex((m) => m.source.id === sourceId)
   if (at < 0)
-    throw new Error(
+    throw new Refusal(
       'That track is no longer among the changes. Select Check now to see the current list.',
     )
   return at
@@ -827,13 +873,16 @@ export async function resolveMatch(
     const { plan, pair } = pending(state, planId)
     const match = plan.additions[addition(plan, sourceId, index)]
     const target = match.candidates.find((candidate) => candidate.id === targetId)
-    if (!target) throw new Error('Choose a recording from the search results.')
+    if (!target) throw new Refusal('Choose a recording from the search results.')
     match.target = target
     delete match.reason
     // A person's choice replaces any earlier verdict; the rules still apply
     // to the new recording, and choosing it does not accept a flagged one.
     match.verdict = pair.eraCheck === false ? undefined : ruleVerdict(target, await readRules())
     delete match.pickedByModel
+    const memory = await readMemory(pair.id)
+    const shared = sharedIn(memory)
+    shared.delete(sourceId)
     const existing = plan.unmatchedDestination.findIndex((track) => track.id === targetId)
     if (existing >= 0) {
       const [track] = plan.unmatchedDestination.splice(existing, 1)
@@ -843,9 +892,24 @@ export async function resolveMatch(
       if (removal >= 0) plan.removals.splice(removal, 1)
       plan.additions = plan.additions.filter((item) => item !== match)
       plan.unchanged++
+    } else {
+      // The recording is in the playlist as another track's counterpart.
+      // Choosing it means "use the one that is there", as for a replacement:
+      // the two tracks share the entry, and nothing is added. An old entry
+      // that waits to be removed by hand is not a recording to use.
+      const waiting = standing(memory, memory.source, memory.destination)
+      const there = memory.destination.some(
+        (track) =>
+          track.id === targetId && !waiting.some((item) => isReplaced(item, 'destination', track)),
+      )
+      if (there) {
+        shared.add(sourceId)
+        plan.additions = plan.additions.filter((item) => item !== match)
+        plan.unchanged++
+      }
     }
-    const memory = await readMemory(pair.id)
     memory.links[sourceId] = targetId
+    setShared(memory, shared)
     await saveMemory(pair.id, memory)
     if (!plan.removals.length) delete plan.blocked
     // Changing a recording invalidates any previously displayed approval token.
@@ -860,7 +924,8 @@ export async function acceptMatch(planId: string, sourceId: string, index?: numb
     const state = await readState()
     const { plan, pair } = pending(state, planId)
     const match = plan.additions[addition(plan, sourceId, index)]
-    if (!match.target || !match.verdict) throw new Error('Choose a recording before accepting it.')
+    if (!match.target || !match.verdict)
+      throw new Refusal('Choose a recording before accepting it.')
     match.verdict.accepted = true
     pair.accepted = [...new Set([...(pair.accepted || []), match.target.id])]
     plan.id = randomUUID()
@@ -884,7 +949,7 @@ export async function skipMatch(planId: string, sourceId: string, index?: number
 const issueOf = (plan: Plan, issueId: string): Issue => {
   const issue = plan.issues?.find((item) => item.id === issueId)
   if (!issue)
-    throw new Error('That problem is no longer listed. Select Check now to see the current list.')
+    throw new Refusal('That problem is no longer listed. Select Check now to see the current list.')
   return issue
 }
 /**
@@ -925,7 +990,7 @@ export async function findReplacements(
     const wanted = issue.was || issue.now
     const words = cleanQuery(query)
     if (!wanted && !words)
-      throw new Error(
+      throw new Refusal(
         'This track was already unavailable at the first check, so its title is unknown. Select Search to find it by name, or replace it in the service’s own app.',
       )
     const provider = await factory(sideOf(pair, issue.side).provider)
@@ -944,6 +1009,13 @@ export async function findReplacements(
       issue.candidates = found.slice(0, MAX_CANDIDATES)
       issue.searched = true
     }
+    // The search is kept for the checks that follow: a replacement of
+    // another entry makes one, and must not cost this entry its search.
+    const cacheKey = issueKey(issue)
+    if (cacheKey)
+      await keepSearches(pair.id, {
+        [cacheKey]: { at: new Date().toISOString(), candidates: issue.candidates, listed: true },
+      })
     const ai = await readAi()
     if (ai.enabled && wanted && issue.candidates.length) await modelSuggest([issue], ai, rules)
     // The candidates changed, so an id read before the search is out of date,
@@ -1069,20 +1141,20 @@ export async function repairIssue(
     const { plan, pair } = pending(state, planId)
     const issue = issueOf(plan, issueId)
     const target = issue.candidates.find((candidate) => candidate.id === targetId)
-    if (!target) throw new Error('Choose a replacement from the search results.')
+    if (!target) throw new Refusal('Choose a replacement from the search results.')
     const { provider: service, playlistId } = sideOf(pair, issue.side)
     const provider = await factory(service)
     const current = await provider.tracks(playlistId)
     const expected = issue.side === 'source' ? plan.sourceHash : plan.destinationHash
     if (fingerprint(current) !== expected)
-      throw new Error(
+      throw new Refusal(
         'The playlist has changed since the last check. Select Check now, then try again.',
       )
     // The entry is found again by what it is, not only by where it was: an
     // apply since the check may have moved it.
     const position = entryAt(issue, current)
     if (position < 0)
-      throw new Error(
+      throw new Refusal(
         'The playlist has changed since the last check. Select Check now, then try again.',
       )
     const old = current[position]
@@ -1096,12 +1168,12 @@ export async function repairIssue(
       (item) => !waiting.some((record) => isReplaced(record, issue.side, item.track)),
     )
     if (copies.length && !existing)
-      throw new Error(
+      throw new Refusal(
         'That recording is an entry you already replaced, and it is still in the playlist. Choose another recording. Nothing was done.',
       )
     // Adding the recording the entry already holds would only make a second copy.
     if (!existing && old?.id === target.id)
-      throw new Error(
+      throw new Refusal(
         'That recording is the entry you are replacing. Choose another recording. Nothing was done.',
       )
     const name = (issue.was || issue.now)?.title
@@ -1169,48 +1241,52 @@ async function rememberReplacement(
   const live = memory.source
     .map((_, index) => index)
     .filter((index) => !waiting.some((item) => isReplaced(item, 'source', memory.source[index])))
-  const matched = align(
+  const shared = sharedIn(memory)
+  const { own, also } = align(
     live.map((index) => memory.source[index]),
     memory.destination,
     memory.links,
-    memory.destination
-      .map((_, at) => at)
-      .filter((at) =>
-        waiting.some((item) => isReplaced(item, 'destination', memory.destination[at])),
-      ),
+    waitingAt(waiting, 'destination', memory.destination),
+    shared,
   )
   if (issue.side === 'destination') {
-    const from = matched.indexOf(position)
-    if (from >= 0) {
-      const counterpart = memory.source[live[from]].id
-      memory.links[counterpart] = target.id
-      // The entry that stays is already another source track's counterpart:
-      // the two now share it, and neither is added again.
-      if (existingAt !== undefined && matched.includes(existingAt))
-        memory.shared = [...new Set([...sharedIn(memory), counterpart])]
-    }
+    // Every track the old entry stood for now has the new recording: the one
+    // whose own entry it was, and those that shared it.
+    const counterparts = live
+      .filter((_, index) => own[index] === position || also[index] === position)
+      .map((index) => memory.source[index].id)
+    for (const id of counterparts) memory.links[id] = target.id
+    // An entry that stays may already be another track's counterpart: the
+    // tracks then share it, and none is added again. All but the first of
+    // several that came with the old entry share whatever took its place.
+    const taken = existingAt !== undefined && own.includes(existingAt)
+    for (const id of counterparts.slice(taken ? 0 : 1)) shared.add(id)
+    setShared(memory, shared)
   } else {
-    const at = matched[live.indexOf(position)]
+    const at = own[live.indexOf(position)]
     const counterpart = at === undefined ? memory.links[old?.id || ''] : memory.destination[at].id
     // A recording that was already in the playlist keeps the counterpart it has.
-    const own = existingAt === undefined ? undefined : matched[live.indexOf(existingAt)]
-    if (counterpart && own === undefined) memory.links[target.id] = counterpart
+    const mine = existingAt === undefined ? undefined : own[live.indexOf(existingAt)]
+    if (counterpart && mine === undefined) memory.links[target.id] = counterpart
   }
   if (old) {
     // An entry that was itself a replacement hands its place on.
     const earlier = cleanReplaced(memory.replaced).map((item) =>
       item.side === issue.side && item.by === old.id ? { ...item, by: target.id } : item,
     )
-    const record: Replaced = {
-      side: issue.side,
-      ...(old.entryId ? { entryId: old.entryId } : {}),
-      id: old.id,
-      by: target.id,
-      at: new Date().toISOString(),
-    }
-    const all = manualRemoval ? [...earlier, record] : earlier
-    if (all.length) memory.replaced = all
-    else delete memory.replaced
+    // Kept whatever the service can do: for a few minutes the new recording
+    // counts as being there, even when a reading does not list it yet.
+    memory.replaced = [
+      ...earlier,
+      {
+        side: issue.side,
+        ...(old.entryId ? { entryId: old.entryId } : {}),
+        id: old.id,
+        by: target.id,
+        at: new Date().toISOString(),
+        ...(manualRemoval ? {} : { removed: true as const }),
+      },
+    ]
   }
   await saveMemory(pair.id, memory)
 }
@@ -1290,17 +1366,17 @@ export async function applyPlan(
     const plan = state.plans.find((p) => p.id === planId)
     const pair = state.pairs.find((p) => p.id === plan?.pairId)
     if (!plan || !pair || plan.state !== 'pending')
-      throw new Error('These changes are out of date. Select Check now, then try again.')
+      throw new Refusal('These changes are out of date. Select Check now, then try again.')
     if (Date.now() - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS)
-      throw new Error('These changes are out of date. Select Check now, then try again.')
+      throw new Refusal('These changes are out of date. Select Check now, then try again.')
     if (!options.auto) {
       // Removals this service cannot make are the person's to do; the
       // additions are still applied.
-      if (plan.blocked && !plan.additions.length) throw new Error(plan.blocked)
+      if (plan.blocked && !plan.additions.length) throw new Refusal(plan.blocked)
       if (plan.additions.some((match) => !match.target))
-        throw new Error('Choose a recording for every unmatched track before applying.')
+        throw new Refusal('Choose a recording for every unmatched track before applying.')
       if (plan.additions.some((match) => !additionReady(match)))
-        throw new Error(
+        throw new Refusal(
           'Some recordings are flagged by your library rules. Choose another recording, select Keep this recording, or select Never add, before applying.',
         )
     }
@@ -1332,7 +1408,7 @@ export async function applyPlan(
       plan.error =
         'A playlist has changed since the last check. Select Check now, then apply again.'
       await saveState(state)
-      throw new Error(plan.error)
+      throw new Refusal(plan.error)
     }
     plan.state = 'applying'
     await saveState(state)
@@ -1344,6 +1420,9 @@ export async function applyPlan(
       for (const match of additions) {
         await destination.add(pair.destinationId, match.target as Track)
         memory.links[match.source.id] = (match.target as Track).id
+        // The track has an entry of its own now.
+        const shared = sharedIn(memory)
+        if (shared.delete(match.source.id)) setShared(memory, shared)
         added++
       }
       for (const track of removals) {
