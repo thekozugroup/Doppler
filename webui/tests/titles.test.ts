@@ -378,3 +378,132 @@ test('a shared credited name counts only for one title of one length', () => {
     false,
   )
 })
+
+// One table for what is, and is not, the plain title. Each row: a title as a
+// service lists it, the title it is compared with, and whether they are one
+// recording by name.
+const SAME_TITLE: Array<[listed: string, plain: string, same: boolean]> = [
+  // Video notes in other languages, and several in one bracket.
+  ['Song (Video Oficial)', 'Song', true],
+  ['Song (Vídeo Oficial)', 'Song', true],
+  ['Song (Clip Officiel)', 'Song', true],
+  ['Song (Clipe Oficial)', 'Song', true],
+  ['Song (Offizielles Video)', 'Song', true],
+  ['Song (Video Ufficiale)', 'Song', true],
+  ['Song (Letra)', 'Song', true],
+  ['Song (Paroles)', 'Song', true],
+  ["Beggin' (Lyrics/Testo)", "Beggin'", true],
+  ['Song (Audio Only)', 'Song', true],
+  ['Song (Full Audio)', 'Song', true],
+  ['Song - Full Audio', 'Song', true],
+  ['Song (Full Video)', 'Song', true],
+  ['Song M/V', 'Song', true],
+  ['Song [M/V]', 'Song', true],
+  ['Song (Official M/V)', 'Song', true],
+  ['Take On Me (Official Video) [Remastered in 4K]', 'Take On Me', true],
+  ['Song (Remastered in 2011)', 'Song', true],
+  ['Song - Remastered in 4K', 'Song', true],
+  ['Song (feat. Guest) (Full Audio)', 'Song', true],
+  // A version word beside a note still names another recording.
+  ['Song (Live Video)', 'Song', false],
+  ['Song (Official Live Video)', 'Song', false],
+  ['Song (Acoustic Video)', 'Song', false],
+  ['Song (Live in 4K)', 'Song', false],
+  ['Song (Video Oficial) [Live]', 'Song', false],
+  ['Song (Clip Officiel) - Remix', 'Song', false],
+  // "Full", "only" and "in" are notes only beside a note word.
+  ['Song (Full Version)', 'Song', false],
+  ['Song (Full Length)', 'Song', false],
+  ['Song (Full Album Version)', 'Song', false],
+  ['Song (Full)', 'Song', false],
+  ['Song (Only)', 'Song', false],
+  ['Song - Only', 'Song', false],
+  ['Song (In)', 'Song', false],
+  // A guest whose name holds a version word.
+  ['Song (feat. Mix Master Mike)', 'Song', true],
+  ['Song (feat. Live Aid Choir)', 'Song', true],
+  ['Song feat. Cover Drive', 'Song', true],
+  ['Song (feat. Dub FX)', 'Song', true],
+  ['Song (feat. Demo Taped)', 'Song', true],
+  ['I Like It (feat. Remix King)', 'I Like It', true],
+  ['Song feat. Mix Master Mike (Official Video)', 'Song', true],
+  ['Song (feat. Live)', 'Song', true],
+  ['Song (feat. Little Mix)', 'Song', true],
+  ['Song feat. Little Mix', 'Song', true],
+  ['Song (feat. Live Aid Choir) [Live]', 'Song (Live)', true],
+  ['Song (feat. Live Aid Choir) [Live]', 'Song', false],
+  // A version word at the end of a credit is kept.
+  ['Song (Live feat. Guest)', 'Song', false],
+  ['Song (Remix feat. Guest)', 'Song', false],
+  ['Song (feat. Guest Remix)', 'Song', false],
+  ['Song feat. Guest Remix', 'Song', false],
+  ['Song feat. Guest Remix (Official Video)', 'Song', false],
+  ['Song (feat. Guest Extended Mix)', 'Song', false],
+  ['Song (feat. Guest Radio Edit)', 'Song', false],
+  ['Song ft. Guest Live at Wembley', 'Song', false],
+  ['Song (Live feat. Guest)', 'Song (Live)', true],
+  ['Song (Remix feat. Guest)', 'Song (Remix)', true],
+  ['Song (feat. Guest Remix)', 'Song (Remix)', true],
+  ['Song feat. Guest Remix', 'Song (Remix)', true],
+  // A guest name that ENDS in a version word cannot be told from a version
+  // note. It is kept different from the plain title, so a person decides.
+  // "Little Mix" above is the listed exception.
+  ['Song (feat. DJ Mix)', 'Song', false],
+  ['Song (feat. DJ Mix)', 'Song (Mix)', true],
+  ['Song (feat. Little Remix)', 'Song', false],
+  // Punctuation.
+  ["Don't Stop Me Now", 'Dont Stop Me Now', true],
+  ['Don’t Stop Me Now', "Don't Stop Me Now", true],
+  ["Rock 'n' Roll", 'Rock n Roll', true],
+  ['Rock & Roll', 'Rock and Roll', true],
+  ["Summer of '69", 'Summer of 69', true],
+  ["Don't Stop", 'Don Stop', false],
+]
+
+test('the table of titles that are, and are not, the plain title', () => {
+  assert.equal(SAME_TITLE.length >= 30, true)
+  for (const [listed, plain, same] of SAME_TITLE) {
+    assert.equal(titleKey(listed) === titleKey(plain), same, `${listed} / ${plain}`)
+    assert.equal(sameTrack(by(listed), by(plain)), same, `${listed} / ${plain}`)
+  }
+})
+
+test('a guest whose name holds a version word is still only a guest', () => {
+  for (const [title, key] of [
+    ['Song (feat. Mix Master Mike)', 'song'],
+    ['Song (feat. Live Aid Choir)', 'song'],
+    ['Song feat. Cover Drive', 'song'],
+    ['Song feat. Dub FX - Live', 'song live'],
+    ['Song (feat. Little Mix) [Remix]', 'song remix'],
+    ['Song (feat. Guest Extended Mix)', 'song extended mix'],
+    ['Song (feat. Guest Live Acoustic)', 'song live acoustic'],
+    // Ambiguous, so the word is kept. See the note in matching.ts.
+    ['Song (feat. DJ Mix)', 'song mix'],
+  ])
+    assert.equal(titleKey(title), key, title)
+})
+
+test('an artist’s name is spelled out and keeps every word of it', () => {
+  assert.deepEqual(artistSet('Ty Dolla $ign'), ['ty dolla sign'])
+  assert.deepEqual(artistSet('Joey Bada$$'), ['joey badass'])
+  assert.deepEqual(artistSet('A$AP Rocky'), ['asap rocky'])
+  assert.deepEqual(artistSet('With Confidence'), ['with confidence'])
+  assert.deepEqual(artistSet('And One'), ['and one'])
+  assert.deepEqual(artistSet('Brandy with Monica'), ['brandy', 'monica'])
+  assert.deepEqual(artistSet('Lyrics Born'), ['lyrics born'])
+  assert.deepEqual(artistSet("Guns N' Roses"), ['guns n roses'])
+  const pairs: Array<[string, string, boolean]> = [
+    ['Ty Dolla $ign', 'Ty Dolla Sign', true],
+    ['Joey Bada$$', 'Joey Badass', true],
+    ['Ke$ha', 'Kesha', true],
+    ['With Confidence', 'Confidence', false],
+    ['Lyrics Born', 'Born', false],
+    ['Brandy with Monica', 'Brandy & Monica', true],
+    ["D'Angelo", 'DAngelo', true],
+    ['Me First and the Gimme Gimmes', 'Me First & The Gimme Gimmes', true],
+  ]
+  for (const [a, b, same] of pairs) {
+    assert.equal(sameArtist(a, b), same, `${a} / ${b}`)
+    assert.equal(sameArtist(b, a), same, `${b} / ${a}`)
+  }
+})

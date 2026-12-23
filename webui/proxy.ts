@@ -76,12 +76,82 @@ export function hostAllowed(host: string | null): boolean {
   return /\.(local|lan|home|internal|localhost|home\.arpa|ts\.net)$/.test(name)
 }
 
+/** Host, and the names a reverse proxy says the browser used, must all pass. */
+export function hostsAllowed(headers: Headers): boolean {
+  const forwarded = (headers.get('x-forwarded-host') || '').split(',')
+  for (const match of (headers.get('forwarded') || '').matchAll(/host="?([^;,"\s]+)/gi))
+    forwarded.push(match[1])
+  return (
+    hostAllowed(headers.get('host')) &&
+    forwarded.every((name) => !name.trim() || hostAllowed(name.trim()))
+  )
+}
+
+// --- Sessions ----------------------------------------------------------------
+// The cookie a browser carries is not the token or the password. It is a
+// signature over them, made with a key only this installation has, so it
+// cannot be worked out from a guess and it stops working when they change.
+async function sessionKey(): Promise<string> {
+  return (shared.__gamdlSessionKey ??= (async () => {
+    const fresh = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('')
+    try {
+      // Kept beside the settings, so a restart does not sign everyone out.
+      const fs = await import('node:fs/promises')
+      const file = `${process.env.CONFIG_DIR || '/config'}/.session-key`
+      const saved = (await fs.readFile(file, 'utf-8').catch(() => '')).trim()
+      if (/^[0-9a-f]{64}$/.test(saved)) return saved
+      await fs.writeFile(file, fresh, { mode: 0o600 })
+    } catch {
+      // Nowhere to keep it: sessions then last until the next restart.
+    }
+    return fresh
+  })())
+}
+/** The cookie value for the credentials configured now, or '' when there are none. */
+export async function sessionValue(): Promise<string> {
+  const token = process.env.WEBUI_AUTH_TOKEN || ''
+  const username = process.env.WEBUI_USERNAME || ''
+  const password = process.env.WEBUI_PASSWORD || ''
+  if (!token && !(username && password)) return ''
+  const encoder = new TextEncoder()
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(await sessionKey()),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const signed = await crypto.subtle.sign(
+    'HMAC',
+    key,
+    encoder.encode(JSON.stringify([token, username, password])),
+  )
+  return Array.from(new Uint8Array(signed), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+export const sessionCookie = (forwardedProto: string | null) => ({
+  httpOnly: true,
+  sameSite: 'lax' as const,
+  secure:
+    (baseUrl()?.protocol || `${(forwardedProto || '').split(',')[0].trim().toLowerCase()}:`) ===
+    'https:',
+  path: '/',
+  maxAge: 60 * 60 * 24 * 30,
+})
+
 // --- Sign-in attempts --------------------------------------------------------
 // A wrong token or password is cheap to send, so after a run of them the
 // sender waits. Kept in memory: a restart forgets it, which is fine.
 const MAX_FAILURES = 10
 const LOCK_MS = 60_000
-const failures = new Map<string, { count: number; until: number }>()
+// The proxy and the sign-in route are bundled apart, so the count lives on the
+// process, not in this module.
+const shared = globalThis as unknown as {
+  __gamdlFailures?: Map<string, { count: number; until: number }>
+  __gamdlSessionKey?: Promise<string>
+}
+const failures = (shared.__gamdlFailures ??= new Map())
 /**
  * Whose attempts are counted together. X-Forwarded-For is whatever the sender
  * wrote unless a reverse proxy put it there, so it is only read when the owner
@@ -98,9 +168,12 @@ export function lockedFor(client: string, now = Date.now()): number {
   return entry && entry.until > now ? Math.ceil((entry.until - now) / 1000) : 0
 }
 export function noteFailure(client: string, now = Date.now()): void {
-  if (failures.size > 5000) failures.clear()
+  // Bounded, and the oldest entry goes first: clearing would release every wait.
+  if (failures.size >= 5000 && !failures.has(client))
+    failures.delete(failures.keys().next().value as string)
   const entry = failures.get(client)
   const count = entry && now - entry.until < 10 * LOCK_MS ? entry.count + 1 : 1
+  failures.delete(client) // re-added last, so it is the newest
   failures.set(client, { count, until: count >= MAX_FAILURES ? now + LOCK_MS : now })
 }
 export const clearFailures = (client: string) => void failures.delete(client)
@@ -145,11 +218,6 @@ async function tokenAllows(request: NextRequest, token: string): Promise<boolean
     const query = request.nextUrl.searchParams.get('token')
     if (query !== null && (await timingSafeEqual(query, token))) return true
   }
-  // A browser cannot attach an Authorization header to a document request, and
-  // EventSource cannot attach one at all — so without a cookie, token auth
-  // locked people out of their own UI with a JSON 401 and no way to sign in.
-  const cookie = request.cookies.get(SESSION_COOKIE)?.value
-  if (cookie && (await timingSafeEqual(cookie, token))) return true
   return false
 }
 
@@ -208,12 +276,7 @@ export async function proxy(request: NextRequest) {
     // Nobody signs in, so the name the request came under is all there is to
     // check. A reverse proxy may have replaced Host with its upstream's name;
     // the name the browser used is then in X-Forwarded-Host, and must pass too.
-    const forwarded = request.headers.get('x-forwarded-host')
-    if (
-      hostAllowed(request.headers.get('host')) &&
-      (!forwarded || forwarded.split(',').every((name) => hostAllowed(name)))
-    )
-      return NextResponse.next()
+    if (hostsAllowed(request.headers)) return NextResponse.next()
     return NextResponse.json(
       {
         error:
@@ -225,19 +288,19 @@ export async function proxy(request: NextRequest) {
     )
   }
 
-  // A correct credential always passes: the wait below slows guessing, and
-  // must never keep the owner out while someone else is guessing.
-  if (token && (await tokenAllows(request, token))) return NextResponse.next()
+  // A browser cannot attach an Authorization header to a document request, and
+  // EventSource cannot attach one at all, so a signed-in browser carries a
+  // cookie. It is checked first and is never made to wait: it cannot be
+  // guessed, and the owner must not be kept out while someone else guesses.
+  const cookie = request.cookies.get(SESSION_COOKIE)?.value
+  if (cookie && (await timingSafeEqual(cookie, await sessionValue()))) return NextResponse.next()
 
-  if (basicConfigured && (await basicAllows(request, username, password)))
-    return NextResponse.next()
-
-  // Only a request that offered a credential counts as a failed attempt; a
-  // first visit without one is just someone arriving.
+  // A token or password that was offered. After a run of wrong ones, none is
+  // even looked at until the wait is over; otherwise a guesser would just
+  // ignore the refusals and watch for the one that works.
   if (
     request.headers.get('authorization') ||
-    request.cookies.get(SESSION_COOKIE) ||
-    request.nextUrl.searchParams.has('token')
+    (request.nextUrl.pathname === STREAM_PATH && request.nextUrl.searchParams.has('token'))
   ) {
     const client = clientOf(request.headers.get('x-forwarded-for'))
     const wait = lockedFor(client)
@@ -246,6 +309,18 @@ export async function proxy(request: NextRequest) {
         { error: `Too many failed sign-in attempts. Try again in ${wait} seconds.` },
         { status: 429, headers: { 'Retry-After': String(wait) } },
       )
+    if (token && (await tokenAllows(request, token))) return NextResponse.next()
+    if (basicConfigured && (await basicAllows(request, username, password))) {
+      // A browser using the password prompt gets the cookie too, so it is not
+      // made to wait later because of someone else's wrong guesses.
+      const response = NextResponse.next()
+      response.cookies.set(
+        SESSION_COOKIE,
+        await sessionValue(),
+        sessionCookie(request.headers.get('x-forwarded-proto')),
+      )
+      return response
+    }
     noteFailure(client)
   }
 
@@ -256,7 +331,10 @@ export async function proxy(request: NextRequest) {
     signIn.pathname = '/sign-in'
     signIn.search = ''
     signIn.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search)
-    return NextResponse.redirect(signIn)
+    const response = NextResponse.redirect(signIn)
+    // A cookie from before the token changed is of no use; drop it.
+    if (cookie) response.cookies.set(SESSION_COOKIE, '', { path: '/', maxAge: 0 })
+    return response
   }
 
   const headers: Record<string, string> = {}

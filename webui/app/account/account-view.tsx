@@ -199,11 +199,7 @@ export function AccountPage() {
           />
           <Button onClick={() => inputRef.current?.click()} pending={uploading}>
             {uploading ? null : <Upload />}
-            {uploading
-              ? 'Uploading…'
-              : state?.exists
-                ? 'Replace cookies.txt'
-                : 'Upload cookies.txt'}
+            {uploading ? 'Uploading…' : state?.exists ? 'Replace sign-in' : 'Upload cookies.txt'}
           </Button>
 
           {state?.exists ? (

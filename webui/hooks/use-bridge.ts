@@ -117,7 +117,10 @@ export function useBridge(watch = false): BridgeStore {
   React.useEffect(() => {
     if (!watch) return
     watchers += 1
-    void firstRead().then(schedule)
+    // The navigation has usually read the state already. It is then only read
+    // sooner from here on, not a second time now.
+    if (state.snapshot) schedule()
+    else void firstRead().then(schedule)
     return () => {
       watchers -= 1
       schedule()

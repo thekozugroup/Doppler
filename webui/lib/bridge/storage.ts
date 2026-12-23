@@ -125,6 +125,11 @@ export async function readQuota(): Promise<Quota> {
   }
   return { day, used: 0, limit }
 }
+// Writes to the count are queued within this process. The web UI and the
+// watcher are two processes, and each reads the file, adds and writes it
+// back: two that spend at the same moment can lose one of the two amounts.
+// That is accepted. The count is an estimate, and the allowance Google keeps
+// is the one that decides.
 let quotaWrites: Promise<unknown> = Promise.resolve()
 /** Count `units` against today. `full` marks the allowance as spent, when Google says so. */
 export function spendQuota(units: number, full = false): Promise<void> {
@@ -160,7 +165,8 @@ export async function disconnect(provider: Provider): Promise<void> {
 // runs it writes the time into that file once a minute. A process that stops
 // mid-check leaves the directory behind, so a lock is taken over when its
 // owner is known to be gone: the recorded process is not running on this
-// machine, or the time in the file has not been refreshed for ten minutes.
+// machine, its number now belongs to a process that started at another time,
+// or the time in the file has not been refreshed for ten minutes.
 const LOCK_DIR = path.join(BRIDGE_DIR, '.operation-lock')
 const LOCK_OWNER = 'owner.json'
 /** A lock whose owner has not refreshed it for this long is taken over. */
@@ -190,8 +196,31 @@ interface LockOwner {
   host: string
   at: number
   token: string
+  /** When the owner's process started, as the system counts it. Absent where that cannot be read. */
+  started?: string
 }
 const startedAt = Date.now() - process.uptime() * 1000
+/**
+ * When process `pid` started: field 22 of /proc/<pid>/stat, in clock ticks
+ * since the machine started. Two processes that were given the same number
+ * one after the other differ in it. Undefined where there is no /proc (macOS,
+ * Windows) or the process cannot be read.
+ */
+export async function processStart(pid: number): Promise<string | undefined> {
+  try {
+    const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8')
+    // The second field is the program's name in brackets and may itself hold
+    // spaces and brackets, so the fields are counted from the last ")".
+    const field = stat
+      .slice(stat.lastIndexOf(')') + 1)
+      .trim()
+      .split(/\s+/)[19]
+    return field && /^\d+$/.test(field) ? field : undefined
+  } catch {
+    return undefined
+  }
+}
+const ownStart = processStart(process.pid)
 function running(pid: number): boolean {
   try {
     process.kill(pid, 0)
@@ -220,8 +249,16 @@ async function abandoned(directory: string, owner: LockOwner | null): Promise<bo
   if (!owner || owner.host !== os.hostname()) return false
   // After a restart in a container the new process often has the old one's
   // number, so a lock from before this process started is not its own.
-  if (owner.pid === process.pid) return owner.at < startedAt
-  return !running(owner.pid)
+  if (owner.pid === process.pid) {
+    if (owner.at < startedAt) return true
+    return Boolean(owner.started) && ((await ownStart) ?? owner.started) !== owner.started
+  }
+  if (!running(owner.pid)) return true
+  // The number is in use, but by a process that started at another time:
+  // the owner is gone and its number was given out again. Where either
+  // start time is unknown, the running process is taken to be the owner.
+  const started = owner.started ? await processStart(owner.pid) : undefined
+  return started !== undefined && started !== owner.started
 }
 /**
  * Take over an abandoned lock. One caller at a time does this, so two
@@ -233,9 +270,29 @@ async function reclaim(): Promise<boolean> {
     await fs.mkdir(RECLAIM_DIR)
   } catch {
     const marker = await fs.stat(RECLAIM_DIR).catch(() => null)
-    if (marker && Date.now() - marker.mtimeMs > RECLAIM_MAX_AGE_MS)
-      await fs.rmdir(RECLAIM_DIR).catch(() => undefined)
-    return false
+    if (!marker || Date.now() - marker.mtimeMs <= RECLAIM_MAX_AGE_MS) return false
+    // The marker was left by a takeover that stopped midway. It is taken
+    // away and the takeover tried once more now, so this caller is not
+    // turned away for a lock nobody holds. Moving it aside is something only
+    // one of several callers can do; the others are refused. What was moved
+    // is looked at again, in case it was a new marker made in the meantime.
+    const old = `${RECLAIM_DIR}.old-${process.pid}-${randomUUID()}`
+    try {
+      await fs.rename(RECLAIM_DIR, old)
+    } catch {
+      return false
+    }
+    const moved = await fs.stat(old).catch(() => null)
+    if (moved && Date.now() - moved.mtimeMs <= RECLAIM_MAX_AGE_MS) {
+      await fs.rename(old, RECLAIM_DIR).catch(() => fs.rmdir(old).catch(() => undefined))
+      return false
+    }
+    await fs.rmdir(old).catch(() => undefined)
+    try {
+      await fs.mkdir(RECLAIM_DIR)
+    } catch {
+      return false
+    }
   }
   try {
     const judged = await lockOwner(LOCK_DIR)
@@ -276,11 +333,13 @@ export async function locked<T>(fn: () => Promise<T>): Promise<T> {
   }
   const token = randomUUID()
   const file = path.join(LOCK_DIR, LOCK_OWNER)
+  const started = await ownStart
   const record = (): LockOwner => ({
     pid: process.pid,
     host: os.hostname(),
     at: lockTiming.now(),
     token,
+    started,
   })
   try {
     await fs.writeFile(file, JSON.stringify(record()), { mode: 0o600 })

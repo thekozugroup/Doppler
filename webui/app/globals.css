@@ -348,10 +348,10 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   /* On a phone a long name takes two lines before it is cut. */
   .card-title { @apply block truncate text-callout max-sm:line-clamp-3 max-sm:wrap-anywhere max-sm:whitespace-normal; }
   /* Facts wrap between one another, never inside a name. The dot before a fact hangs in the gap at its left, so at the start of a line it is outside the block and cut off. */
-  .card-facts { @apply mt-0.5 flex flex-wrap items-center overflow-hidden text-footnote text-muted-foreground; margin-right: -1.125rem; }
+  .card-facts { @apply mt-0.5 flex flex-wrap items-center overflow-hidden text-footnote text-muted-foreground; margin-right: -1rem; }
   .card-facts > * { @apply relative max-w-full whitespace-nowrap; }
-  .card-facts > * { margin-right: 1.125rem; }
-  .card-facts > * + *::before { content: "·"; position: absolute; left: -0.7rem; }
+  .card-facts > * { margin-right: 1rem; }
+  .card-facts > * + *::before { content: "·"; position: absolute; left: -0.625rem; }
   .card-status { @apply col-start-2 sm:col-start-3 sm:row-start-1; }
   .card-arrow { @apply col-start-3 row-span-2 row-start-1 size-4 text-muted-foreground sm:col-start-4 sm:row-span-1; }
 
@@ -466,6 +466,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .review-label { @apply basis-full text-caption text-muted-foreground; }
   .review-search { @apply mt-2 flex basis-full flex-wrap items-center gap-2; }
   .review-search > input { @apply min-w-0 flex-1 basis-32 text-footnote; }
+  @media (max-width: 359px) { .review-search > input { flex-basis: 100%; } }
   /* Your own rules, one field per rule with its Remove button beside it. */
   .rule-list { @apply space-y-2; }
   .rule-list > li { @apply flex items-center gap-2; }
@@ -636,8 +637,6 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
  * state shown by a fill gets the system's highlight colours.
  */
 @media (forced-colors: active) {
-  /* A held button must not look like one that works. */
-  button[aria-disabled='true']:not([aria-busy='true']) { color: GrayText; border-color: GrayText; }
   .toast-flat[data-sonner-toast][data-styled='true'] { border: 1px solid CanvasText; }
   [role='tab'][aria-selected='false'] { border-bottom-color: Canvas; }
   [role='tab'][aria-selected='true'] { border-bottom-color: Highlight; }
@@ -649,6 +648,8 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
   .panel, .dialog, .notice, .empty-state, .playlist-card, .apply-bar, .artwork, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
   :is(a, button)[data-variant]:not([data-variant='link']), .field-rule { border: 1px solid ButtonText; }
   [role='switch'] { border: 1px solid ButtonText; }
+  /* A held button must not look like one that works. */
+  button[aria-disabled='true']:not([aria-busy='true']) { color: GrayText; border-color: GrayText; }
   [role='switch'] > span { background: ButtonText; forced-color-adjust: none; }
   [role='switch'][data-state='checked'] { background: Highlight; forced-color-adjust: none; }
   [role='switch'][data-state='checked'] > span { background: HighlightText; }

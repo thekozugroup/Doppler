@@ -1,8 +1,16 @@
 import { NextResponse } from 'next/server'
 
 import { BodyTooLarge, readJson } from '@/lib/body'
-import { safeNext, secureCookie } from '@/lib/redirect'
-import { clientOf, lockedFor, noteFailure, SESSION_COOKIE, timingSafeEqual } from '@/proxy'
+import { safeNext } from '@/lib/redirect'
+import {
+  clientOf,
+  lockedFor,
+  noteFailure,
+  SESSION_COOKIE,
+  sessionCookie,
+  sessionValue,
+  timingSafeEqual,
+} from '@/proxy'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -24,6 +32,9 @@ function sameSite(request: Request): boolean {
   try {
     const from = new URL(origin)
     if (from.host === request.headers.get('host')) return true
+    // A reverse proxy that replaces Host says which name the browser used.
+    const forwarded = (request.headers.get('x-forwarded-host') || '').split(',')[0].trim()
+    if (forwarded && from.host === forwarded) return true
     return (
       Boolean(process.env.WEBUI_BASE_URL) &&
       from.origin === new URL(process.env.WEBUI_BASE_URL!).origin
@@ -54,16 +65,15 @@ export async function POST(request: Request) {
   const supplied = typeof body.token === 'string' ? body.token : ''
   const token = process.env.WEBUI_AUTH_TOKEN || ''
 
-  // The same constant-time comparison the request check uses. The right
-  // token is accepted even while wrong ones are being made to wait.
+  // After a run of wrong tokens, none is looked at until the wait is over.
+  const client = clientOf(request.headers.get('x-forwarded-for'))
+  const wait = lockedFor(client)
+  if (wait)
+    return NextResponse.json(
+      { error: `Too many failed sign-in attempts. Try again in ${wait} seconds.` },
+      { status: 429, headers: { 'Retry-After': String(wait) } },
+    )
   if (!token || !(await timingSafeEqual(supplied, token))) {
-    const client = clientOf(request.headers.get('x-forwarded-for'))
-    const wait = lockedFor(client)
-    if (wait)
-      return NextResponse.json(
-        { error: `Too many failed sign-in attempts. Try again in ${wait} seconds.` },
-        { status: 429, headers: { 'Retry-After': String(wait) } },
-      )
     noteFailure(client)
     return NextResponse.json(
       { error: 'That token does not match. Check it and try again.' },
@@ -74,12 +84,10 @@ export async function POST(request: Request) {
   const response = NextResponse.json({
     target: safeNext(typeof body.next === 'string' ? body.next : '/'),
   })
-  response.cookies.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: secureCookie(process.env.WEBUI_BASE_URL, request.headers.get('x-forwarded-proto')),
-    path: '/',
-    maxAge: 60 * 60 * 24 * 30,
-  })
+  response.cookies.set(
+    SESSION_COOKIE,
+    await sessionValue(),
+    sessionCookie(request.headers.get('x-forwarded-proto')),
+  )
   return response
 }

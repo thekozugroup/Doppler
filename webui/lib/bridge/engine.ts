@@ -481,13 +481,21 @@ export async function analyse(
 }
 /**
  * The decision model's verdict, held against what the built-in checks found.
- * A blocked word is a fact, so the model cannot clear it. Anything else it
- * clears is recorded, so the recording still waits for a person when a pair
+ * A blocked word is a fact, so the model cannot clear it, and its own doubt
+ * never hides one. Anything else it clears is recorded, so the recording still waits for a person when a pair
  * applies changes on its own.
  */
 function overruled(track: Track, verdict: Verdict, rules: Rules): Verdict {
-  if (verdict.status !== 'verified') return verdict
   const blocked = blockedIssues(track, rules)
+  if (verdict.status === 'suspect') {
+    // The model's doubt is shown beside what the built-in checks found, not
+    // in place of it: a blocked word first, as it is a fact.
+    const shown = new Map<string, string>()
+    for (const issue of [...blocked, ...verdict.issues, ...ruleVerdict(track, rules).issues])
+      if (!shown.has(issue.trim().toLowerCase())) shown.set(issue.trim().toLowerCase(), issue)
+    return { ...verdict, issues: [...shown.values()] }
+  }
+  if (verdict.status !== 'verified') return verdict
   if (blocked.length) return { ...verdict, status: 'suspect', by: 'rules', issues: blocked }
   const flagged = ruleVerdict(track, rules).issues
   return flagged.length ? { ...verdict, cleared: flagged } : verdict
@@ -936,6 +944,32 @@ export async function repairIssue(
   })
 }
 
+/**
+ * Say in Activity why an unattended run changed nothing: every track to add
+ * waits for a person, and so do the removals. Written once for the same
+ * waiting changes, not on every scheduled run. Returns whether a line was written.
+ */
+function noteNothingApplied(state: BridgeState, pair: Pair, plan: Plan, held: number): boolean {
+  const decide = plan.additions.filter((match) => !additionReady(match)).length
+  // Ready, but chosen or cleared by the decision model alone.
+  const approve = plan.additions.length - decide
+  if (!decide && !approve) return false
+  // A check makes a new plan each time, so the plan's id says nothing. The
+  // two playlists as they were read, and what waits, do.
+  const key = [plan.sourceHash, plan.destinationHash, decide, approve, held].join(':')
+  if (pair.nothingApplied === key) return false
+  pair.nothingApplied = key
+  const waiting = decide + approve
+  const parts = [
+    decide ? `${decide} to decide` : '',
+    approve ? `${approve} ready for you to apply` : '',
+    held
+      ? `${formatCount(held, 'removal')} ${held === 1 ? 'waits' : 'wait'} until ${waiting === 1 ? 'it is' : 'they are'} ${decide ? 'decided' : 'applied'}`
+      : '',
+  ].filter(Boolean)
+  log(state, pair, `Nothing applied: ${parts.join(', ')}.`, 'success')
+  return true
+}
 export interface ApplyOptions {
   /** Unattended run: apply only what needs no decision, keep the rest. */
   auto?: boolean
@@ -983,8 +1017,10 @@ export async function applyPlan(
     // therefore removes nothing until every addition of the check is made.
     const held = options.auto && additions.length < plan.additions.length ? allowed.length : 0
     const removals = held ? [] : allowed
-    if (!additions.length && !removals.length)
+    if (!additions.length && !removals.length) {
+      if (options.auto && noteNothingApplied(state, pair, plan, held)) await saveState(state)
       return { added: 0, removed: 0, left: plan.additions.length + plan.removals.length }
+    }
     const source = await factory(pair.source)
     const destination = await factory(otherProvider(pair.source))
     const [sourceTracks, destinationTracks] = await Promise.all([
@@ -1038,12 +1074,20 @@ export async function applyPlan(
         plan.state = 'pending'
         plan.id = randomUUID()
         plan.unchanged += added
+      } else if (left) {
+        // Without the new reading the rest cannot be applied safely, and
+        // calling the changes applied would hide what is left.
+        plan.state = 'failed'
+        plan.error = `Added ${formatCount(added, 'track')} and removed ${formatCount(removed, 'track')}, but the playlist could not be read again afterwards. ${formatCount(left, 'change')} still ${left === 1 ? 'waits' : 'wait'}. Select Check now.`
       } else plan.state = 'applied'
       // What is left is counted the way the page counts it.
       const decide =
         plan.additions.filter((match) => !additionReady(match)).length + (plan.issues?.length || 0)
+      // A held removal is already named in its own sentence, so it is not
+      // counted as ready as well.
       const ready =
-        plan.additions.filter(additionReady).length + (plan.blocked ? 0 : plan.removals.length)
+        plan.additions.filter(additionReady).length +
+        (plan.blocked || held ? 0 : plan.removals.length)
       const byHand = plan.blocked ? plan.removals.length : 0
       const waiting = [
         decide ? `${decide} to decide` : '',
@@ -1059,10 +1103,13 @@ export async function applyPlan(
             ? `${formatCount(held, 'removal')} ${held === 1 ? 'waits' : 'wait'} until every track to add is decided, because a track to remove may be the recording one of them needs.`
             : '',
           left && waiting.length ? `${waiting.join(', ')}.` : '',
+          plan.state === 'failed'
+            ? 'The playlist could not be read again afterwards. Select Check now.'
+            : '',
         ]
           .filter(Boolean)
           .join(' '),
-        'success',
+        plan.state === 'failed' ? 'error' : 'success',
       )
       return { added, removed, left }
     } catch (error) {

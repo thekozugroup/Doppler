@@ -5,7 +5,9 @@ import path from 'node:path'
 import { after, test } from 'node:test'
 
 import { RULE_INFO } from '../lib/bridge/rules.ts'
-import type { Pair, Plan } from '../lib/bridge/types.ts'
+import { fingerprint } from '../lib/bridge/matching.ts'
+import type { MusicProvider } from '../lib/bridge/providers.ts'
+import type { Pair, Plan, Track } from '../lib/bridge/types.ts'
 import {
   checkFailure,
   findIssues,
@@ -257,7 +259,7 @@ test('the MCP-Protocol-Version header must name a revision this server speaks', 
 test('a spent daily allowance is not a reason to reconnect', () => {
   // The sentences lib/bridge/providers.ts writes.
   const limit =
-    'YouTube Music’s daily request limit was reached. Wait for it to reset, then select Check now. Reconnecting does not reset the limit.'
+    'YouTube Music’s daily request limit was reached. It resets at midnight Pacific time. Select Check now after that.'
   const searches =
     'YouTube Music’s daily search allowance is used up. Searches start again after midnight Pacific time. Tracks already matched are not affected.'
   for (const error of [limit, searches]) {
@@ -716,7 +718,12 @@ test('the downloads sign-in is reported from the same day the web UI warns', asy
 test('an agent is not told to change a sync option that no tool changes', async () => {
   assert.equal(
     forAgent(BLOCKED),
-    'Apple Music does not let apps remove playlist tracks. Remove the listed tracks in Apple Music, then call check_sync, or ask the person to change this sync to additions only in the web UI.',
+    'Apple Music does not let apps remove playlist tracks. Ask the person to remove the listed tracks in Apple Music, then call check_sync, or ask the person to change this sync to additions only in the web UI.',
+  )
+  // The service is the one the sentence names.
+  assert.equal(
+    forAgent('Remove the listed tracks in YouTube Music, then select Check now.'),
+    'Ask the person to remove the listed tracks in YouTube Music, then call check_sync.',
   )
   assert.equal(describePlan(toApple, onlyByHand).cannot_apply_because, forAgent(BLOCKED))
   // apply_changes is refused with the same sentence.
@@ -725,4 +732,239 @@ test('an agent is not told to change a sync option that no tool changes', async 
   const refusal = await errorOf('apply_changes', { plan_id: 'plan', approved_by_user: true })
   assert.match(refusal, /ask the person to change this sync to additions only in the web UI\.$/)
   await saveMcpConfig({ writes: false })
+})
+
+// --- Round 3 -------------------------------------------------------------------
+
+/** Two playlists held in memory, in place of the music services. */
+function services(lists: Record<string, Track[]>, failing: { reads?: string } = {}) {
+  const made: string[] = []
+  const service = (name: string): MusicProvider => ({
+    listPlaylists: async () => [],
+    tracks: async (id) => {
+      if (failing.reads === id) throw new Error('The service did not answer.')
+      return [...(lists[id] || [])]
+    },
+    search: async (wanted) => [{ ...wanted, id: `found-${wanted.id}` }],
+    searchText: async (query) => [{ id: `text-${query}`, title: query, artist: 'Artist' }],
+    freeSearch: true,
+    add: async (id, added, position) => {
+      lists[id].splice(position ?? lists[id].length, 0, added)
+    },
+    remove: async (id, removed) => {
+      lists[id] = lists[id].filter((item) => item.id !== removed.id)
+    },
+    canRemove: name === 'youtube',
+  })
+  const factory = async (name: 'apple' | 'youtube') => {
+    made.push(name)
+    return service(name)
+  }
+  return { factory, made }
+}
+const allowWrites = async (run: () => Promise<void>) => {
+  await saveMcpConfig({ writes: true })
+  try {
+    await run()
+  } finally {
+    await saveMcpConfig({ writes: false })
+  }
+}
+/** A plan whose one problem is the first track of the YouTube Music playlist. */
+const withProblem = (lists: Record<string, Track[]>) =>
+  planOf({
+    destinationHash: fingerprint(lists.yt1),
+    issues: [
+      {
+        id: 'i1',
+        side: 'destination',
+        kind: 'changed',
+        position: 0,
+        was: song('1'),
+        now: lists.yt1[0],
+        candidates: [song('1')],
+      },
+    ],
+  })
+
+test('replace_entry returns the plan of the check that follows, under its new plan_id', async () => {
+  const lists = { 'p.1': [song('1')], yt1: [{ id: 'old', title: 'Other', artist: 'Someone' }] }
+  await saveState({ pairs: [pair()], plans: [withProblem(lists)], events: [] })
+  await allowWrites(async () => {
+    const result = await callTool(
+      'decide',
+      {
+        plan_id: 'plan',
+        decision: 'replace_entry',
+        issue_id: 'i1',
+        target_id: '1',
+        approved_by_user: true,
+      },
+      services(lists).factory,
+    )
+    assert.notEqual(result.isError, true, result.content[0].text)
+    const answer = JSON.parse(result.content[0].text)
+    assert.equal(answer.replaced, true)
+    assert.deepEqual(
+      lists.yt1.map((item) => item.id),
+      ['1'],
+    )
+    // The plan of the new check, as get_decisions gives it.
+    assert.equal(typeof answer.plan_id, 'string')
+    assert.notEqual(answer.plan_id, 'plan')
+    assert.equal(answer.pair_id, 'a')
+    assert.deepEqual(answer.problems, [])
+    assert.equal(answer.unchanged, 1)
+    const read = JSON.parse((await callTool('get_decisions', { pair_id: 'a' })).content[0].text)
+    assert.equal(read.plan_id, answer.plan_id)
+  })
+})
+
+test('replace_entry says the old plan_id is void when the check after it fails', async () => {
+  const lists = { 'p.1': [song('1')], yt1: [{ id: 'old', title: 'Other', artist: 'Someone' }] }
+  await saveState({ pairs: [pair()], plans: [withProblem(lists)], events: [] })
+  await allowWrites(async () => {
+    const result = await callTool(
+      'decide',
+      {
+        plan_id: 'plan',
+        decision: 'replace_entry',
+        issue_id: 'i1',
+        target_id: '1',
+        approved_by_user: true,
+      },
+      // The playlist that is copied from cannot be read, so the check fails.
+      services(lists, { reads: 'p.1' }).factory,
+    )
+    assert.notEqual(result.isError, true, result.content[0].text)
+    const answer = JSON.parse(result.content[0].text)
+    assert.equal(answer.replaced, true)
+    assert.equal(answer.plan_id, null)
+    assert.match(answer.check_again, /The track was replaced/)
+    assert.match(answer.check_again, /Call check_sync/)
+    assert.match(answer.check_again, /plan_id used for this call is void/)
+    assert.doesNotMatch(answer.check_again, /Check now/)
+  })
+  const description = TOOLS.find((item) => item.name === 'decide')?.description || ''
+  assert.match(description, /old plan_id is void, so call check_sync/)
+  assert.match(description, /plan of that new check/)
+})
+
+test('a search is counted only when it reaches the service', async () => {
+  const { searchTimes } = await import('../lib/mcp/tools.ts')
+  searchTimes.length = 0
+  const lists = { 'p.1': [song('1')], yt1: [{ id: 'old', title: 'Other', artist: 'Someone' }] }
+  const plan = {
+    ...withProblem(lists),
+    additions: [{ source: song('2'), candidates: [] }],
+  }
+  await saveState({ pairs: [pair()], plans: [plan], events: [] })
+  const { factory, made } = services(lists)
+
+  // Refused before any service is asked: nothing is counted.
+  const refusals: [string, Record<string, unknown>][] = [
+    ['find_replacements', { plan_id: 'no-such-plan', issue_id: 'i1' }],
+    ['find_replacements', { plan_id: 'plan', issue_id: 'no-such-issue' }],
+    ['search_recordings', { plan_id: 'no-such-plan', source_id: '2' }],
+    ['search_recordings', { plan_id: 'plan', source_id: 'no-such-track' }],
+  ]
+  for (const [name, args] of refusals) {
+    const result = await callTool(name, args, factory)
+    assert.equal(result.isError, true, `${name} ${JSON.stringify(args)}`)
+  }
+  assert.deepEqual(made, [])
+  assert.equal(searchTimes.length, 0)
+
+  // A service that is not connected is not a search either.
+  const notConnected = await callTool(
+    'find_replacements',
+    { plan_id: 'plan', issue_id: 'i1' },
+    async () => {
+      throw new Error('Connect YouTube Music first.')
+    },
+  )
+  assert.equal(notConnected.isError, true)
+  assert.equal(searchTimes.length, 0)
+
+  const found = await callTool('find_replacements', { plan_id: 'plan', issue_id: 'i1' }, factory)
+  assert.notEqual(found.isError, true, found.content[0].text)
+  assert.equal(searchTimes.length, 1)
+  const again = await callTool('search_recordings', { plan_id: 'plan', source_id: '2' }, factory)
+  assert.notEqual(again.isError, true, again.content[0].text)
+  assert.equal(searchTimes.length, 2)
+
+  // With the hour's share used, the refusal comes before the plan is looked at.
+  const { SEARCHES_PER_HOUR } = await import('../lib/mcp/tools.ts')
+  while (searchTimes.length < SEARCHES_PER_HOUR) searchTimes.push(Date.now())
+  const over = await callTool('find_replacements', { plan_id: 'plan', issue_id: 'i1' }, factory)
+  assert.equal(over.isError, true)
+  assert.match(over.content[0].text, /searches an hour/)
+  assert.equal(searchTimes.length, SEARCHES_PER_HOUR)
+  searchTimes.length = 0
+  for (const name of ['find_replacements', 'search_recordings'])
+    assert.match(
+      TOOLS.find((item) => item.name === name)?.description || '',
+      /only when it reaches the service/,
+      name,
+    )
+})
+
+test('check_downloads without a url says when the downloader is not running', async () => {
+  const beat = path.join(directory, '.downloader-heartbeat')
+  await fs.rm(beat, { force: true })
+  const stopped = await callTool('check_downloads', {})
+  assert.notEqual(stopped.isError, true)
+  assert.match(stopped.content[0].text, /left for the downloader, which is not running/)
+  await fs.writeFile(beat, JSON.stringify({ ts: Date.now() / 1000, state: 'idle' }))
+  const running = await callTool('check_downloads', {})
+  assert.match(running.content[0].text, /^The downloader was asked to check every playlist now/)
+  await fs.rm(beat)
+})
+
+test('set_rules refuses lists and entries longer than the rules keep', async () => {
+  const call = (rules: Record<string, unknown>) =>
+    errorOf('set_rules', { rules, approved_by_user: true })
+  assert.match(
+    await call({ blocked: Array.from({ length: 51 }, (_, index) => `word ${index}`) }),
+    /rules\.blocked must have at most 50 entries/,
+  )
+  assert.match(
+    await call({ blocked: ['x'.repeat(61)] }),
+    /rules\.blocked\[0\] must be at most 60 characters/,
+  )
+  assert.match(
+    await call({ custom: Array.from({ length: 21 }, (_, index) => `rule ${index}`) }),
+    /rules\.custom must have at most 20 entries/,
+  )
+  assert.match(
+    await call({ custom: ['ok', 'x'.repeat(301)] }),
+    /rules\.custom\[1\] must be at most 300 characters/,
+  )
+  // At the limits the arguments fit.
+  const schema = TOOLS.find((item) => item.name === 'set_rules')!.inputSchema
+  assert.equal(
+    checkArguments(schema, {
+      rules: {
+        blocked: Array.from({ length: 50 }, () => 'x'.repeat(60)),
+        custom: Array.from({ length: 20 }, () => 'x'.repeat(300)),
+      },
+      approved_by_user: true,
+    }),
+    null,
+  )
+  assert.match(
+    TOOLS.find((item) => item.name === 'set_rules')?.description || '',
+    /at most 50 entries of at most 60 characters, `custom` at most 20 of at most 300/,
+  )
+})
+
+test('check_sync is not called idempotent, and the instructions explain HTTP 429', () => {
+  const annotations = TOOLS.find((item) => item.name === 'check_sync')?.annotations
+  assert.equal(annotations?.idempotentHint, undefined)
+  assert.equal(annotations?.openWorldHint, true)
+  assert.match(INSTRUCTIONS, /HTTP 429 means sign-in attempts are being held/)
+  assert.match(
+    TOOLS.find((item) => item.name === 'list_playlists')?.description || '',
+    /changes = additions \+ removals \+ problem tracks; decisions = undecided additions \+ problem tracks/,
+  )
 })

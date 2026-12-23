@@ -119,7 +119,7 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
           {playlist.lastError} {/* The fix is one click from the reason. */}
           {aboutSignIn ? (
             <Link href="/account" className="text-link text-foreground">
-              Replace cookies.txt
+              Replace the sign-in
             </Link>
           ) : /\bSettings\b/.test(playlist.lastError) ? (
             <Link href="/settings" className="text-link text-foreground">
@@ -263,7 +263,7 @@ export function DownloadDetail({ entry, playlist }: { entry: Entry; playlist: Pl
         artwork={entry.artwork}
         actions={
           <>
-            <CheckButton playlist={playlist} label="Check now" />
+            <CheckButton playlist={playlist} label="Check download now" />
             {canSync ? (
               <Button variant="secondary" onClick={() => setPanel('sync')}>
                 <DataTransferBoth />

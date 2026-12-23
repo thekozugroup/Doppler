@@ -96,7 +96,7 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
       detail: `The cookies expired ${formatRelativeInline(cookies.soonestExpiry)}. Export a fresh cookies.txt to resume downloads.`,
       severity: 'blocking',
       href: '/account',
-      action: 'Replace cookies.txt',
+      action: 'Replace the sign-in',
     }
   }
 
@@ -109,7 +109,7 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
       detail: `${cookies.daysUntilExpiry <= 0 ? 'The cookies expire today.' : `The cookies expire in about ${formatCount(cookies.daysUntilExpiry, 'day')}.`} Replacing them now avoids a gap in downloads.`,
       severity: 'warning',
       href: '/account',
-      action: 'Replace cookies.txt',
+      action: 'Replace the sign-in',
     }
   }
 

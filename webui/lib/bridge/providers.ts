@@ -117,7 +117,7 @@ async function requestJson<T>(service: string, url: string, init: RequestInit): 
     const status = response.status
     if (reasons.some((reason) => DAILY_REASONS.includes(reason)))
       throw new QuotaError(
-        `${service}’s daily request limit was reached. Wait for it to reset, then select Check now. Reconnecting does not reset the limit.`,
+        `${service}’s daily request limit was reached. It resets at midnight Pacific time. Select Check now after that.`,
       )
     if (status === 429 || reasons.some((reason) => BURST_REASONS.includes(reason)))
       throw new ServiceError(
@@ -590,6 +590,13 @@ export class YoutubeProvider implements MusicProvider {
       // A request refused for its sign-in was not carried out, and Google
       // does not charge for it.
       if (error instanceof ServiceError && error.status === 401) throw error
+      // A request turned away for arriving too fast (429), or one the service
+      // failed on (5xx), did no work. Whether Google charges for these is not
+      // documented; the count here is an estimate, and it is kept from
+      // running ahead of the real one. A request that got no answer at all
+      // is still counted, because it may have been carried out.
+      if (error instanceof ServiceError && (error.status === 429 || error.status >= 500))
+        throw error
       // Google said the allowance is spent, so the estimate is brought up to it.
       await spendQuota(cost, error instanceof QuotaError)
       throw error

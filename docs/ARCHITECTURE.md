@@ -177,17 +177,31 @@ Authentication is off by default and enabled by setting `WEBUI_AUTH_TOKEN` or
 
 | Check | When | Answer on failure |
 | --- | --- | --- |
-| A request that changes something comes from the UI's own origin, or from the origin in `WEBUI_BASE_URL` | Always | 403 |
+| A request that changes something comes from the UI's own origin: `Sec-Fetch-Site` is `same-origin` or `none`, or, without that header, the host of `Origin` equals `Host` or `Origin` is the origin in `WEBUI_BASE_URL` | Always | 403 |
 | The `Host` is an IP address, a local name, the host of `WEBUI_BASE_URL`, or listed in `WEBUI_ALLOWED_HOSTS`. A trailing dot is accepted; a name with characters a browser cannot send is refused | No sign-in is set | 421 |
-| Every name in `X-Forwarded-Host`, when the header is present, passes the same list | No sign-in is set | 421 |
-| A valid token, session cookie or Basic credentials. A correct one passes before the count below is looked at | A sign-in is set | Continue to the next row |
-| The request offered a wrong credential, and fewer than 10 wrong ones are counted, or 60 seconds have passed since the tenth | A sign-in is set | 429 |
+| Every name in `X-Forwarded-Host`, and every `host=` in a `Forwarded` header, passes the same list (`hostsAllowed`) | No sign-in is set | 421 |
+| A valid session cookie. It is checked first and never waits | A sign-in is set | Continue to the next row |
+| The request offers a token or Basic credentials, and fewer than 10 wrong ones are counted or 60 seconds have passed since the tenth. During the wait no credential is checked | A sign-in is set | 429 with `Retry-After` and the body `{"error": …}` |
+| The offered token or Basic credentials are right | A sign-in is set | Continue to the next row |
 | Anything else without a valid credential | A sign-in is set | 401, or a redirect to `/sign-in` for a page |
 
-Wrong credentials are counted in memory. All senders share one count. With
+The session cookie is not the token. It is an HMAC-SHA256 over the configured
+token, user name and password, keyed with 32 random bytes kept in
+`<CONFIG_DIR>/.session-key` (`sessionValue` in `proxy.ts`). It cannot be
+derived from a guess, and it stops working when the credentials change. A
+browser that passes Basic auth is given the cookie too.
+
+Wrong credentials are counted in memory, in one map shared by the proxy and the
+sign-in route. All senders share one count. With
 `WEBUI_TRUST_PROXY=1` the count is per client, taken from the last entry of
 `X-Forwarded-For`, which is the one the reverse proxy adds (`clientOf` in
-`proxy.ts`). The sign-in form posts to `app/sign-in/submit/route.ts`, which uses the same count and makes its own cross-site check, because `/sign-in` is outside the proxy's matcher.
+`proxy.ts`). The sign-in form posts to `app/sign-in/submit/route.ts`, which uses the same
+count and makes its own cross-site check, because `/sign-in` is outside the
+proxy's matcher. That check passes when `Sec-Fetch-Site` is `same-origin`;
+without the header, when the host of `Origin` equals `Host`, or equals the
+first name in `X-Forwarded-Host`, or `Origin` is the origin in
+`WEBUI_BASE_URL`. The route makes no host check: a token user on a public host
+name must be able to sign in.
 
 `next.config.js` sets the response headers: the Content-Security-Policy on
 pages only, the other headers on every answer, `/api/` included.

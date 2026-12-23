@@ -155,14 +155,14 @@ export function ActivityPage() {
   }
 
   const state = paused
-    ? 'Paused'
+    ? 'Log: paused'
     : connected
-      ? 'Live'
+      ? 'Log: live'
       : stalled
-        ? `Not updating. ${whileRetrying(stalled)}`
+        ? `Log: not updating. ${whileRetrying(stalled)}`
         : polling
-          ? 'Updating every 10 seconds'
-          : 'Connecting…'
+          ? 'Log: updating every 10 seconds'
+          : 'Log: connecting…'
 
   return (
     <div className="page page-wide page-fill">

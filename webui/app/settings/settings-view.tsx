@@ -83,6 +83,9 @@ const playlistsIn = (musicFolder: string) => `${musicFolder.replace(/\/$/, '')}/
  * field when focus leaves it. There is no Save button to forget, so moving to
  * another page cannot lose an edit.
  */
+const LEDE =
+  'Changes are saved as you make them. Library rules and the decision model have their own Save button.'
+
 export function SettingsPage() {
   const [settings, setSettings] = React.useState<Settings | null>(null)
   // Read here, so the page is drawn once, when every group has its answer.
@@ -338,13 +341,17 @@ export function SettingsPage() {
   // have all answered (or failed), so nothing is inserted above what is shown.
   if (!settings || !groupsReady) {
     return (
-      <div className="page">
-        <PageHeader title="Settings" />
+      <div className="page page-wide">
+        <PageHeader title="Settings" lede={LEDE} />
         <p className="sr-only" role="status">
           Loading settings
         </p>
-        {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-56" />
+        {/* Drawn in the columns of the groups that replace it. */}
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="section-split" aria-hidden="true">
+            <Skeleton className="h-6 w-32 lg:mt-4" />
+            <Skeleton className="h-32" />
+          </div>
         ))}
       </div>
     )
@@ -352,10 +359,7 @@ export function SettingsPage() {
 
   return (
     <div className="page page-wide">
-      <PageHeader
-        title="Settings"
-        lede="Changes are saved as you make them. Library rules and the decision model have their own Save button."
-      >
+      <PageHeader title="Settings" lede={LEDE}>
         <p
           role="status"
           className={cn(

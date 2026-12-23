@@ -1,6 +1,6 @@
 import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -247,16 +247,27 @@ test('an automatic mirror removes nothing while a track to add is still to decid
     ['e-perfect'],
   )
   // To decide: the recording for "Perfect", and the acoustic entry the
-  // library rules flag.
+  // library rules flag. The removal that waits is named once, and is not
+  // counted as ready to apply as well.
   assert.equal(
     state.events[0].message,
-    'Automatically added 1 track, removed 0 tracks. 1 removal waits until every track to add is decided, because a track to remove may be the recording one of them needs. 2 to decide, 1 ready to apply.',
+    'Automatically added 1 track, removed 0 tracks. 1 removal waits until every track to add is decided, because a track to remove may be the recording one of them needs. 2 to decide.',
   )
   // Nothing to add and one addition waiting: the removal is still not made.
   await save({ auto: 'all' })
   destination = new Fake([...records(), track('yn', 'New', { entryId: 'e-new' })])
   await engine.runScheduled(pair.id, factoryFor(source(), destination))
   assert.deepEqual(destination.removed, [])
+  // Activity says why the run changed nothing.
+  state = await readState()
+  assert.deepEqual(
+    state.events.map((event) => event.message),
+    ['Nothing applied: 1 to decide, 1 removal waits until it is decided.'],
+  )
+  // The next runs find the same changes waiting and do not say it again.
+  await engine.runScheduled(pair.id, factoryFor(source(), destination))
+  await engine.runScheduled(pair.id, factoryFor(source(), destination))
+  assert.equal((await readState()).events.length, 1)
   // Once every addition of the check is made, the removal is made with them.
   // The searches saved by the runs above are dropped, so "Perfect" is searched for again.
   await fs.rm(bridge, { recursive: true, force: true })
@@ -484,7 +495,7 @@ test('a replacement on a service that cannot remove says so, with the new previe
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000)
 const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid
-const writeOwner = (owner: { pid: number; host?: string; at: number }) =>
+const writeOwner = (owner: { pid: number; host?: string; at: number; started?: string }) =>
   fs.writeFile(
     path.join(lock, 'owner.json'),
     JSON.stringify({ host: os.hostname(), token: 'other', ...owner }),
@@ -673,12 +684,8 @@ test('one takeover at a time, and a marker left by a stopped takeover does not l
   await fs.stat(marker)
   assert.equal(JSON.parse(await fs.readFile(path.join(lock, 'owner.json'), 'utf8')).token, 'other')
   // The takeover stopped midway. The next caller clears its old marker and
-  // is refused once; the one after takes over.
+  // takes over in the same call.
   await fs.utimes(marker, minutesAgo(2), minutesAgo(2))
-  await assert.rejects(
-    locked(async () => 'ran'),
-    /still running/,
-  )
   assert.equal(await locked(async () => 'ran'), 'ran')
   assert.deepEqual(
     (await fs.readdir(bridge)).filter((name) => name.startsWith('.operation-lock')),
@@ -787,8 +794,8 @@ test('a short-term rate limit is not the daily allowance', async () => {
     })
     // A read is tried once more first.
     assert.equal(log.calls.length, 2)
-    // Only the request itself was counted, so searching still works.
-    assert.equal((await readQuota()).used, 1)
+    // A request that was turned away is not counted, so searching still works.
+    assert.equal((await readQuota()).used, 0)
     const search = answers(status(200, { items: [] }))
     assert.deepEqual(await new YoutubeProvider('token').searchText('words'), [])
     assert.equal(search.calls.length, 1)
@@ -1251,4 +1258,281 @@ test('additions are applied when the removals have to be made by hand', async ()
   assert.equal(added.length, 1)
   const left = (await readState()).plans.find((p) => p.pairId === sync.id)
   assert.equal(left?.removals.length, 1)
+})
+
+// --- Round 3 ---------------------------------------------------------------------
+
+test('an automatic run that applies nothing says what waits, once for the same changes', async () => {
+  // Additions only: no removal waits, and two tracks have no certain recording.
+  await save({ auto: 'additions' })
+  const source = new Fake([track('a', 'Alpha'), track('b', 'Beta'), track('c', 'Gamma')])
+  const destination = new Fake(
+    [track('ya', 'Alpha', { entryId: 'e1' })],
+    [
+      track('yb1', 'Beta', { album: 'One' }),
+      track('yb2', 'Beta', { album: 'Two' }),
+      track('yc1', 'Gamma', { album: 'One' }),
+      track('yc2', 'Gamma', { album: 'Two' }),
+    ],
+  )
+  const factory = factoryFor(source, destination)
+  await engine.runScheduled(pair.id, factory)
+  await engine.runScheduled(pair.id, factory)
+  let state = await readState()
+  assert.deepEqual(
+    state.events.map((event) => event.message),
+    ['Nothing applied: 2 to decide.'],
+  )
+  assert.equal(state.events[0].status, 'success')
+  assert.deepEqual(destination.added, [])
+  // The source changes, so other changes wait: this is said again.
+  source.records.pop()
+  await engine.runScheduled(pair.id, factory)
+  state = await readState()
+  assert.equal(state.events[0].message, 'Nothing applied: 1 to decide.')
+  assert.equal(state.events.length, 2)
+  // A pair with nothing waiting writes no such line.
+  await fs.rm(bridge, { recursive: true, force: true })
+  await save({ auto: 'all' })
+  await engine.runScheduled(
+    pair.id,
+    factoryFor(
+      new Fake([track('a', 'Alpha')]),
+      new Fake([track('ya', 'Alpha', { entryId: 'e1' })]),
+    ),
+  )
+  assert.deepEqual((await readState()).events, [])
+})
+
+test('several removals that wait are counted in the plural', async () => {
+  await save({ auto: 'all' })
+  const source = new Fake([1, 2, 3, 4].map((n) => track(`s${n}`, `T${n}`)).concat(track('g', 'G')))
+  const destination = new Fake(
+    [
+      ...[1, 2, 3, 4].map((n) => track(`y${n}`, `T${n}`, { entryId: `e${n}` })),
+      track('x1', 'Extra one', { entryId: 'x1' }),
+      track('x2', 'Extra two', { entryId: 'x2' }),
+    ],
+    [track('g1', 'G', { album: 'One' }), track('g2', 'G', { album: 'Two' })],
+  )
+  await engine.runScheduled(pair.id, factoryFor(source, destination))
+  assert.deepEqual(destination.removed, [])
+  assert.equal(
+    (await readState()).events[0].message,
+    'Nothing applied: 1 to decide, 2 removals wait until it is decided.',
+  )
+})
+
+test('a part applied whose playlist cannot be read again is not called applied', async () => {
+  await save({ auto: 'all' })
+  const source = new Fake([track('a', 'Alpha'), track('b', 'Beta'), track('c', 'Gamma')])
+  const destination = new Fake(
+    [track('ya', 'Alpha', { entryId: 'e1' })],
+    [
+      track('yb', 'Beta', { album: 'Album' }),
+      track('yc1', 'Gamma', { album: 'One' }),
+      track('yc2', 'Gamma', { album: 'Two' }),
+    ],
+  )
+  const factory = factoryFor(source, destination)
+  const plan = await engine.previewPair(pair.id, factory)
+  destination.failTracksAfterAdd = true
+  const result = await engine.applyPlan(plan.id, factory, { auto: true })
+  assert.deepEqual(result, { added: 1, removed: 0, left: 1 })
+  const state = await readState()
+  // "Gamma" still waits, and stays listed.
+  assert.equal(state.plans[0].state, 'failed')
+  assert.deepEqual(
+    state.plans[0].additions.map((match) => match.source.id),
+    ['c'],
+  )
+  assert.equal(
+    state.plans[0].error,
+    'Added 1 track and removed 0 tracks, but the playlist could not be read again afterwards. 1 change still waits. Select Check now.',
+  )
+  assert.match(state.events[0].message, /^Automatically added 1 track, removed 0 tracks\./)
+  assert.match(state.events[0].message, /Select Check now\.$/)
+  assert.equal(state.events[0].status, 'error')
+  // What is left cannot be applied from the old reading.
+  await assert.rejects(engine.applyPlan(state.plans[0].id, factory), /out of date/)
+})
+
+test('everything applied stays applied when the playlist cannot be read again', async () => {
+  const source = new Fake([track('a', 'Alpha'), track('b', 'Beta')])
+  const destination = new Fake(
+    [track('ya', 'Alpha', { entryId: 'e1' })],
+    [track('yb', 'Beta', { album: 'Album' })],
+  )
+  const factory = factoryFor(source, destination)
+  const plan = await engine.previewPair(pair.id, factory)
+  destination.failTracksAfterAdd = true
+  assert.deepEqual(await engine.applyPlan(plan.id, factory), { added: 1, removed: 0, left: 0 })
+  const state = await readState()
+  assert.equal(state.plans[0].state, 'applied')
+  assert.equal(state.events[0].message, 'Added 1 track, removed 0 tracks.')
+})
+
+test('the model’s doubt is shown beside the built-in findings, not in place of them', async () => {
+  const rules = { ...DEFAULT_RULES, blocked: ['karaoke'] }
+  const source = new Fake([track('one', 'One'), track('two', 'Two')])
+  const destination = new Fake(
+    [track('yk', 'Kept (Karaoke Version)', { entryId: 'e1' })],
+    [
+      track('k', 'One', { album: 'Karaoke Hits' }),
+      track('hits', 'Two', { album: 'Greatest Hits' }),
+    ],
+  )
+  const verify = async (items: AiItem[]): Promise<Array<AiResult | undefined>> =>
+    items.map((item) => ({
+      status: 'suspect',
+      by: 'model',
+      // For "hits" the model repeats a built-in finding in other letter case.
+      issues:
+        item.track.id === 'hits'
+          ? ['compilation album', 'Sold as a budget release']
+          : ['Not the original'],
+    }))
+  const { plan } = await engine.analyse({ ...pair, mode: 'add' }, source, destination, {
+    ai: model,
+    rules,
+    verify,
+  })
+  const [one, two] = plan.additions
+  assert.equal(one.verdict?.status, 'suspect')
+  assert.equal(one.verdict?.by, 'model')
+  assert.equal(one.verdict?.issues[0], 'Contains “karaoke”')
+  assert.equal(one.verdict?.issues.includes('Not the original'), true)
+  assert.equal(new Set(one.verdict?.issues).size, one.verdict?.issues.length)
+  // The same finding is listed once, in the built-in wording or the model's.
+  assert.deepEqual(two.verdict?.issues, ['compilation album', 'Sold as a budget release'])
+  // An entry already on a playlist gets the same treatment.
+  const kept = plan.issues?.find((issue) => issue.now?.id === 'yk')
+  assert.equal(kept?.verdict?.issues[0], 'Contains “karaoke”')
+  assert.equal(kept?.verdict?.issues.includes('Not the original'), true)
+})
+
+test('a lock whose owner’s number now belongs to another process is taken over at once', async (t) => {
+  // The parent of this test process is running, and is not the lock's owner.
+  const other = process.ppid
+  const started = await storage.processStart(other)
+  assert.equal(await storage.processStart(deadPid()), undefined)
+  if (!started || !(await storage.processStart(process.pid))) {
+    // No /proc here: a running process is taken to be the owner, as before.
+    await fs.mkdir(lock, { recursive: true })
+    await writeOwner({ pid: other, at: Date.now(), started: '1' })
+    await assert.rejects(
+      locked(async () => 'ran'),
+      /still running/,
+    )
+    t.diagnostic('process start times cannot be read on this system')
+    return
+  }
+  assert.match(started, /^\d+$/)
+  // The same process as when the lock was taken: refused.
+  await fs.mkdir(lock, { recursive: true })
+  await writeOwner({ pid: other, at: Date.now(), started })
+  await assert.rejects(
+    locked(async () => 'ran'),
+    /still running/,
+  )
+  // An owner file from before start times were recorded: refused, as before.
+  await writeOwner({ pid: other, at: Date.now() })
+  await assert.rejects(
+    locked(async () => 'ran'),
+    /still running/,
+  )
+  // Another start time: the owner is gone and its number was given out again.
+  await writeOwner({ pid: other, at: Date.now(), started: String(Number(started) + 1) })
+  assert.equal(await locked(async () => 'ran'), 'ran')
+  // This process's own number under another start time is not this process.
+  await fs.mkdir(lock)
+  await writeOwner({ pid: process.pid, at: Date.now(), started: '1' })
+  assert.equal(await locked(async () => 'ran'), 'ran')
+  // The lock records the start time of the process that takes it.
+  await locked(async () => {
+    const owner = JSON.parse(await fs.readFile(path.join(lock, 'owner.json'), 'utf8'))
+    assert.equal(owner.started, await storage.processStart(process.pid))
+  })
+  assert.deepEqual(
+    (await fs.readdir(bridge)).filter((name) => name.startsWith('.operation-lock')),
+    [],
+  )
+})
+
+test('a second process holding the lock is respected while it runs and replaced once it is gone', async () => {
+  const script = `
+    process.env.CONFIG_DIR = ${JSON.stringify(directory)}
+    const { locked } = await import(${JSON.stringify(new URL('../lib/bridge/storage.ts', import.meta.url).href)})
+    await locked(async () => {
+      console.log('held')
+      await new Promise((resolve) => setTimeout(resolve, 60000))
+    })`
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
+  try {
+    const held = await Promise.race([
+      new Promise<string>((resolve) =>
+        child.stdout.once('data', (data: Buffer) => resolve(String(data).trim())),
+      ),
+      exited.then(() => 'the process stopped before it took the lock'),
+    ])
+    assert.equal(held, 'held')
+    const owner = JSON.parse(await fs.readFile(path.join(lock, 'owner.json'), 'utf8'))
+    assert.equal(owner.pid, child.pid)
+    await assert.rejects(
+      locked(async () => 'ran'),
+      /Another check or change is still running/,
+    )
+    child.kill('SIGKILL')
+    await exited
+    // The process left its lock behind. It is taken over without waiting ten minutes.
+    await fs.stat(lock)
+    assert.equal(await locked(async () => 'ran'), 'ran')
+    assert.deepEqual(
+      (await fs.readdir(bridge)).filter((name) => name.startsWith('.operation-lock')),
+      [],
+    )
+  } finally {
+    child.kill('SIGKILL')
+    await exited
+  }
+})
+
+test('a write that was turned away or failed on the service’s side is not counted', async () => {
+  const provider = new YoutubeProvider('token')
+  answers(status(429))
+  await assert.rejects(provider.add('playlist', track('video')), /receiving too many requests/)
+  answers(status(503))
+  await assert.rejects(provider.add('playlist', track('video')), /answered with an error \(503\)/)
+  answers(googleError('rateLimitExceeded'))
+  await assert.rejects(provider.add('playlist', track('video')), /receiving too many requests/)
+  answers(status(500))
+  await assert.rejects(provider.listPlaylists(), /answered with an error \(500\)/)
+  assert.equal((await readQuota()).used, 0)
+  // A write that the service refused for another reason, or that got no
+  // answer, may have been counted by the service, and is counted here.
+  answers(status(404))
+  await assert.rejects(provider.add('playlist', track('video')), /could not find/)
+  assert.equal((await readQuota()).used, 50)
+  globalThis.fetch = async () => {
+    throw new TypeError('fetch failed')
+  }
+  await assert.rejects(provider.add('playlist', track('video')), /could not be reached/)
+  assert.equal((await readQuota()).used, 100)
+  answers(status(200, {}))
+  await provider.add('playlist', track('video'))
+  assert.equal((await readQuota()).used, 150)
+})
+
+test('the daily limit message says when the limit resets', async () => {
+  answers(googleError('quotaExceeded'))
+  await assert.rejects(new YoutubeProvider('token').listPlaylists(), (error: Error) => {
+    assert.equal(
+      error.message,
+      'YouTube Music’s daily request limit was reached. It resets at midnight Pacific time. Select Check now after that.',
+    )
+    return true
+  })
 })

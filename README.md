@@ -99,7 +99,7 @@ start.
 | `WEBUI_PORT` | `3000` | Host port for the UI. |
 | `WEBUI_AUTH_TOKEN` | *(empty)* | Bearer token required on every request. Empty means no auth. |
 | `WEBUI_USERNAME` / `WEBUI_PASSWORD` | *(empty)* | HTTP basic auth, as an alternative or addition to the token. |
-| `WEBUI_BASE_URL` | *(empty; `.env.example` sets `http://localhost:3000`)* | The address you open the UI at. Used for the Google sign-in redirect, and accepted as the UI's own address by the host and cross-site checks. Must be HTTPS, or HTTP on localhost. |
+| `WEBUI_BASE_URL` | *(empty; `.env.example` sets `http://localhost:3000`)* | The address you open the UI at. Used for the Google sign-in redirect, and accepted as the UI's own address by the host and cross-site checks. For YouTube Music sign-in it must be HTTPS, or HTTP on localhost. |
 | `WEBUI_ALLOWED_HOSTS` | *(empty)* | Extra host names the UI answers to when no sign-in is set, comma-separated. `*` turns the check off. See [Access without a sign-in](#access-without-a-sign-in). |
 | `WEBUI_TRUST_PROXY` | *(empty)* | Set to `1` only behind a reverse proxy that adds `X-Forwarded-For`. Wrong sign-in attempts are then counted per client instead of together. See [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | *(empty)* | Google OAuth client for YouTube Music sync. |
@@ -122,7 +122,8 @@ start.
 ### Access without a sign-in
 
 With no `WEBUI_AUTH_TOKEN` and no `WEBUI_USERNAME`/`WEBUI_PASSWORD`, the UI
-answers a request only when its `Host` header is one of these:
+answers a request only when its `Host` header, every name in
+`X-Forwarded-Host` and every `host=` in a `Forwarded` header is one of these:
 
 | Host | Examples |
 | --- | --- |
@@ -140,7 +141,7 @@ not made.
 
 | Detail of the host check | Behaviour |
 | --- | --- |
-| `X-Forwarded-Host` is present | Every name in it must pass the same list as `Host`. A proxy that replaces `Host` does not get an unlisted name through |
+| `X-Forwarded-Host` is present, or a `Forwarded` header with `host=` | Every name in them must pass the same list as `Host`. A proxy that replaces `Host` does not get an unlisted name through |
 | An allowed name with a trailing dot (`nas.local.`) | Accepted |
 | A name with characters a browser cannot send (anything but letters, digits, dots, hyphens, or a bracketed IPv6 address) | Refused |
 
@@ -148,7 +149,7 @@ Other limits:
 
 | Limit | Value |
 | --- | --- |
-| Wrong tokens or passwords | After 10 wrong ones, further wrong ones get HTTP 429 for 60 seconds. A correct token or password is always accepted. All senders share one count, unless `WEBUI_TRUST_PROXY=1` is set |
+| Wrong tokens or passwords | After 10 wrong tokens or passwords, none is checked for 60 seconds, the right one included: HTTP 429 with `Retry-After` and the body `{"error": …}`. A browser that is already signed in is not affected. All senders share one count, unless `WEBUI_TRUST_PROXY=1` is set. Use a long random token (`openssl rand -hex 32`): the wait slows guessing, it does not make a short password safe |
 | Request body | At most 100 KB; 1 MiB for a `cookies.txt` upload, which is refused before it is read when larger |
 | Requests that change something | Refused with HTTP 403 when they come from another site |
 
@@ -159,7 +160,8 @@ Other limits:
   requests whose `Origin` is that address even when the proxy rewrites `Host`.
 - Forward the original host: in nginx, `proxy_set_header Host $host;`. If the
   proxy replaces `Host`, have it send the original name in `X-Forwarded-Host`.
-  With no sign-in set, that name must be an allowed host too.
+  With no sign-in set, that name, and any `host=` in a `Forwarded` header,
+  must be an allowed host too.
 - Forward `X-Forwarded-Proto`. Without `WEBUI_BASE_URL`, it decides whether
   the session cookie is marked secure.
 - To count wrong sign-in attempts per client, have the proxy add
@@ -171,8 +173,15 @@ Other limits:
 
 | Proxy does this to `Host` | Token sign-in form works when |
 | --- | --- |
-| Keeps it, or sends `X-Forwarded-Host` | Always |
-| Replaces it and sends no `X-Forwarded-Host` | `WEBUI_BASE_URL` is set to the address you open (read when the web UI starts) |
+| Keeps `Host` | Always |
+| Replaces `Host` and sends `X-Forwarded-Host` | Always |
+| Replaces `Host`, sends neither | `WEBUI_BASE_URL` is set to the address you open (read when the web UI starts); over HTTPS browsers send `Sec-Fetch-Site` and it works without |
+
+The sign-in form makes no host check, so a token sign-in works under any host
+name. Its cross-site check passes when the browser sends
+`Sec-Fetch-Site: same-origin`. Without that header it passes when the host of
+`Origin` equals `Host`, or equals the first name in `X-Forwarded-Host`, or
+when `Origin` is the address in `WEBUI_BASE_URL`.
 
 ### `config/settings.json`
 
@@ -252,6 +261,7 @@ disconnected service are reported as issues for you to fix in Settings.
 | Removals when Apple Music is copied to | Marked `by_hand` in `get_decisions`. `apply_changes` adds the additions only and returns `changes_left` and the new `plan_id`. A check with only such removals is reported as `removals_by_hand`, for you |
 | `set_rules` | Changes only the parts it is given; the rest of the rules stay as they are |
 | Arguments | Checked against each tool's schema. A wrong or unknown argument is refused with a message that names it |
+| Sign-in wait | After 10 wrong tokens or passwords from any sender (from the same client with `WEBUI_TRUST_PROXY=1`), every Bearer request, a correct one included, gets HTTP 429 with `Retry-After` for 60 seconds. The body is `{"error": …}`, not a JSON-RPC error |
 | Request body | At most 100 KB. A larger one gets HTTP 413 |
 | Batch | At most 20 messages, answered in order |
 | Protocol revisions | `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`. An `MCP-Protocol-Version` header with another value gets HTTP 400 |
@@ -309,11 +319,11 @@ docker compose exec gamdl-downloader gamdl-sync doctor
 | Downloads stopped after working for weeks | Cookies expired | Re-export and upload. The UI warns a week ahead |
 | "Apple refused the request (403)" | Wrong storefront, or no active subscription | Check the account has Apple Music, and that the playlist is visible to it |
 | Files owned by `root` on the host | Container runs as root by default | Set `PUID`/`PGID` in `.env` and recreate |
-| Playlist file has fewer tracks than Apple shows | Some tracks are unavailable in your storefront | Expected. The count is shown as "missing" in the UI |
+| Playlist file has fewer tracks than Apple shows | Some tracks are unavailable in your storefront | Expected. The playlist's page shows "N not available from Apple" |
 | Downloader keeps restarting | Look at the actual error | **Activity** tab, or `docker compose logs gamdl-downloader` |
 | UI loads but shows the notice "The downloader is not responding", and "Downloader offline" in the top bar | Downloader container is down | `docker compose ps`, then check its logs |
 | "This address is not one the web UI answers to" (HTTP 421) | No sign-in is set and the UI was opened under a host name it does not answer to | Add the host name to `WEBUI_ALLOWED_HOSTS`, or set `WEBUI_BASE_URL` to the address, then restart the web UI. See [Access without a sign-in](#access-without-a-sign-in) |
-| "Too many failed sign-in attempts" (HTTP 429) | 10 wrong tokens or passwords. All senders share one count unless `WEBUI_TRUST_PROXY=1` is set | Sign in with the right one: a correct token or password is accepted at once. Wrong ones are refused for 60 seconds |
+| "Too many failed sign-in attempts" (HTTP 429) | 10 wrong tokens or passwords. All senders share one count unless `WEBUI_TRUST_PROXY=1` is set | Wait 60 seconds, then sign in. A browser that is already signed in keeps working |
 | Build fails fetching N_m3u8DL-RE | Network blocks the GitHub **API** | Keep `NM3U8DLRE_VERSION=pinned` (the default) — it downloads a release directly and never calls the API |
 | Build fails fetching N_m3u8DL-RE | Network blocks github.com entirely | See [troubleshooting](docs/TROUBLESHOOTING.md#builds-behind-a-restricted-network) |
 
@@ -332,6 +342,9 @@ git pull && docker compose up -d --build
 If you open the UI under a public host name and have no sign-in set, add that
 name to `WEBUI_ALLOWED_HOSTS` (or set `WEBUI_BASE_URL`) before upgrading;
 otherwise the UI answers HTTP 421.
+
+If a sign-in is set, every browser signs in once more after the upgrade: the
+session cookie is now a signature made with a key in `config/.session-key`.
 
 Nothing else is needed. On first start the daemon migrates `settings.json` to the current
 schema, moves any playlist files left in the old `Playlists/` folder, upgrades

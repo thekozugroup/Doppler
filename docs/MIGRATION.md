@@ -90,7 +90,14 @@ storage.
 - **Without a sign-in, the UI answers only under local addresses.** If you
   open the UI under a public host name and have no sign-in set, add that name
   to `WEBUI_ALLOWED_HOSTS` (or set `WEBUI_BASE_URL`) before upgrading;
-  otherwise the UI answers HTTP 421.
+  otherwise the UI answers HTTP 421. With a sign-in set, the host check is not
+  made.
+- **Everyone signs in once more.** The session cookie is now a signature made
+  with a key in `config/.session-key`, not the token itself. A cookie from an
+  earlier build is not accepted.
+- **Wrong sign-ins are held.** After 10 wrong tokens or passwords, none is
+  checked for 60 seconds, a correct one included (HTTP 429 with
+  `Retry-After`). A browser that is already signed in is not affected.
 
 ## Rolling back
 

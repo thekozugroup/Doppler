@@ -1,7 +1,8 @@
 /*
  * Checks the arguments of a tool call against the tool's input schema, as far
  * as the schemas of this server go: required fields, unknown fields, types,
- * enums, number ranges, and the same one level down for an object or a list.
+ * enums, number ranges, the length of a text and of a list, and the same one
+ * level down for an object or a list.
  * Returns a sentence that names the field, or null when the arguments fit.
  *
  * A field with `const` (the approval flag) is left to the tool, which answers
@@ -44,6 +45,12 @@ function checkValue(value: unknown, schema: Schema, path: string): string | null
     if (typeof schema.maximum === 'number' && value > schema.maximum)
       return `${path} must be ${schema.maximum} or less.`
   }
+  if (typeof value === 'string' && typeof schema.maxLength === 'number')
+    if (value.length > schema.maxLength)
+      return `${path} must be at most ${schema.maxLength} characters.`
+  if (Array.isArray(value) && typeof schema.maxItems === 'number')
+    if (value.length > schema.maxItems)
+      return `${path} must have at most ${schema.maxItems} entries.`
   if (Array.isArray(value) && schema.items && typeof schema.items === 'object')
     for (const [index, item] of value.entries()) {
       const problem = checkValue(item, schema.items as Schema, `${path}[${index}]`)

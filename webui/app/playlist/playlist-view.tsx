@@ -14,7 +14,7 @@ import { buildEntries, findEntry } from '@/lib/entries'
 import { restoreLostFocus } from '@/lib/focus'
 import { arrived, morphTo } from '@/lib/morph'
 import { DownloadDetail } from './download-detail'
-import { PairDetail } from './pair-detail'
+import { PairDetail, startComparison } from './pair-detail'
 
 export function BackLink() {
   const router = useRouter()
@@ -74,6 +74,14 @@ export function PlaylistPage() {
   const asked = { pair: params.get('pair'), url: params.get('url') }
   const status = useStatus()
   const bridge = useBridge(true)
+  // The track comparison of a synced playlist is asked for together with the
+  // sync state, not after it. When the state is already here, the pair's own
+  // part of the page is drawn at once and reads the comparison itself.
+  const stateKnown = Boolean(bridge.snapshot)
+  React.useEffect(() => {
+    if (asked.pair && !stateKnown) startComparison(asked.pair)
+    // Only when the page opens or the pair in the address changes.
+  }, [asked.pair])
   const entries = React.useMemo(
     () =>
       buildEntries(
@@ -113,7 +121,7 @@ export function PlaylistPage() {
         </div>
       ) : failed ? (
         <div className="empty-state" role="alert">
-          <p className="empty-title">This playlist could not be loaded</p>
+          <h1 className="empty-title">This playlist could not be loaded</h1>
           <p>{failed}</p>
           <Button
             variant="secondary"
@@ -126,7 +134,7 @@ export function PlaylistPage() {
         </div>
       ) : (
         <div className="empty-state">
-          <p className="empty-title">This playlist is no longer here</p>
+          <h1 className="empty-title">This playlist is no longer here</h1>
           <p>It was removed, or the link is out of date.</p>
           <Button asChild variant="secondary">
             <Link href="/">Open Playlists</Link>
