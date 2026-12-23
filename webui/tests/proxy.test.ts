@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import fsp from 'fs/promises'
 import os from 'os'
@@ -37,7 +37,14 @@ await fsp.writeFile(path.join(sandbox, 'package.json'), '{"type":"module"}', 'ut
 const patched = path.join(sandbox, 'proxy.ts')
 await fsp.writeFile(patched, source.replace(RUNTIME_IMPORT, STUB).replace(TYPE_IMPORT, ''), 'utf-8')
 
-const { proxy: middleware, config } = await import(pathToFileURL(patched).href)
+const {
+  proxy: middleware,
+  config,
+  hostAllowed,
+  clearFailures,
+} = await import(pathToFileURL(patched).href)
+// Wrong credentials in one test must not lock out the next.
+beforeEach(() => clearFailures('direct'))
 
 function requestFor(
   url: string,
@@ -52,7 +59,8 @@ function requestFor(
   })
   return {
     method: 'GET',
-    headers: new Headers(headers),
+    // A browser always names the host it asked for.
+    headers: new Headers({ host: parsed.host, ...headers }),
     nextUrl,
     cookies: {
       get: (name: string) => (name in cookies ? { value: cookies[name] } : undefined),
@@ -273,7 +281,7 @@ test('a same-origin POST is allowed through', async () => {
   const response = await middleware({
     ...requestFor('http://host/api/settings'),
     method: 'POST',
-    headers: new Headers({ 'sec-fetch-site': 'same-origin' }),
+    headers: new Headers({ host: 'host', 'sec-fetch-site': 'same-origin' }),
   })
   assert.equal(response.status, 200)
 })
@@ -284,4 +292,64 @@ test('a non-browser client that sends neither signal is allowed through', async 
   delete process.env.WEBUI_AUTH_TOKEN
   const response = await middleware({ ...requestFor('http://host/api/sync'), method: 'POST' })
   assert.equal(response.status, 200)
+})
+
+test('without a sign-in, a request under an outside host name is refused', async () => {
+  await withAuth({}, async () => {
+    // What a DNS-rebinding page looks like: same-origin, but under its own name.
+    const rebound = requestFor('http://evil.example:3000/api/bridge', {
+      host: 'evil.example:3000',
+      origin: 'http://evil.example:3000',
+    })
+    assert.equal((await middleware(rebound)).status, 421)
+    for (const host of ['192.168.1.20:3000', 'localhost:3000', 'nas', 'nas.local', '[::1]:3000'])
+      assert.equal(
+        (await middleware(requestFor('http://x/api/bridge', { host }))).status,
+        200,
+        host,
+      )
+  })
+})
+test('hosts the owner names are served, and a sign-in makes the check unnecessary', async () => {
+  const saved = [process.env.WEBUI_ALLOWED_HOSTS, process.env.WEBUI_BASE_URL]
+  try {
+    assert.equal(hostAllowed('music.example.com'), false)
+    process.env.WEBUI_ALLOWED_HOSTS = 'Music.Example.com, other.example'
+    assert.equal(hostAllowed('music.example.com:8443'), true)
+    assert.equal(hostAllowed('evil.example'), false)
+    process.env.WEBUI_ALLOWED_HOSTS = '*'
+    assert.equal(hostAllowed('evil.example'), true)
+    delete process.env.WEBUI_ALLOWED_HOSTS
+    process.env.WEBUI_BASE_URL = 'https://tunes.example.org'
+    assert.equal(hostAllowed('tunes.example.org'), true)
+    assert.equal(hostAllowed(null), false)
+  } finally {
+    for (const [index, name] of ['WEBUI_ALLOWED_HOSTS', 'WEBUI_BASE_URL'].entries())
+      if (saved[index] === undefined) delete process.env[name]
+      else process.env[name] = saved[index]
+  }
+  await withAuth({ WEBUI_AUTH_TOKEN: 'secret' }, async () => {
+    const request = requestFor('http://x/api/bridge', {
+      host: 'music.example.com',
+      authorization: 'Bearer secret',
+    })
+    assert.equal((await middleware(request)).status, 200)
+  })
+})
+test('repeated wrong credentials are made to wait, and a first visit is not counted', async () => {
+  await withAuth({ WEBUI_AUTH_TOKEN: 'secret' }, async () => {
+    const wrong = () =>
+      middleware(requestFor('http://x/api/bridge', { authorization: 'Bearer nope' }))
+    for (let attempt = 0; attempt < 10; attempt++) assert.equal((await wrong()).status, 401)
+    const locked = await wrong()
+    assert.equal(locked.status, 429)
+    assert.ok(Number(locked.headers['Retry-After']) > 0)
+    // Even the right token waits out the lock.
+    const right = requestFor('http://x/api/bridge', { authorization: 'Bearer secret' })
+    assert.equal((await middleware(right)).status, 429)
+    clearFailures('direct')
+    assert.equal((await middleware(right)).status, 200)
+    for (let visit = 0; visit < 15; visit++)
+      assert.equal((await middleware(requestFor('http://x/api/bridge'))).status, 401)
+  })
 })

@@ -3,7 +3,9 @@
 import * as React from 'react'
 import { inOrder } from '@/lib/status'
 import { errorMessage } from '@/lib/api'
-import { changeCount, problemCount, readBridge, type Snapshot } from '@/components/sync/api'
+import { readBridge, type Snapshot } from '@/components/sync/api'
+import { attentionCount, buildEntries } from '@/lib/entries'
+import type { PlaylistView } from '@/lib/store'
 
 /*
  * One copy of the playlist-sync state and one polling loop, shared by the
@@ -35,6 +37,10 @@ function set(next: BridgeStore) {
   for (const listener of listeners) listener()
 }
 
+// The last answer as text. A read that brings the same answer changes nothing,
+// so no subscriber renders again for it.
+let lastText = ''
+
 let reading: Promise<Snapshot | null> | undefined
 
 // An answer that arrives after a later read's answer is not shown over it.
@@ -45,6 +51,9 @@ async function readNow(): Promise<Snapshot | null> {
   try {
     const snapshot = await readBridge<Snapshot>()
     if (!reads.current(turn)) return state.snapshot
+    const text = JSON.stringify(snapshot)
+    if (text === lastText && state.snapshot && !state.error) return state.snapshot
+    lastText = text
     set({ snapshot, error: '' })
     return snapshot
   } catch (err) {
@@ -77,12 +86,26 @@ function schedule() {
   )
 }
 
+// Nothing is read while the tab is hidden, so coming back to it reads at once
+// instead of showing what was true up to a minute ago.
+function onVisible() {
+  if (document.hidden || listeners.size === 0) return
+  clearTimeout(timer)
+  void firstRead().then(schedule)
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener)
-  if (listeners.size === 1) void firstRead().then(schedule)
+  if (listeners.size === 1) {
+    document.addEventListener('visibilitychange', onVisible)
+    void firstRead().then(schedule)
+  }
   return () => {
     listeners.delete(listener)
-    if (listeners.size === 0) clearTimeout(timer)
+    if (listeners.size === 0) {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }
 }
 
@@ -103,11 +126,6 @@ export function useBridge(watch = false): BridgeStore {
   return React.useSyncExternalStore(subscribe, read, readOnServer)
 }
 
-/** Pairs that need a visit: changes to apply, problems to decide on, or a failed check. */
-export function pairsToReview(snapshot: Snapshot | null): number {
-  if (!snapshot) return 0
-  return snapshot.pairs.filter((pair) => {
-    const plan = snapshot.plans.find((item) => item.pairId === pair.id)
-    return pair.error || changeCount(plan) > 0 || problemCount(plan) > 0
-  }).length
-}
+/** Playlists that need a visit. The same count as the Playlists page shows above its list. */
+export const playlistsWaiting = (snapshot: Snapshot | null, playlists: PlaylistView[] = []) =>
+  attentionCount(buildEntries(playlists, snapshot?.pairs ?? [], snapshot?.plans ?? []))

@@ -2,6 +2,7 @@
 // side-channel is gone: nothing reads it anymore, so writing it would only
 // preserve a second source of truth that can drift.
 import { NextResponse } from 'next/server'
+import { readJson } from '@/lib/body'
 import { requestReload } from '@/lib/control'
 import { readSettings, validateSettingsInput, writeSettings } from '@/lib/settings'
 import { errorDetail } from '@/lib/utils'
@@ -27,7 +28,7 @@ export async function GET() {
 export async function POST(request: Request) {
   let payload: unknown
   try {
-    payload = await request.json()
+    payload = await readJson(request)
   } catch (error) {
     return NextResponse.json(
       {

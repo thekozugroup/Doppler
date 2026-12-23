@@ -8,13 +8,15 @@ access.
 
 ## Playlist sync
 
-- A pair links two existing playlists. The user chooses which one leads.
-- Changes flow to the following playlist. The leading playlist is written to
-  only when the user replaces one of its entries from the review screen.
+- A sync links two existing playlists. The user chooses which one to copy
+  from.
+- Changes go to the playlist that is copied to. The playlist that is copied
+  from is written to only when the user replaces one of its tracks on the
+  playlist's page.
 - Checks run hourly when the watcher is running and can be requested manually.
 - By default every addition and removal is previewed and applied by the user.
-  A pair can opt in to automatic applying: verified additions only, or
-  additions and removals. Uncertain or flagged recordings always wait for a
+  A synced playlist can opt in to automatic applying: verified additions only,
+  or additions and removals. Uncertain or flagged recordings always wait for a
   person, and automatic removals stop past a quarter of the playlist.
 - Tracks must follow the library rules the person sets. By default that is
   the original release: original recording, album, artist and year, with
@@ -22,13 +24,14 @@ access.
   flagged. Built-in checks apply the rules and, when configured, so does a
   decision model on an OpenAI-compatible endpoint. The model advises and
   suggests replacements; it never writes to a playlist and cannot introduce a
-  recording the service did not return.
-- Entries a service withdraws or swaps are reported, never treated as removals.
+  recording the service did not return. It cannot clear a blocked word, and a
+  recording it cleared against the built-in checks is not added automatically.
+- Tracks a service withdraws or swaps are reported, never treated as removals.
 - Stale previews are rejected. Failures report partial progress and require a
   fresh check rather than silently repeating writes.
 - Apple Music supports additions through its public API. Removals from an
   Apple playlist are listed but require manual action in Apple Music.
-- A pair can hand its Apple Music playlist to the downloader, which keeps the
+- A synced playlist can hand its Apple Music playlist to the downloader, which keeps the
   files and `.m3u8` playlist current and asks Navidrome to rescan.
 - Connections use MusicKit authorization and Google OAuth. Downloader cookies
   are separate; live integrations require the user's own configured accounts.
@@ -38,14 +41,15 @@ changes, storage, matching rules and API limitations.
 
 ## Interface
 
-Five destinations: Library, Playlist sync, Activity, Settings and Apple Music sign-in. They
-are always visible, in the top bar on a wide screen and in a tab bar on a
-phone. `webui/app/globals.css` is the visual authority.
+Three destinations: Playlists, Activity and Settings. A playlist's page belongs
+to Playlists; Apple Music sign-in belongs to Settings. The three are always
+visible, in the top bar on a wide screen and in a tab bar on a phone. `webui/app/globals.css` is the visual authority.
 
 Design language: monochrome. Black on white in the light theme, white on black
 in the dark one, greys for anything secondary, and one accent (orange) that
-only marks something in progress or needing attention. One grotesque typeface
-at regular weight; size and spacing carry hierarchy. Buttons are pills with a
+only marks something in progress or needing attention. Three typefaces: one
+text face, one display face for headings, one mono for code, all at regular
+weight; size and spacing carry hierarchy. Buttons are pills with a
 small spaced upper-case label. Surfaces are flat: no shadows, gradients or
 blur. Icons are the Iconoir set at one line weight.
 
@@ -57,7 +61,7 @@ Interface rules, applied to every screen:
 - Each screen has one heading and at most one filled button. Other actions sit
   beside the thing they change.
 - Copy states what a thing is or does. No slogans, no metaphor. Sentence case
-  in the source. A button names its action and object ("Remove pair", not
+  in the source. A button names its action and object ("Remove sync", not
   "Continue"). An error says what happened and what to do next, under the
   field it is about.
 - A hairline groups a list; nothing is boxed inside another box.

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
+import { readBody } from '@/lib/body'
 import {
   acceptMatch,
   applyPlan,
@@ -23,7 +24,8 @@ import {
 } from '@/lib/bridge/ai'
 import { addPlaylistUrl, writeNameCacheEntry } from '@/lib/store'
 import { AppleProvider, providerFor } from '@/lib/bridge/providers'
-import { explain, reasonOf } from '@/lib/bridge/errors'
+import { explain, parseAction, reasonOf } from '@/lib/bridge/errors'
+import { jsonWithEtag } from '@/lib/etag'
 import { secureCookie } from '@/lib/redirect'
 import { beginOAuth, OAUTH_COOKIE, OAUTH_COOKIE_PATH } from '@/lib/bridge/oauth'
 import {
@@ -78,7 +80,9 @@ export async function GET(request: Request) {
       readRules(),
       readQuota(),
     ])
-    return json({
+    // Polled every 15 seconds: answered with an ETag, so an unchanged state costs
+    // a 304 and no body, the constant `presets` list included.
+    return jsonWithEtag(request, {
       ...state,
       ai: aiStatus(ai),
       rules,
@@ -112,13 +116,24 @@ export async function GET(request: Request) {
 }
 export async function POST(request: Request) {
   try {
-    const raw = await request.text()
-    if (raw.length > 30_000)
+    let raw: string
+    try {
+      raw = await readBody(request, 30_000)
+    } catch {
       return json(
         { error: 'That request is too large to accept. Reload the page, then try again.' },
         413,
       )
-    const body = JSON.parse(raw) as Record<string, unknown>
+    }
+    const body = parseAction(raw)
+    if (!body)
+      return json(
+        {
+          error:
+            'The web UI sent a request that could not be read. Reload the page, then try again.',
+        },
+        400,
+      )
     const id = typeof body.id === 'string' ? body.id : ''
     switch (body.action) {
       case 'connect-youtube': {
@@ -195,7 +210,7 @@ export async function POST(request: Request) {
             )
           )
             throw new Error(
-              'One of these playlists is already in another pair that would conflict with this one. Remove that pair first.',
+              'One of these playlists is already synced in a way that conflicts with this. Remove that sync first.',
             )
           const pair: Pair = {
             id: createdId,
@@ -226,7 +241,7 @@ export async function POST(request: Request) {
         await locked(async () => {
           const state = await readState()
           const pair = state.pairs.find((p) => p.id === id)
-          if (!pair) throw new Error('That pair no longer exists. Reload the page.')
+          if (!pair) throw new Error('That sync no longer exists. Reload the page.')
           if (body.action === 'toggle') pair.enabled = !pair.enabled
           else {
             state.pairs = state.pairs.filter((p) => p.id !== id)
@@ -240,7 +255,7 @@ export async function POST(request: Request) {
         await locked(async () => {
           const state = await readState()
           const pair = state.pairs.find((p) => p.id === id)
-          if (!pair) throw new Error('That pair no longer exists. Reload the page.')
+          if (!pair) throw new Error('That sync no longer exists. Reload the page.')
           if (body.mode === 'add' || body.mode === 'mirror') pair.mode = body.mode
           if ('auto' in body) pair.auto = autoMode(body.auto)
           if (typeof body.eraCheck === 'boolean') pair.eraCheck = body.eraCheck
@@ -268,7 +283,7 @@ export async function POST(request: Request) {
       }
       case 'find-replacements':
       case 'keep': {
-        if (typeof body.issueId !== 'string') throw new Error('Choose an entry.')
+        if (typeof body.issueId !== 'string') throw new Error('Choose a track.')
         return json(
           body.action === 'keep'
             ? await keepIssue(id, body.issueId)

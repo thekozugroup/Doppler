@@ -282,8 +282,9 @@ export function AccountPage() {
             “cookies.txt”.
           </li>
           <li>
-            With <span translate="no">music.apple.com</span> open, export the cookies for that site
-            in Netscape format.
+            With <span translate="no">music.apple.com</span> open, export the cookies for that site.
+            Keep the cookies.txt format the extension exports by default (also called Netscape
+            format).
           </li>
           <li>
             Upload the exported <code>.txt</code> file here.

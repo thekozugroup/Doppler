@@ -39,13 +39,14 @@ import { BackLink, PlaylistHead } from './playlist-view'
 const STATUS = {
   running: { label: 'Downloading', tone: 'status-busy' },
   complete: { label: 'Downloaded, up to date', tone: 'status-ok' },
-  partial: { label: 'Downloaded, some tracks missing', tone: 'status-warn' },
+  // Tracks Apple does not offer. Nothing to do about them here, so no warning colour.
+  partial: { label: 'Downloaded, some tracks missing', tone: '' },
   failed: { label: 'Last download failed', tone: 'status-bad' },
   idle: { label: 'Waiting for first download', tone: '' },
 } as const
 
 /** A download the downloader was running when it stopped answering. */
-const INTERRUPTED = { label: 'Download interrupted', tone: 'status-warn' } as const
+const INTERRUPTED = { label: 'Download interrupted', tone: '' } as const
 
 /** Asking the downloader to check one playlist now. */
 function useCheck(playlist: Playlist) {
@@ -129,7 +130,7 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
               href={`/activity?filter=${encodeURIComponent(playlist.name)}`}
               className="text-link text-foreground"
             >
-              Show its log lines
+              Show it in Activity
             </Link>
           )}
         </p>
@@ -220,9 +221,9 @@ function FileTracks({ playlist }: { playlist: Playlist }) {
           <Skeleton className="h-14" />
         </div>
       ) : !items.length ? (
-        <p className="section-note">
-          The tracks are listed here once the first download has finished.
-        </p>
+        <div className="empty-state">
+          <p>The tracks are listed here once the first download has finished.</p>
+        </div>
       ) : (
         <TrackList items={items} covers={false} />
       )}

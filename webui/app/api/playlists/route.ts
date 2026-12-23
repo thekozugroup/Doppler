@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { readJson } from '@/lib/body'
 import { canonicalKey, fetchPlaylistMetadata, isPlaylistUrl, normalizeUrl } from '@/lib/apple-music'
 import { requestSync } from '@/lib/control'
 import { jsonWithEtag } from '@/lib/etag'
@@ -35,7 +36,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   let url: string
   try {
-    const body = await request.json()
+    const body = (await readJson(request, 10_000)) as { url?: unknown }
     // Store the normalized form so playlists.txt, the status file and the name
     // cache all key on the same string the daemon will see.
     url = normalizeUrl(typeof body?.url === 'string' ? body.url : '')
@@ -120,7 +121,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   let url: string
   try {
-    const body = await request.json()
+    const body = (await readJson(request, 10_000)) as { url?: unknown }
     url = typeof body?.url === 'string' ? body.url.trim() : ''
   } catch (error) {
     return NextResponse.json(

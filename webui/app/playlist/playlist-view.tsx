@@ -47,6 +47,16 @@ export function PlaylistHead({
   children: React.ReactNode
   actions: React.ReactNode
 }) {
+  // The tab is named after the playlist, so two open playlists can be told apart.
+  React.useEffect(() => {
+    const before = document.title
+    const mine = `${name} · Gamdl`
+    document.title = mine
+    return () => {
+      // Left alone if the next page has already set its own.
+      if (document.title === mine) document.title = before
+    }
+  }, [name])
   return (
     <header className="playlist-head">
       <Artwork src={artwork} className="size-24 rounded-md sm:size-32" morph="head" />

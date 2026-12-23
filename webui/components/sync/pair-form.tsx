@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowRight } from '@/components/icons'
+import { ArrowRight, NavArrowRight } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { describedBy, Field } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -30,9 +30,11 @@ import {
   type Playlist,
   type Provider,
 } from '@/lib/bridge/types'
+import { mentionsReconnect, optionsSummary } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { action, readBridge } from './api'
+import { ServicesLink } from './services-link'
 
 type Auto = 'off' | 'additions' | 'all'
 
@@ -76,7 +78,7 @@ function Choice<T extends string>({
   )
 }
 
-/** Create a pair, or edit the options of an existing one. */
+/** Start a sync, or edit the options of an existing one. */
 export function PairForm({
   pair,
   waiting = 0,
@@ -86,13 +88,13 @@ export function PairForm({
   onSaved,
 }: {
   pair?: Pair
-  /** Changes and problems waiting for review on this pair. Saving its options clears them. */
+  /** Changes waiting on this sync. Saving its options clears them. */
   waiting?: number
   verifierOn: boolean
   /** An action is running on the page. The server does one thing at a time, so this form waits for it. */
   held: boolean
   onClose(): void
-  /** `createdId` is set when a new pair was made, so its first check can start. */
+  /** `createdId` is set when a new sync was made, so its first check can start. */
   onSaved(notice: string, createdId?: string): void
 }) {
   const [source, setSource] = React.useState<Provider>(pair?.source || 'apple')
@@ -111,7 +113,7 @@ export function PairForm({
   const [error, setError] = React.useState('')
   // Why the playlists could not be listed. Shown where the two lists would be.
   const [loadError, setLoadError] = React.useState('')
-  // The lists left unchosen at the last attempt to create the pair.
+  // The lists left unchosen at the last attempt to start the sync.
   const [unchosen, setUnchosen] = React.useState<{ source?: boolean; destination?: boolean }>({})
   // Forget the tracks skipped or kept as they are, when the options are saved.
   const [forget, setForget] = React.useState(false)
@@ -170,7 +172,7 @@ export function PairForm({
       return
     }
     const options = { mode, auto: applying === 'off' ? null : applying, eraCheck, download }
-    // Nothing was changed: nothing is sent, so the changes waiting for review are kept.
+    // Nothing was changed: nothing is sent, so the waiting changes are kept.
     if (
       pair &&
       !forget &&
@@ -196,7 +198,7 @@ export function PairForm({
           destinationId,
           ...options,
         })
-        onSaved('Pair created.', created.id)
+        onSaved('Sync started.', created.id)
       }
     } catch (err) {
       setError(actionError(err, pair ? 'The options were not saved.' : 'The sync was not set up.'))
@@ -204,6 +206,108 @@ export function PairForm({
       setBusy(false)
     }
   }
+  const from = providerName(source)
+  const to = providerName(destination)
+  const optionFields = (
+    <>
+      <fieldset className="space-y-2">
+        <legend className="form-legend">What to sync</legend>
+        <Choice<'add' | 'mirror'>
+          name="mode"
+          value="mirror"
+          current={mode}
+          onChange={setMode}
+          title="Additions and removals"
+        >
+          <span translate="no">{to}</span> ends up with the same tracks as{' '}
+          <span translate="no">{from}</span>.
+        </Choice>
+        <Choice<'add' | 'mirror'>
+          name="mode"
+          value="add"
+          current={mode}
+          onChange={setMode}
+          title="Additions only"
+        >
+          New tracks are copied over. Nothing is ever removed.
+        </Choice>
+        {appleRemoval ? (
+          <p className="form-help">
+            Apple Music does not let apps remove playlist tracks. Removals are listed for you to
+            make in Apple Music, and the other changes wait until you have.
+          </p>
+        ) : null}
+      </fieldset>
+      <fieldset className="space-y-2">
+        <legend className="form-legend">Applying changes</legend>
+        <Choice<Auto>
+          name="auto"
+          value="off"
+          current={applying}
+          onChange={setAuto}
+          title="Review everything"
+        >
+          Hourly checks list the changes. Nothing is changed until you apply them.
+        </Choice>
+        <Choice<Auto>
+          name="auto"
+          value="additions"
+          current={applying}
+          onChange={setAuto}
+          title="Add verified tracks automatically"
+        >
+          Tracks with a confident match that pass your library rules are added as they appear.
+          Anything uncertain, and every removal, waits for you.
+        </Choice>
+        {canAutoRemove ? (
+          <Choice<Auto>
+            name="auto"
+            value="all"
+            current={applying}
+            onChange={setAuto}
+            title="Add and remove automatically"
+          >
+            As above, and removals are applied too, unless a single check would remove more than a
+            quarter of the playlist.
+          </Choice>
+        ) : null}
+      </fieldset>
+      <div className="option-list">
+        <SettingSwitch
+          label="Check against the library rules"
+          description={`A recording flagged by your rules is not added until you decide. ${
+            verifierOn
+              ? 'Uses the built-in checks and the decision model.'
+              : 'Uses the built-in checks. Set up a decision model in Settings to catch what they miss.'
+          }`}
+          checked={eraCheck}
+          onChange={setEraCheck}
+        />
+        <SettingSwitch
+          label="Download the Apple Music playlist"
+          description={
+            <>
+              Adds it to the downloads, so its tracks are downloaded and its <code>.m3u8</code> file
+              is rewritten whenever the playlist changes.
+              {pair?.downloadUrl
+                ? ' Turning this off stops playlist sync from starting downloads. To stop downloading the playlist, remove the sync, then remove the playlist.'
+                : null}
+            </>
+          }
+          checked={download}
+          onChange={setDownload}
+        />
+        {pair && kept > 0 ? (
+          <SettingSwitch
+            label={`Forget ${formatCount(kept, 'remembered decision')}`}
+            description="Tracks you chose never to add, to keep or to stop listing are listed again at the next check. Applies when you save."
+            checked={forget}
+            onChange={setForget}
+          />
+        ) : null}
+      </div>
+    </>
+  )
   return (
     <Dialog
       open
@@ -217,12 +321,12 @@ export function PairForm({
           <DialogDescription>
             {pair ? (
               <>
-                <span translate="no">{providerName(pair.source)}</span> leads,{' '}
-                <span translate="no">{providerName(destination)}</span> follows. To change the
-                playlists or the direction, remove this sync and add the playlists again.
+                Tracks are copied from <span translate="no">{from}</span> to{' '}
+                <span translate="no">{to}</span>. To change the playlists or the direction, remove
+                this sync and add the playlists again.
               </>
             ) : (
-              'One playlist leads and the other follows. The leading playlist is only written to when you replace an entry yourself.'
+              'Choose the playlist to copy from and the playlist to copy to. They are checked every hour.'
             )}
           </DialogDescription>
         </DialogHeader>
@@ -231,15 +335,15 @@ export function PairForm({
             {/* First, so it is read before anything is changed. */}
             {pair && waiting > 0 ? (
               <p className="inline-note">
-                Saving a change here clears the changes and problems waiting for review. Select
-                Check now afterwards to list them again.
+                Saving a change here clears the changes waiting on this playlist. Select Check now
+                afterwards to list them again.
               </p>
             ) : null}
             {!pair ? (
               <>
                 <div>
                   <p id="leading-service" className="form-legend">
-                    Leading service
+                    Service to copy from
                   </p>
                   <SegmentedControl<Provider>
                     labelledBy="leading-service"
@@ -264,6 +368,7 @@ export function PairForm({
                 ) : loadError ? (
                   <div role="alert" className="space-y-3">
                     <p className="form-error">{loadError}</p>
+                    {mentionsReconnect(loadError) ? <ServicesLink className="mr-2" /> : null}
                     <Button
                       variant="secondary"
                       size="sm"
@@ -310,7 +415,7 @@ export function PairForm({
                           }
                           label={
                             <>
-                              {role === 'source' ? 'Leads' : 'Follows'} ·{' '}
+                              {role === 'source' ? 'Copy from' : 'Copy to'} ·{' '}
                               <span translate="no">{providerName(service)}</span>
                             </>
                           }
@@ -354,8 +459,8 @@ export function PairForm({
                       </React.Fragment>
                     ))}
                     <p className="form-help sm:col-span-3">
-                      Both playlists must already exist. The following playlist must be one you can
-                      edit.
+                      Both playlists must already exist. The playlist you copy to must be one you
+                      can edit.
                     </p>
                     {playlists[source].length &&
                     playlists[destination].some((p) => p.editable) ? null : (
@@ -373,105 +478,27 @@ export function PairForm({
                 )}
               </>
             ) : null}
-            <fieldset className="space-y-2">
-              <legend className="form-legend">What to sync</legend>
-              <Choice<'add' | 'mirror'>
-                name="mode"
-                value="mirror"
-                current={mode}
-                onChange={setMode}
-                title="Additions and removals"
-              >
-                The following playlist ends up with the same tracks as the leading one.
-              </Choice>
-              <Choice<'add' | 'mirror'>
-                name="mode"
-                value="add"
-                current={mode}
-                onChange={setMode}
-                title="Additions only"
-              >
-                New tracks are copied over. Nothing is ever removed.
-              </Choice>
-              {appleRemoval ? (
-                <p className="form-help">
-                  Apple Music does not let apps remove playlist tracks. Removals are listed for you
-                  to make in Apple Music, and the other changes wait until you have.
-                </p>
-              ) : null}
-            </fieldset>
-            <fieldset className="space-y-2">
-              <legend className="form-legend">Applying changes</legend>
-              <Choice<Auto>
-                name="auto"
-                value="off"
-                current={applying}
-                onChange={setAuto}
-                title="Review everything"
-              >
-                Hourly checks list the changes. Nothing is written until you apply them.
-              </Choice>
-              <Choice<Auto>
-                name="auto"
-                value="additions"
-                current={applying}
-                onChange={setAuto}
-                title="Add verified tracks automatically"
-              >
-                Tracks with a confident match that pass your library rules are added as they appear.
-                Anything uncertain, and every removal, waits for you.
-              </Choice>
-              {canAutoRemove ? (
-                <Choice<Auto>
-                  name="auto"
-                  value="all"
-                  current={applying}
-                  onChange={setAuto}
-                  title="Add and remove automatically"
-                >
-                  As above, and removals are applied too, unless a single check would remove more
-                  than a quarter of the playlist.
-                </Choice>
-              ) : null}
-            </fieldset>
-            <div className="option-list">
-              <SettingSwitch
-                label="Check against the library rules"
-                description={`Flags the recordings your rules do not allow, ${
-                  verifierOn
-                    ? 'using the built-in checks and the decision model.'
-                    : 'using the built-in checks. Set up a decision model in Settings to catch what they miss.'
-                }`}
-                checked={eraCheck}
-                onChange={setEraCheck}
-              />
-              <SettingSwitch
-                label="Download the Apple Music playlist"
-                description={
-                  <>
-                    Adds it to the downloads, so its tracks are downloaded and its{' '}
-                    <code>.m3u8</code> file is rewritten whenever the playlist changes.
-                    {pair?.downloadUrl
-                      ? ' Turning this off stops playlist sync from starting downloads. To stop downloading the playlist, remove the sync, then remove the playlist.'
-                      : null}
-                  </>
-                }
-                checked={download}
-                onChange={setDownload}
-              />
-              {pair && kept > 0 ? (
-                <SettingSwitch
-                  label={`Forget ${formatCount(kept, 'remembered decision')}`}
-                  description="Tracks you skipped or kept as they are will be offered again at the next check. Applies when you save."
-                  checked={forget}
-                  onChange={setForget}
-                />
-              ) : null}
-            </div>
+            {pair ? (
+              optionFields
+            ) : held || loadError ? null : (
+              <details className="disclosure">
+                <summary>
+                  <span className="min-w-0 space-y-0.5">
+                    <span className="block font-medium">Options</span>
+                    <span className="form-help block">
+                      {optionsSummary({ mode, auto: applying, rules: eraCheck, download })}
+                    </span>
+                  </span>
+                  <NavArrowRight />
+                </summary>
+                <div className="disclosure-body">{optionFields}</div>
+              </details>
+            )}
             {error ? (
-              <p role="alert" className="form-error">
-                {error}
-              </p>
+              <div role="alert" className="space-y-3">
+                <p className="form-error">{error}</p>
+                {mentionsReconnect(error) ? <ServicesLink /> : null}
+              </div>
             ) : null}
           </DialogBody>
           <DialogFooter>

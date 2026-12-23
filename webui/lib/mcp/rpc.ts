@@ -3,7 +3,17 @@
  * it: JSON-RPC 2.0 over HTTP POST, one JSON answer per request, no stream and
  * no session. https://modelcontextprotocol.io/specification
  */
-export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
+export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
+
+/**
+ * The MCP-Protocol-Version header a client sends after initialize. A client
+ * that sends none is taken at its word (older clients do not send it); one
+ * that names a revision this server does not speak is refused with HTTP 400.
+ */
+export const protocolHeaderProblem = (value: string | null): string | null =>
+  value === null || PROTOCOL_VERSIONS.includes(value.trim())
+    ? null
+    : `Unsupported MCP-Protocol-Version: ${value.trim().slice(0, 40) || '(empty)'}. This server speaks ${PROTOCOL_VERSIONS.join(', ')}.`
 
 export interface ToolDefinition {
   name: string
@@ -43,7 +53,17 @@ const failure = (id: Id, code: number, message: string) => ({
 export async function handleMessage(message: unknown, host: RpcHost): Promise<object | null> {
   if (!message || typeof message !== 'object' || Array.isArray(message))
     return failure(null, -32600, 'Invalid request.')
-  const { id, method, params } = message as { id?: Id; method?: unknown; params?: unknown }
+  const { jsonrpc, id, method, params } = message as {
+    jsonrpc?: unknown
+    id?: Id
+    method?: unknown
+    params?: unknown
+  }
+  // An id is a string or a number. Anything else cannot be echoed back safely.
+  const idOk = id === undefined || typeof id === 'string' || typeof id === 'number'
+  if (!idOk) return failure(null, -32600, 'Invalid request: id must be a string or a number.')
+  if (jsonrpc !== '2.0')
+    return failure(id ?? null, -32600, 'Invalid request: jsonrpc must be "2.0".')
   if (typeof method !== 'string')
     // A response from the client to something this server never asked.
     return id === undefined ? null : failure(id ?? null, -32600, 'Invalid request.')

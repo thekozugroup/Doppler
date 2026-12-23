@@ -29,6 +29,69 @@ const STREAM_PATH = '/api/logs/stream'
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
+/** The host of an origin or a Host header, lower-cased and without its port. */
+function hostName(value: string): string {
+  const host = value.trim().toLowerCase()
+  if (host.startsWith('[')) return host.slice(0, host.indexOf(']') + 1)
+  return host.replace(/:\d+$/, '')
+}
+const baseUrl = (): URL | null => {
+  try {
+    return process.env.WEBUI_BASE_URL ? new URL(process.env.WEBUI_BASE_URL) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether `host` is a name this web UI may be reached by.
+ *
+ * With no sign-in set, the only thing between a web page and this API is the
+ * browser's same-origin rule. A page can get around that by pointing its own
+ * domain at this machine's address ("DNS rebinding"); its requests then
+ * arrive as same-origin, but under the page's domain. So a request is only
+ * served under a name a private install is reached by: an address, a
+ * local name, or a name the owner listed.
+ */
+export function hostAllowed(host: string | null): boolean {
+  const listed = (process.env.WEBUI_ALLOWED_HOSTS || '')
+    .split(',')
+    .map((item) => hostName(item))
+    .filter(Boolean)
+  if (listed.includes('*')) return true
+  if (!host) return false
+  const name = hostName(host)
+  if (listed.includes(name)) return true
+  if (baseUrl() && hostName(baseUrl()!.host) === name) return true
+  // An address is not a name a page can make point elsewhere.
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(name) || name.startsWith('[')) return true
+  // Single-label names (localhost, nas, a compose service) and the suffixes
+  // reserved for private networks cannot be registered by an outsider.
+  if (!name.includes('.')) return /^[a-z0-9-]+$/.test(name)
+  return /\.(local|lan|home|internal|localhost|home\.arpa|ts\.net)$/.test(name)
+}
+
+// --- Sign-in attempts --------------------------------------------------------
+// A wrong token or password is cheap to send, so after a run of them the
+// sender waits. Kept in memory: a restart forgets it, which is fine.
+const MAX_FAILURES = 10
+const LOCK_MS = 60_000
+const failures = new Map<string, { count: number; until: number }>()
+const clientOf = (request: NextRequest) =>
+  (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'direct'
+/** Seconds the sender still has to wait, or 0. */
+export function lockedFor(client: string, now = Date.now()): number {
+  const entry = failures.get(client)
+  return entry && entry.until > now ? Math.ceil((entry.until - now) / 1000) : 0
+}
+export function noteFailure(client: string, now = Date.now()): void {
+  if (failures.size > 5000) failures.clear()
+  const entry = failures.get(client)
+  const count = entry && now - entry.until < 10 * LOCK_MS ? entry.count + 1 : 1
+  failures.set(client, { count, until: count >= MAX_FAILURES ? now + LOCK_MS : now })
+}
+export const clearFailures = (client: string) => void failures.delete(client)
+
 /**
  * Refuse state-changing requests that a third-party page initiated.
  *
@@ -46,7 +109,11 @@ function isCrossSiteWrite(request: NextRequest): boolean {
   const origin = request.headers.get('origin')
   if (!origin) return false // curl and other non-browser clients send neither
   try {
-    return new URL(origin).host !== request.headers.get('host')
+    const from = new URL(origin)
+    if (from.host === request.headers.get('host')) return false
+    // Behind a reverse proxy that rewrites Host, the page's origin is the
+    // address the owner configured, not the one the proxy forwards to.
+    return from.origin !== baseUrl()?.origin
   } catch {
     return true
   }
@@ -124,12 +191,41 @@ export async function proxy(request: NextRequest) {
   const password = process.env.WEBUI_PASSWORD || ''
   const basicConfigured = Boolean(username && password)
 
-  if (!token && !basicConfigured) return NextResponse.next()
+  if (!token && !basicConfigured) {
+    // Nobody signs in, so the name the request came under is all there is to check.
+    if (hostAllowed(request.headers.get('host'))) return NextResponse.next()
+    return NextResponse.json(
+      {
+        error:
+          'This address is not one the web UI answers to. Add its host name to WEBUI_ALLOWED_HOSTS, or set WEBUI_BASE_URL to it, then restart the web UI.',
+        detail:
+          'Without a sign-in, requests are served only under an IP address, a local name, or a listed host name. This stops other websites from reaching the web UI through your browser.',
+      },
+      { status: 421 },
+    )
+  }
+
+  const client = clientOf(request)
+  const wait = lockedFor(client)
+  if (wait)
+    return NextResponse.json(
+      { error: `Too many failed sign-in attempts. Try again in ${wait} seconds.` },
+      { status: 429, headers: { 'Retry-After': String(wait) } },
+    )
 
   if (token && (await tokenAllows(request, token))) return NextResponse.next()
 
   if (basicConfigured && (await basicAllows(request, username, password)))
     return NextResponse.next()
+
+  // Only a request that offered a credential counts as a failed attempt; a
+  // first visit without one is just someone arriving.
+  if (
+    request.headers.get('authorization') ||
+    request.cookies.get(SESSION_COOKIE) ||
+    request.nextUrl.searchParams.has('token')
+  )
+    noteFailure(client)
 
   // A browser asking for a page gets somewhere it can actually sign in. An API
   // client gets a machine-readable refusal.

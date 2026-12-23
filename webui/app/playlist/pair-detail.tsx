@@ -7,6 +7,7 @@ import { ArrowRight, Check, MoreHoriz, Refresh, WarningCircle } from '@/componen
 import { action, readBridge, type Snapshot } from '@/components/sync/api'
 import { PairForm } from '@/components/sync/pair-form'
 import { Review } from '@/components/sync/review'
+import { ServicesLink } from '@/components/sync/services-link'
 import { TrackLegend, TrackList, type TrackItem } from '@/components/track-list'
 import { Button } from '@/components/ui/button'
 import {
@@ -36,8 +37,15 @@ import {
   type Pair,
   type Plan,
 } from '@/lib/bridge/types'
-import { entryStatus, toReview, type Entry } from '@/lib/entries'
-import { focusContent } from '@/lib/focus'
+import {
+  entryStatus,
+  mentionsReconnect,
+  removalsByHand,
+  toReview,
+  waitingLabel,
+  type Entry,
+} from '@/lib/entries'
+import { focusContent, restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 import { songRows, type SongRow } from '@/lib/lines'
 import { notifySuccess } from '@/lib/notify'
@@ -53,16 +61,18 @@ const autoLabel = (pair: Pair) =>
       : 'applied after your review'
 
 /** One row of the track list, from one row of the comparison. */
-function trackItem(row: SongRow, index: number, pair: Pair): TrackItem {
+function trackItem(row: SongRow, index: number, pair: Pair, byHand: boolean): TrackItem {
   const track = row.apple || row.youtube!
   const destination = providerName(otherProvider(pair.source))
   const note =
     row.state === 'add'
       ? `To add to ${destination}`
       : row.state === 'remove'
-        ? `To remove from ${destination}`
+        ? byHand
+          ? `Remove yourself in ${destination}`
+          : `To remove from ${destination}`
         : row.state === 'conflict'
-          ? 'Needs a decision'
+          ? 'To decide'
           : row.state === 'moved'
             ? `Position ${row.applePosition} on Apple Music, ${row.youtubePosition} on YouTube Music`
             : row.state === 'only'
@@ -157,8 +167,8 @@ export function PairDetail({
     [comparison.data, plan, pair],
   )
   const items = React.useMemo(
-    () => rows.map((row, index) => trackItem(row, index, pair)),
-    [rows, pair],
+    () => rows.map((row, index) => trackItem(row, index, pair, removalsByHand(plan))),
+    [rows, pair, plan],
   )
 
   const run = async (key: string, fn: () => Promise<void>, what: string, at: 'head' | 'review') => {
@@ -175,7 +185,7 @@ export function PairDetail({
     } finally {
       const latest = await refreshBridge()
       const now = latest?.pairs.find((item) => item.id === pair.id)
-      // A failed check is stored on the pair and shown under its name, so it is not said twice.
+      // A failed check is stored with the sync and shown under its name, so it is not said twice.
       if (failed && now?.error !== failed) setFailure({ text: failed, at })
       running.current = false
       setBusy('')
@@ -186,12 +196,9 @@ export function PairDetail({
       'check',
       async () => {
         const result = await action<Plan>('preview', { id: pair.id })
-        const found =
-          result.additions.length + result.removals.length + (result.issues?.length || 0)
+        const found = waitingLabel(result)
         notifySuccess(
-          found
-            ? `${formatCount(found, 'change')} to review.`
-            : 'The same on both services. Nothing to add, remove or fix.',
+          found ? `${found}.` : 'The same on both services. Nothing to add, remove or decide.',
         )
       },
       'The check did not finish.',
@@ -210,7 +217,7 @@ export function PairDetail({
   const decide = (key: string, name: string, data: Record<string, unknown>, what: string) =>
     void run(key, async () => void (await action(name, { id: plan?.id, ...data })), what, 'review')
 
-  // A pair that was just created shows nothing useful until its first check.
+  // A sync that was just created shows nothing useful until its first check.
   const isNew = params.get('new') === '1'
   React.useEffect(() => {
     if (!isNew) return
@@ -254,6 +261,50 @@ export function PairDetail({
     pair.eraCheck === false ? 'library rules are off' : null,
   ].filter(Boolean) as string[]
   const events = snapshot.events.filter((event) => event.pairId === pair.id).slice(0, 5)
+
+  // What is waiting for the person comes first; the full track list follows it.
+  const reviewing = Boolean(plan && (waiting > 0 || plan.state !== 'pending'))
+  const tracks = (
+    <section aria-labelledby="tracks-title">
+      <h2 id="tracks-title" className="section-title">
+        Tracks
+      </h2>
+      {comparison.error ? (
+        <div role="alert" className="space-y-3">
+          <p className="form-error">{comparison.error}</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            pending={comparison.loading}
+            onClick={() => void comparison.load()}
+          >
+            {comparison.loading ? 'Loading…' : 'Try again'}
+          </Button>
+        </div>
+      ) : !comparison.data ? (
+        <div className="space-y-2" aria-busy="true" aria-label="Loading tracks">
+          <Skeleton className="h-28" />
+          <Skeleton className="h-14" />
+          <Skeleton className="h-14" />
+        </div>
+      ) : !comparison.data.checkedAt ? (
+        <div className="empty-state" role="status">
+          <p>
+            {checking
+              ? 'Reading both playlists. The tracks appear when the check finishes.'
+              : pair.error
+                ? 'Tracks appear after a check succeeds.'
+                : 'No check has finished yet. Select Check now to list the tracks.'}
+          </p>
+        </div>
+      ) : (
+        <>
+          <TrackLegend rows={rows} />
+          <TrackList items={items} covers />
+        </>
+      )}
+    </section>
+  )
 
   return (
     <div className="page page-wide">
@@ -303,7 +354,6 @@ export function PairDetail({
             <span className="truncate">({pair.destinationName})</span>
           ) : null}
         </p>
-        <p className="pair-facts tnum">{facts.join(' · ')}</p>
         <p className={cn('status mt-2 flex w-fit', status.tone)}>
           {waiting ? (
             <a href="#decisions" className="text-link">
@@ -313,6 +363,7 @@ export function PairDetail({
             status.label
           )}
         </p>
+        <p className="pair-facts tnum">{facts.join(' · ')}</p>
         {exceptions.length > 0 ? (
           <p className="status status-warn mt-1.5 flex w-fit">
             {exceptions.join(' · ').replace(/^./, (first) => first.toUpperCase())}
@@ -320,7 +371,7 @@ export function PairDetail({
         ) : null}
         {ready ? null : (
           <p id="reconnect-note" className="section-note mt-1.5">
-            Reconnect {missing} in Settings to check this playlist.
+            Reconnect {missing} to check this playlist.
           </p>
         )}
         {/* Always here, so the words are announced when they appear. */}
@@ -346,45 +397,17 @@ export function PairDetail({
             {failure.text}
           </p>
         ) : null}
+        {/* The fix is one click from the reason. */}
+        {!ready ||
+        mentionsReconnect(pair.error) ||
+        (failure?.at === 'head' && mentionsReconnect(failure.text)) ? (
+          <ServicesLink className="mt-2" />
+        ) : null}
       </PlaylistHead>
 
-      <section aria-labelledby="tracks-title">
-        <h2 id="tracks-title" className="section-title">
-          Tracks
-        </h2>
-        {comparison.error ? (
-          <div role="alert" className="space-y-3">
-            <p className="form-error">{comparison.error}</p>
-            <Button
-              variant="secondary"
-              size="sm"
-              pending={comparison.loading}
-              onClick={() => void comparison.load()}
-            >
-              {comparison.loading ? 'Loading…' : 'Try again'}
-            </Button>
-          </div>
-        ) : !comparison.data ? (
-          <div className="space-y-2" aria-busy="true" aria-label="Loading tracks">
-            <Skeleton className="h-28" />
-            <Skeleton className="h-14" />
-            <Skeleton className="h-14" />
-          </div>
-        ) : !comparison.data.checkedAt ? (
-          <p className="section-note" role="status">
-            {checking
-              ? 'Reading both playlists. The tracks appear when the check finishes.'
-              : 'No check has finished yet, so there are no tracks to show. Select Check now.'}
-          </p>
-        ) : (
-          <>
-            <TrackLegend rows={rows} />
-            <TrackList items={items} covers />
-          </>
-        )}
-      </section>
+      {reviewing ? null : tracks}
 
-      {plan && (waiting > 0 || plan.state !== 'pending') ? (
+      {plan && reviewing ? (
         <Review
           plan={plan}
           pair={pair}
@@ -393,6 +416,8 @@ export function PairDetail({
           reconnect={missing}
           busy={busy}
           handlers={{
+            // The button that starts it can be gone once the check has finished.
+            onCheck: () => void check().then(restoreLostFocus),
             onApply: () =>
               void run(
                 'apply',
@@ -428,7 +453,7 @@ export function PairDetail({
                 `skip:${index}`,
                 'skip',
                 { sourceId: match.source.id, index },
-                'The track was not skipped.',
+                'Your decision was not saved.',
               ),
             onFind: (issue, query) =>
               decide(
@@ -445,28 +470,41 @@ export function PairDetail({
                 'The search did not finish.',
               ),
             onKeep: (issue) =>
-              decide(`keep:${issue.id}`, 'keep', { issueId: issue.id }, 'The entry was not kept.'),
+              decide(
+                `keep:${issue.id}`,
+                'keep',
+                { issueId: issue.id },
+                'Your decision was not saved.',
+              ),
             onRepair: (issue, targetId) =>
               void run(
                 `repair:${issue.id}`,
                 async () => {
-                  const result = await action<{ manualRemoval: boolean }>('repair', {
+                  const result = await action<{
+                    manualRemoval: boolean
+                    recheckFailed?: boolean
+                    message?: string
+                  }>('repair', {
                     id: plan.id,
                     issueId: issue.id,
                     targetId,
                   })
+                  // The track was replaced even when the check after it failed.
+                  if (result.recheckFailed && result.message) return setNote(result.message)
                   setNote(
                     result.manualRemoval
-                      ? 'Replacement added. Apple Music does not let apps remove playlist tracks, so remove the old entry yourself in Apple Music.'
-                      : 'Entry replaced.',
+                      ? 'Replacement added. Apple Music does not let apps remove playlist tracks, so remove the old track yourself in Apple Music.'
+                      : 'Track replaced.',
                   )
                 },
-                'The entry was not replaced.',
+                'The track was not replaced.',
                 'review',
               ),
           }}
         />
       ) : null}
+
+      {reviewing ? tracks : null}
 
       {entry.playlist ? <DownloadSection playlist={entry.playlist} /> : null}
 
@@ -520,8 +558,8 @@ export function PairDetail({
             <DialogHeader>
               <DialogTitle>Remove sync for “{pair.name}”?</DialogTitle>
               <DialogDescription>
-                Hourly checks stop, and the saved changes and remembered decisions are deleted. The
-                playlists on both services, and anything already downloaded, are not changed.
+                Hourly checks stop, and the waiting changes and remembered decisions are deleted.
+                The playlists on both services, and anything already downloaded, are not changed.
               </DialogDescription>
             </DialogHeader>
             {removeError ? (

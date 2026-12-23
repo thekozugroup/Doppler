@@ -132,11 +132,13 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
    * Bundled with the app (the @fontsource packages, and geist for the mono
    * face), so the build and the page never reach another origin. The emoji
    * families matter: playlist names often contain emoji.
+   * --font-open-runde and --font-geist-mono are set in app/layout.tsx by
+   * next/font; the first also names a fallback face with Open Runde's metrics.
    */
-  --font-sans: "Open Runde", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+  --font-sans: var(--font-open-runde), system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
     Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
   /* A wide face for the product name and page titles. */
-  --font-display: "Lexend Exa Variable", "Open Runde", system-ui, sans-serif;
+  --font-display: "Lexend Exa Variable", var(--font-open-runde), system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace,
     "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
 
@@ -203,6 +205,11 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
+
+  /* The gap above the floating top bar is in the page's colour, so what scrolls under the bar does not show above it. */
+  body::before { content: ""; position: fixed; inset: 0 0 auto; z-index: 20; height: calc(0.5rem + env(safe-area-inset-top)); background: var(--background); pointer-events: none; }
+  /* On a very short screen the bar scrolls with the page. */
+  @media (max-height: 26rem) { body::before { content: none; } }
 
   h1, h2, h3 { @apply text-balance; font-weight: 400; }
 
@@ -298,6 +305,8 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
 
   .tab-count { @apply ml-1.5 text-caption text-muted-foreground; @apply tabular-nums; }
   .text-link { @apply underline underline-offset-4 decoration-muted-foreground hover:decoration-foreground; }
+  /* On a touch screen a link in a line of text is 44px tall, without moving the lines around it. */
+  @media (pointer: coarse) { .text-link { display: inline-block; padding-block: 0.875rem; margin-block: -0.875rem; } }
 
   /* A notice states one problem and offers one fix. */
   .notice { @apply flex flex-col gap-3 rounded-lg bg-muted px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4; }
@@ -308,6 +317,8 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
 
   /* A row in Settings that states what something is and offers one button for it. */
   .connection { @apply flex min-w-0 items-center gap-3 py-3.5; }
+  /* A text button at the end of a row: its label ends at the row's edge, in line with the switches and lists of other rows. */
+  .connection > [data-variant='ghost'] { @apply -mr-3; }
 
   .empty-state { @apply flex flex-col items-start gap-4 rounded-lg bg-muted px-4 py-6; }
   .empty-state p { @apply max-w-[60ch] text-subhead text-muted-foreground; @apply text-pretty; }
@@ -333,8 +344,13 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .card-list { @apply flex flex-col gap-2; }
   .playlist-card { @apply grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-lg bg-muted p-3 pr-4 transition-colors hover:bg-secondary-hover sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]; }
   .playlist-card > .artwork { @apply row-span-2 sm:row-span-1; }
-  .card-facts { @apply mt-0.5 flex flex-wrap items-center gap-x-2 text-footnote text-muted-foreground; }
-  .card-facts > * + *::before { content: "·"; @apply mr-2; }
+  /* On a phone a long name takes two lines before it is cut. */
+  .card-title { @apply block truncate text-callout max-sm:line-clamp-2 max-sm:wrap-anywhere max-sm:whitespace-normal; }
+  /* Facts wrap between one another, never inside a name. The dot before a fact hangs in the gap at its left, so at the start of a line it is outside the block and cut off. */
+  .card-facts { @apply mt-0.5 flex flex-wrap items-center overflow-hidden text-footnote text-muted-foreground; }
+  .card-facts > * { @apply relative max-w-full whitespace-nowrap; }
+  .card-facts > :not(:last-child) { margin-right: 1.125rem; }
+  .card-facts > * + *::before { content: "·"; position: absolute; left: -0.7rem; }
   .card-status { @apply col-start-2 sm:col-start-3 sm:row-start-1; }
   .card-arrow { @apply col-start-3 row-span-2 row-start-1 size-4 text-muted-foreground sm:col-start-4 sm:row-span-1; }
 
@@ -345,9 +361,9 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .playlist-actions { @apply mt-4 flex flex-wrap items-center gap-2; }
   .add-sync { @apply mt-6 flex flex-wrap items-center gap-3 border-t pt-5; }
 
-  /* A track's state is a colour: on the mark at the start of its row, and in the legend above the list. */
-  :where(.track-legend i, .song-row) { --line: color-mix(in srgb, var(--foreground) 20%, transparent); }
-  [data-state='moved'] { --line: color-mix(in srgb, var(--foreground) 60%, transparent); }
+  /* A track's state is a colour: on the mark at the start of its row, and in the legend above the list. The quietest mark still has 3:1 against the page, and "moved" 3:1 against that. */
+  :where(.track-legend i, .song-row) { --line: color-mix(in srgb, var(--foreground) 45%, transparent); }
+  [data-state='moved'] { --line: color-mix(in srgb, var(--foreground) 85%, transparent); }
   [data-state='add'] { --line: var(--success); }
   [data-state='remove'] { --line: var(--destructive); }
   [data-state='conflict'] { --line: var(--caution); }
@@ -357,7 +373,9 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   /* On one service only: a broken line, so it differs from "the same" by more than its place. */
   .track-legend i[data-state='only'] { background-image: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 7px); }
 
-  .song-row { @apply relative flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2.5 pl-3 outline-none; }
+  .song-row { @apply relative flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2.5 pl-3; }
+  /* The first row that "Show all" adds takes focus. Its ring is drawn inside the row, clear of the rules above and below. */
+  .song-row:focus-visible { outline-offset: -2px; }
   .song-row::before { content: ""; @apply absolute top-2.5 bottom-2.5 left-0 w-[3px]; background: var(--line); }
   .song-row:not([data-state]) { @apply pl-0; }
   .song-row:not([data-state])::before { content: none; }
@@ -396,6 +414,19 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .choice input:focus-visible { outline: none; }
   /* Setting rows inside a dialog: ruled, with no box of their own. */
   .option-list { @apply divide-y border-y; }
+  /* A closed group of options. Its summary names the group and says the current choices. */
+  .disclosure { @apply border-y; }
+  /* Set out as a setting row is: the words at the left edge, the mark at the right where a switch would be. */
+  .disclosure > summary { @apply flex min-h-11 list-none items-center justify-between gap-x-6 rounded-xs py-3.5 text-subhead; }
+  .disclosure > summary::-webkit-details-marker { display: none; }
+  /* The arrow points right when closed and down when open. */
+  .disclosure > summary svg { @apply size-4 shrink-0 text-muted-foreground transition-transform duration-150; }
+  .disclosure > summary:hover svg { @apply text-foreground; }
+  .disclosure[open] > summary svg { @apply rotate-90; }
+  .disclosure-body { @apply space-y-6 pt-1.5; }
+  /* The group's own rule closes it, so rows at its end do not draw a second one. */
+  .disclosure-body > .option-list:last-child { border-bottom: 0; }
+  .disclosure-body > :last-child:not(.option-list) { @apply mb-4; }
 
   .track-title { @apply text-subhead font-medium break-words; }
   .track-meta { @apply text-footnote break-words text-muted-foreground; }
@@ -429,9 +460,11 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .dialog-form { @apply flex min-h-0 flex-1 flex-col gap-5; }
   .dialog-footer { @apply flex shrink-0 flex-wrap items-center justify-end gap-2 border-t pt-4; }
   .dialog-footer > p { @apply mr-auto basis-full sm:basis-auto; }
+  /* On a phone the description is the first thing in the part that scrolls, so it does not hold height once read. */
+  .dialog-lede { @apply mb-5 empty:hidden; }
   .review-label { @apply basis-full text-caption text-muted-foreground; }
   .review-search { @apply mt-2 flex basis-full flex-wrap items-center gap-2; }
-  .review-search > input { @apply h-9 min-w-0 flex-1 basis-48 text-footnote; }
+  .review-search > input { @apply min-w-0 flex-1 basis-48 text-footnote; }
   /* Your own rules, one field per rule with its Remove button beside it. */
   .rule-list { @apply space-y-2; }
   .rule-list > li { @apply flex items-center gap-2; }
@@ -444,17 +477,32 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
  */
 
 /* At the end of a dialog's fields the footer's rule follows, so the list does not draw its own. */
-.dialog-body > .option-list:last-child { border-bottom: 0; }
+.dialog-body > .option-list:last-child, .dialog-body > .disclosure:last-child { border-bottom: 0; }
+
+/* A link in the navigation that is not the current page gets the full ring, not one in its own grey. */
+nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring); }
 
 /* A note inside a dialog is tinted from the text colour, so it stands off the surface in both themes. */
 .dialog .inline-note { background: var(--secondary); }
 
-/* A text button on a line of its own starts at the column's edge: its label lines up with the text above it. */
-.review-actions > :not([data-variant]) + button[data-variant='ghost'] { margin-left: -0.75rem; }
+/* A text button's label lines up with the text above it on whichever line it wraps to: the row starts a button's padding early, and everything but a text button is set back in by as much. */
+.review-actions { margin-left: -0.75rem; }
+.review-actions > :not([data-variant='ghost']) { margin-left: 0.75rem; }
 
 /* What scrolls in a dialog is cut off at the footer's rule, not above it. */
 .dialog-body + .dialog-footer { margin-top: -1.25rem; }
 .dialog-body:has(+ .dialog-footer) { padding-bottom: 1.25rem; }
+
+/*
+ * Once the fields have scrolled, they are cut off at a rule under the header,
+ * as they are at the footer's. The rule is the header's bottom edge, moved
+ * down to where the scrolling part begins; it takes no room of its own.
+ */
+@supports (animation-timeline: scroll()) and (timeline-scope: --dialog-body) {
+  .dialog { timeline-scope: --dialog-body; }
+  .dialog-body { scroll-timeline: --dialog-body block; }
+  .dialog-header { padding-bottom: calc(1rem - 1px); margin-bottom: -1rem; border-bottom: 1px solid transparent; animation: strip-rule linear both; animation-timeline: --dialog-body; animation-range: 0 0.5rem; }
+}
 
 /* How far toasts sit from the bottom: above the tab bar where it is fixed, in the corner where it is not. */
 :root { --toast-bottom: calc(5rem + env(safe-area-inset-bottom)); --toast-side: 1rem; }
@@ -495,8 +543,8 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   @supports (animation-timeline: scroll()) {
     .dialog::before { border-bottom: 1px solid transparent; animation: strip-rule linear both; animation-timeline: scroll(nearest); animation-range: 0 0.5rem; }
   }
-  /* The header's text keeps clear of the Close button while it scrolls past it. */
-  .dialog-header { position: relative; z-index: 16; padding-right: 2.5rem; }
+  /* The header's text keeps clear of the Close button while it scrolls past it. The strip above draws the rule here, so the header's own is switched off. */
+  .dialog-header { position: relative; z-index: 16; margin-bottom: 0; padding-right: 2.5rem; padding-bottom: 0; border-bottom: 0; animation: none; }
   .dialog-header > * { padding-right: 0; }
   .dialog-close { position: sticky; top: -0.5rem; right: auto; z-index: 20; order: -1; flex: none; align-self: flex-end; margin: -0.5rem -0.5rem -3rem 0; }
   @media (pointer: coarse) { .dialog-close { margin-bottom: -3.5rem; } }

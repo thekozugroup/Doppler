@@ -334,3 +334,35 @@ test('a typed search for a problem entry keeps what was found before', async () 
   )
   assert.equal(issue.suggestedId, 'orig')
 })
+test('the model cannot clear a blocked word, and what else it clears waits for a person', async () => {
+  await saveRules({ blocked: ['karaoke'] })
+  await saveState({ pairs: [{ ...pair, auto: 'additions' }], plans: [], events: [] })
+  const source = new Fake([track('one'), track('two'), track('three')])
+  const destination = new Fake(
+    [],
+    [
+      track('c-one', 'one', { album: 'Karaoke Nights' }),
+      track('c-two', 'two', { album: 'Greatest Hits' }),
+      track('c-three', 'three', { album: 'First Album' }),
+    ],
+  )
+  const config = { enabled: true, preset: 'custom', baseUrl: 'http://m', model: 'm', apiKey: '' }
+  // A model that an uploader's title talked into approving everything.
+  const approving: typeof ai.verifyTracks = async (items) =>
+    items.map(() => ({ status: 'verified' as const, by: 'model' as const, issues: [] }))
+  const plan = await engine.buildPlan(pair, source, destination, {
+    ai: config,
+    verify: approving,
+    rules: await readRules(),
+  })
+  const [one, two, three] = plan.additions
+  assert.equal(one.verdict?.status, 'suspect')
+  assert.deepEqual(one.verdict?.issues, ['Contains “karaoke”'])
+  assert.equal(two.verdict?.status, 'verified')
+  assert.deepEqual(two.verdict?.cleared, ['Compilation album'])
+  assert.equal(three.verdict?.cleared, undefined)
+  const { additionCertain, additionReady } = await import('../lib/bridge/types.ts')
+  assert.equal(additionReady(two), true)
+  assert.equal(additionCertain(two), false)
+  assert.equal(additionCertain(three), true)
+})

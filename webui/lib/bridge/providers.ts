@@ -49,16 +49,50 @@ type AppleItem = {
   relationships?: { catalog?: { data?: AppleItem[] }; albums?: { data?: AppleItem[] } }
 }
 type ApplePage = { data?: AppleItem[]; next?: string }
-const RETRY_MS = process.env.NODE_ENV === 'test' ? 0 : 800
+const TESTING = process.env.NODE_ENV === 'test'
+const RETRY_MS = TESTING ? 0 : 800
+// The longest a request waits before its one retry, whatever the service asks.
+const MAX_WAIT_MS = TESTING ? 0 : 5000
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+/** An error answer from a service. `status` lets a caller react to one kind. */
+export class ServiceError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+// Google answers 403 both when the day's allowance is spent and when requests
+// come too fast. Only the first lasts until the allowance resets.
+const DAILY_REASONS = ['quotaExceeded', 'dailyLimitExceeded']
+const BURST_REASONS = ['rateLimitExceeded', 'userRateLimitExceeded']
+async function reasonsOf(response: Response): Promise<string[]> {
+  if (response.status !== 403) return []
+  const body = (await response.json().catch(() => null)) as {
+    error?: { errors?: Array<{ reason?: string }> }
+  } | null
+  return Array.isArray(body?.error?.errors)
+    ? body.error.errors.map((item) => item?.reason || '')
+    : []
+}
+/** How long the service asked to wait, capped, in milliseconds. */
+function retryAfter(response: Response): number {
+  const seconds = Number(response.headers.get('retry-after'))
+  return Math.min(MAX_WAIT_MS, Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : RETRY_MS)
+}
 /** `service` is the name used in messages, so an error says which side failed. */
 async function requestJson<T>(service: string, url: string, init: RequestInit): Promise<T> {
-  // A read is safe to repeat, so one that fails in transit or on the
-  // service's side is tried once more. A write is never repeated: it may
-  // have gone through.
+  // A read is safe to repeat, so one that fails in transit, on the service's
+  // side, or for arriving too fast is tried once more. A write is never
+  // repeated: it may have gone through.
   const reading = !init.method || init.method === 'GET'
+  const attempts = reading ? 2 : 1
   let response: Response | undefined
-  for (let attempt = 0; attempt < (reading ? 2 : 1); attempt++) {
-    if (attempt) await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
+  let reasons: string[] = []
+  let wait = RETRY_MS
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt) await pause(wait)
+    const last = attempt === attempts - 1
     try {
       response = await fetch(url, {
         ...init,
@@ -66,50 +100,43 @@ async function requestJson<T>(service: string, url: string, init: RequestInit): 
         signal: AbortSignal.timeout(30_000),
       })
     } catch (error) {
-      if (attempt === (reading ? 1 : 0)) throw unreachable(error, service)
+      if (last) throw unreachable(error, service)
+      wait = RETRY_MS
       continue
     }
-    if (response.status < 500) break
+    // Provider responses can echo access tokens or account data; only the
+    // reason codes are read from them.
+    reasons = await reasonsOf(response)
+    const tooFast =
+      response.status === 429 || reasons.some((reason) => BURST_REASONS.includes(reason))
+    if (response.status < 500 && !tooFast) break
+    wait = tooFast ? retryAfter(response) : RETRY_MS
   }
   if (!response) throw unreachable(undefined, service)
   if (!response.ok) {
-    // Provider responses can echo access tokens or account data; do not relay them.
-    if (response.status === 403) {
-      const body = (await response.json().catch(() => null)) as {
-        error?: { errors?: Array<{ reason?: string }> }
-      } | null
-      const reasons = Array.isArray(body?.error?.errors)
-        ? body.error.errors.map((item) => item?.reason)
-        : []
-      if (
-        reasons.some((reason) =>
-          [
-            'quotaExceeded',
-            'dailyLimitExceeded',
-            'rateLimitExceeded',
-            'userRateLimitExceeded',
-          ].includes(reason || ''),
-        )
-      ) {
-        throw new QuotaError(
-          `${service}’s daily request limit was reached. Wait for it to reset, then select Check now. Reconnecting does not reset the limit.`,
-        )
-      }
-    }
-    if (response.status === 401 || response.status === 403)
-      throw new Error(
-        `${service} refused access. Disconnect and reconnect it in Settings, and allow the playlist permissions it asks for.`,
+    const status = response.status
+    if (reasons.some((reason) => DAILY_REASONS.includes(reason)))
+      throw new QuotaError(
+        `${service}’s daily request limit was reached. Wait for it to reset, then select Check now. Reconnecting does not reset the limit.`,
       )
-    if (response.status === 404)
-      throw new Error(
-        `${service} could not find that playlist or track. It may have been deleted. Select Check now to see the current list.`,
-      )
-    if (response.status === 429)
-      throw new Error(
+    if (status === 429 || reasons.some((reason) => BURST_REASONS.includes(reason)))
+      throw new ServiceError(
         `${service} is receiving too many requests. Wait a few minutes, then select Check now.`,
+        429,
       )
-    throw new Error(
-      `${service} answered with an error (${response.status}). No further changes were sent. Select Check now again later.`,
+    if (status === 401 || status === 403)
+      throw new ServiceError(
+        `${service} refused access. Disconnect and reconnect it in Settings, and allow the playlist permissions it asks for.`,
+        status,
+      )
+    if (status === 404)
+      throw new ServiceError(
+        `${service} could not find that playlist or track. It may have been deleted. Select Check now to see the current list.`,
+        status,
+      )
+    throw new ServiceError(
+      `${service} answered with an error (${status}). No further changes were sent. Select Check now again later.`,
+      status,
     )
   }
   if (response.status === 204) return {} as T
@@ -142,6 +169,17 @@ function appleTrack(item: AppleItem, entry = false): Track {
     track.compilation = true
   if (entry) track.entryId = item.id
   return track
+}
+/**
+ * A link to the next page, with the named settings of the first request put
+ * back where the link left them out. Without `include=catalog` the later
+ * pages of a playlist would arrive with no album or recording code.
+ */
+function withParams(next: string, first: URLSearchParams, names: string[]): string {
+  const missing = names.filter((name) => first.has(name) && !new RegExp(`[?&]${name}=`).test(next))
+  if (!missing.length) return next
+  const added = missing.map((name) => `${name}=${encodeURIComponent(first.get(name)!)}`).join('&')
+  return `${next}${next.includes('?') ? '&' : '?'}${added}`
 }
 const slug = (name: string) =>
   name
@@ -179,6 +217,7 @@ export class AppleProvider implements MusicProvider {
   private async all(route: string): Promise<AppleItem[]> {
     const data: AppleItem[] = []
     const seen = new Set<string>()
+    const first = new URLSearchParams(route.split('?')[1] || '')
     while (route) {
       if (seen.has(route))
         throw new Error(
@@ -191,7 +230,7 @@ export class AppleProvider implements MusicProvider {
           'Apple Music sent an incomplete playlist. No changes were sent. Select Check now again later.',
         )
       data.push(...page.data)
-      route = page.next || ''
+      route = page.next ? withParams(page.next, first, ['include', 'limit']) : ''
     }
     return data
   }
@@ -365,30 +404,74 @@ function isoSeconds(value?: string): number | undefined {
 type YouTubePage = { items?: YouTubeItem[]; nextPageToken?: string }
 const youtubeArtwork = (item: YouTubeItem) =>
   artworkUrl((item.snippet?.thumbnails?.medium || item.snippet?.thumbnails?.default)?.url)
-function youtubeTrack(item: YouTubeItem): Track {
-  const title = item.snippet?.title || 'Unavailable track'
+// What follows a dash when it describes the version and is not the song's
+// name: "Bohemian Rhapsody - Remastered 2011", "Song - Live", "Song - Official Video".
+const VERSION_NOTE = new RegExp(
+  `^(${[
+    String.raw`((19|20)\d{2} )?(digital(ly)? )?remaster(ed)?( (19|20)\d{2})?( version)?`,
+    String.raw`(19|20)\d{2}( version| mix| remaster(ed)?)?`,
+    String.raw`live( (at|from) .+)?`,
+    String.raw`(extended |radio |club )?(re)?mix`,
+    String.raw`(radio|single|album|extended) (edit|version)`,
+    String.raw`acoustic( version)?|instrumental|demo|karaoke( version)?`,
+    String.raw`(mono|stereo)( version| mix)?`,
+    String.raw`(official )?(music |lyrics? )?(video|audio|visuali[sz]er)|lyrics`,
+  ].join('|')})$`,
+  'i',
+)
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+}
+/** Search answers carry titles escaped for a web page: "Don&#39;t". */
+export function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
+    if (name[0] !== '#') return NAMED_ENTITIES[name.toLowerCase()] ?? whole
+    const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1))
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
+  })
+}
+const sameName = (a: string, b: string) =>
+  a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') ===
+  b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+export function youtubeTrack(item: YouTubeItem, escaped = false): Track {
+  const text = (value?: string) => (escaped && value ? decodeEntities(value) : value)
+  const title = text(item.snippet?.title) || 'Unavailable track'
+  const channel = (
+    text(item.snippet?.videoOwnerChannelTitle || item.snippet?.channelTitle) || ''
+  ).replace(/ - Topic$/, '')
   // Do not invent an artist from arbitrary video titles. The review handles uncertainty.
-  const split = title.match(/^(.+?)\s[-–—]\s(.+)$/)
+  const found = title.match(/^(.+?)\s[-–—]\s(.+)$/)
+  // "Bohemian Rhapsody - Remastered 2011" names a song and its version, not
+  // an artist and a song. The channel is then the artist. A left-hand part
+  // that is the channel's own name is always the artist.
+  const split =
+    found && (sameName(found[1], channel) || !VERSION_NOTE.test(found[2].trim()))
+      ? found
+      : undefined
   return {
     id: item.contentDetails?.videoId || item.snippet?.resourceId?.videoId || item.id,
     entryId: item.snippet?.resourceId ? item.id : undefined,
     title: split?.[2] || title,
-    artist:
-      split?.[1] ||
-      (item.snippet?.videoOwnerChannelTitle || item.snippet?.channelTitle || '').replace(
-        / - Topic$/,
-        '',
-      ),
+    artist: split?.[1] || channel,
     artwork: youtubeArtwork(item),
   }
 }
-export async function refreshYoutube(): Promise<NonNullable<Credentials['youtube']>> {
+const SESSION_EXPIRED = 'The YouTube Music session expired. Disconnect and reconnect YouTube Music.'
+/**
+ * A usable YouTube session, renewed when it is about to run out. `force`
+ * renews it even when it looks current, for when Google has just refused it.
+ */
+export async function refreshYoutube(force = false): Promise<NonNullable<Credentials['youtube']>> {
   const credentials = await readCredentials()
   const youtube = credentials.youtube
   if (!youtube) throw new Error('Connect YouTube Music first.')
-  if (youtube.expiresAt > Date.now() + 60_000) return youtube
+  if (!force && youtube.expiresAt > Date.now() + 60_000) return youtube
   if (!youtube.refreshToken || !process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET)
-    throw new Error('The YouTube Music session expired. Disconnect and reconnect YouTube Music.')
+    throw new Error(SESSION_EXPIRED)
   const token = await requestJson<{ access_token: string; expires_in: number }>(
     'YouTube Music',
     'https://oauth2.googleapis.com/token',
@@ -402,7 +485,13 @@ export async function refreshYoutube(): Promise<NonNullable<Credentials['youtube
         grant_type: 'refresh_token',
       }),
     },
-  )
+  ).catch((error) => {
+    // Google answers 400 (invalid_grant) or 401 when the saved sign-in was
+    // revoked or has lapsed. Trying again later cannot help; signing in does.
+    if (error instanceof ServiceError && (error.status === 400 || error.status === 401))
+      throw new Error(SESSION_EXPIRED)
+    throw error
+  })
   if (
     !token ||
     typeof token.access_token !== 'string' ||
@@ -423,10 +512,13 @@ export async function refreshYoutube(): Promise<NonNullable<Credentials['youtube
   return credentials.youtube
 }
 export class YoutubeProvider implements MusicProvider {
-  constructor(accessToken: string) {
+  /** `renew` fetches a new access token. Without it a refused token is an error at once. */
+  constructor(accessToken: string, renew?: () => Promise<string>) {
     this.accessToken = accessToken
+    this.renew = renew
   }
   private accessToken: string
+  private renew?: () => Promise<string>
   readonly canRemove = true
   readonly freeSearch = false
   /** Fill in duration, album and release date. One quota unit per 50 videos. */
@@ -453,6 +545,21 @@ export class YoutubeProvider implements MusicProvider {
     })
   }
   private async call<T>(
+    resource: string,
+    params: Record<string, string>,
+    init: RequestInit = {},
+  ): Promise<T> {
+    try {
+      return await this.once<T>(resource, params, init)
+    } catch (error) {
+      // Google can end a session before the time it gave. A refused request
+      // was not carried out, so it is safe to send again with a new token.
+      if (!(error instanceof ServiceError) || error.status !== 401 || !this.renew) throw error
+      this.accessToken = await this.renew()
+      return this.once<T>(resource, params, init)
+    }
+  }
+  private async once<T>(
     resource: string,
     params: Record<string, string>,
     init: RequestInit = {},
@@ -557,7 +664,7 @@ export class YoutubeProvider implements MusicProvider {
     })
     return (page.items || [])
       .filter((p) => p.id.videoId)
-      .map((p) => youtubeTrack({ id: p.id.videoId!, snippet: p.snippet }))
+      .map((p) => youtubeTrack({ id: p.id.videoId!, snippet: p.snippet }, true))
   }
   async search(track: Track, hint: SearchHint = {}): Promise<Track[]> {
     const plain = plainTitle(track.title)
@@ -595,13 +702,17 @@ export class YoutubeProvider implements MusicProvider {
   async remove(_playlistId: string, track: Track): Promise<void> {
     if (!track.entryId)
       throw new Error(
-        'That entry is no longer in the YouTube Music playlist. Select Check now to see the current list.',
+        'That track is no longer in the YouTube Music playlist. Select Check now to see the current list.',
       )
     await this.call('playlistItems', { id: track.entryId }, { method: 'DELETE' })
   }
 }
 export async function providerFor(provider: Provider): Promise<MusicProvider> {
-  if (provider === 'youtube') return new YoutubeProvider((await refreshYoutube()).accessToken)
+  if (provider === 'youtube')
+    return new YoutubeProvider(
+      (await refreshYoutube()).accessToken,
+      async () => (await refreshYoutube(true)).accessToken,
+    )
   const credentials = (await readCredentials()).apple
   if (!credentials) throw new Error('Connect Apple Music first.')
   return new AppleProvider(credentials)

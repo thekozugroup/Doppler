@@ -1,0 +1,235 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { eraIssues, kindsOf } from '../lib/bridge/era.ts'
+import { artistSet, sameArtist, sameTrack, titleKey } from '../lib/bridge/matching.ts'
+import { DEFAULT_RULES, type RuleId } from '../lib/bridge/rules.ts'
+import type { Track } from '../lib/bridge/types.ts'
+
+const titled = (title: string, album: string, extra: Partial<Track> = {}): Track => ({
+  id: title,
+  title,
+  artist: 'Artist',
+  album,
+  ...extra,
+})
+
+// Real titles and albums, and the kinds of recording a name-based check
+// should see in each. Most rows are names that only look like a version note.
+const TITLES: Array<[title: string, album: string, kinds: RuleId[]]> = [
+  ['Live and Let Die', 'Live and Let Die (Soundtrack)', []],
+  ['Live and Let Die', 'Band on the Run', []],
+  ['Live in the Moment', 'Woodstock', []],
+  ['Live Forever', 'Definitely Maybe', []],
+  ['Live Forever', 'Live Forever - Single', []],
+  ['Live Like You Were Dying', 'Live Like You Were Dying', []],
+  ["Live While We're Young", 'Take Me Home', []],
+  ["Live While We're Young", "Live While We're Young - Single", []],
+  ['Violet', 'Live Through This', []],
+  ['Live From the Gutter', 'What a Time to Be Alive', []],
+  ['Live On', 'X', []],
+  ['Live Your Life (feat. Rihanna)', 'Paper Trail', []],
+  ['Hits Different', 'Midnights (The Til Dawn Edition)', []],
+  ['Hits Different', 'Hits Different - Single', []],
+  ['Cover Me', 'Born in the U.S.A.', []],
+  ['Under Cover of Darkness', 'Under Cover of Darkness - Single', []],
+  ['Cover Me Up', 'Southeastern', []],
+  ['Ignition (Remix)', 'Chocolate Factory', ['remix']],
+  ['Bark at the Moon', 'The Ultimate Sin', []],
+  ['Shot in the Dark', 'The Ultimate Sin', []],
+  ['Best of You', 'In Your Honor', []],
+  ['Best of You', 'Best of You - Single', []],
+  ['The New Workout Plan', 'The College Dropout', []],
+  ['All Time Low', 'All Time Low - Single', []],
+  ['Hero', "#1's", ['compilation']],
+  ['Superstition', "Number 1's", ['compilation']],
+  ['Billie Jean', 'Number Ones', ['compilation']],
+  ['Mask Off', 'Mixtape Pluto', []],
+  ['Song (Original Stereo Mix)', 'A', []],
+  ['Song (2009 Stereo Mix)', 'A', []],
+  ['Song (Radio Mix)', 'A', []],
+  ['Song (Extended Mix)', 'A', ['remix']],
+  ["(I Can't Get No) Satisfaction", 'Out of Our Heads', []],
+  ["Don't You (Forget About Me)", 'The Breakfast Club', []],
+  ['Thunder Road (Live at the Hammersmith Odeon)', 'X', ['live']],
+  ['Hotel California - Live On MTV, 1994', 'Hell Freezes Over', ['live']],
+  ["Love Story (Taylor's Version)", "Fearless (Taylor's Version)", ['rerecording']],
+  ['Bohemian Rhapsody - Remastered 2011', 'A Night at the Opera', []],
+  ['Layla (Acoustic)', 'Unplugged', ['arrangement', 'live']],
+  ['About a Girl', 'MTV Unplugged in New York', ['live']],
+  ['Jam Session', 'X', []],
+  ['Peaches (feat. Daniel Caesar & Giveon)', 'Justice', []],
+  ['Stan (feat. Dido)', 'Curtain Call: The Hits', ['compilation']],
+  ['Smells Like Teen Spirit', 'Nevermind (Deluxe Edition)', []],
+  ['Around the World', 'Homework', []],
+  ['Tribute', 'Tenacious D', []],
+  ['Flip', 'X', []],
+  ['Heroes (Single Version)', 'Heroes', []],
+  ['Blinding Lights', 'After Hours', []],
+  ['Slowed Down', 'X', []],
+  ['Reverb (Interlude)', 'X', []],
+  ['Demons', 'Night Visions', []],
+  ['Demo Tape - Interlude', 'X', []],
+  ['Somebody That I Used to Know (feat. Kimbra)', 'Making Mirrors', []],
+  ['Session 32', 'Session 32 - Single', []],
+  ['Mr. Brightside', 'Hot Fuss', []],
+  ["Stayin' Alive", 'Saturday Night Fever (The Original Movie Sound Track)', []],
+  ["Sweet Child O' Mine", 'Appetite for Destruction', []],
+  ['Song - Instrumental', 'A', ['instrumental']],
+  ['Unplugged', 'X', []],
+  ['The Collection', 'A Private Collection', ['compilation']],
+  ['Purple Rain', 'The Very Best of Prince', ['compilation']],
+  ['Gold', 'Gold - Greatest Hits', ['compilation']],
+  ['Karma Police', 'OK Computer OKNOTOK 1997 2017', []],
+  ['Crazy in Love (feat. JAY-Z) [Homecoming Live]', 'Homecoming: The Live Album', ['live']],
+  ["Long Live (Taylor's Version)", "Speak Now (Taylor's Version)", ['rerecording']],
+  ['We Live In Brooklyn, Baby', 'X', []],
+  ['Song (Sped Up)', 'A', ['altered']],
+  ['Rehab (Live at BBC)', 'At the BBC', ['live']],
+  ['Symphony No. 5', 'Orchestral Works', []],
+  ['All Star', 'All Star Smash Hits', ['compilation']],
+  ['Complicated', 'Let Go', []],
+  ['Cover Girl', "Hangin' Tough", []],
+  ['Remix to Ignition', 'X', []],
+  // Further forms of the same patterns.
+  ['Song (1999 Mix)', 'A', ['remix']],
+  ['Song (Mono Mix)', 'A', []],
+  ['Artist - Song live at Wembley', '', ['live']],
+  ['Song live in Paris 1987', '', ['live']],
+  ['Song (slowed + reverb)', 'A', ['altered']],
+  ['Song slowed and reverb', '', ['altered']],
+  ['Song', 'Live at Leeds', ['live']],
+  ['Song', 'One Night Only (Live)', ['live']],
+  ['Song', "No. 1's", ['compilation']],
+  ['Song', 'A Tribute to Artist', ['cover']],
+  ['Song', 'Song (Remixes)', ['remix']],
+]
+
+// Albums whose name says nothing about what they are. No check that reads
+// names can know these; the service's own compilation mark, or the decision
+// model, has to.
+const NAME_SAYS_NOTHING: Array<[title: string, album: string, kind: RuleId]> = [
+  ['Stairway to Heaven', 'Mothership', 'compilation'],
+  ['Dancing Queen', 'ABBA Gold', 'compilation'],
+  ['One More Time', 'Alive 2007', 'live'],
+  ['Wonderwall', 'Stop the Clocks', 'compilation'],
+]
+
+test('realistic titles and albums are read as the kind of recording they are', () => {
+  const wrong = TITLES.map(([title, album, kinds]) => ({
+    title,
+    album,
+    want: [...kinds].sort(),
+    got: kindsOf(titled(title, album)).sort(),
+  })).filter((row) => JSON.stringify(row.got) !== JSON.stringify(row.want))
+  assert.deepEqual(wrong, [])
+})
+
+test('an album whose name says nothing is caught by the service’s compilation mark', () => {
+  for (const [title, album, kind] of NAME_SAYS_NOTHING) {
+    assert.deepEqual(kindsOf(titled(title, album)), [], `${album} is not readable from its name`)
+    if (kind === 'compilation')
+      assert.deepEqual(kindsOf(titled(title, album, { compilation: true })), ['compilation'])
+  }
+})
+
+test('a single named after its song is not judged by the words of that name', () => {
+  assert.deepEqual(kindsOf(titled('Greatest Hits', 'Greatest Hits - Single')), [])
+  assert.deepEqual(kindsOf(titled('Live Forever (feat. Guest)', 'Live Forever - Single')), [])
+  // The version note of the song itself still counts.
+  assert.deepEqual(kindsOf(titled('Song (Live)', 'Song (Live) - Single')), ['live'])
+  // Another song on an album with such a name is still flagged.
+  assert.deepEqual(kindsOf(titled('Other Song', 'Greatest Hits')), ['compilation'])
+})
+
+test('the rule switches decide which kinds become issues', () => {
+  const live = titled('Song (Live at Wembley)', 'Greatest Hits')
+  assert.deepEqual(eraIssues(live, DEFAULT_RULES), ['Live recording', 'Compilation album'])
+  assert.deepEqual(
+    eraIssues(live, { ...DEFAULT_RULES, flag: { ...DEFAULT_RULES.flag, live: false } }),
+    ['Compilation album'],
+  )
+})
+
+test('a title keeps every word that names another recording', () => {
+  // Pressing stamps and credits go.
+  for (const title of [
+    'Song (Remastered 2011)',
+    'Song - 2011 Remaster',
+    'Song (Mono)',
+    'Song (Explicit)',
+    'Song (feat. Guest)',
+    'Song (with Justin Bieber)',
+    'Song feat. Guest',
+    'Song [2009 Stereo Mix]',
+    'Song (Album Version)',
+  ])
+    assert.equal(titleKey(title), 'song', title)
+  // A version word beside a stamp stays.
+  for (const [title, key] of [
+    ['Song (Explicit Remix)', 'song remix'],
+    ['Song [Clean Bandit Remix]', 'song bandit remix'],
+    ['Song (Remastered Live Version)', 'song live'],
+    ['Song - 2011 Remastered Live', 'song live'],
+    ['Song (with Strings)', 'song with strings'],
+    ['Song feat. Guest (Live)', 'song live'],
+    ['Song feat. Guest - Acoustic', 'song acoustic'],
+  ])
+    assert.equal(titleKey(title), key, title)
+  const same = (a: string, b: string) =>
+    sameTrack({ id: 'a', title: a, artist: 'A' }, { id: 'b', title: b, artist: 'A' })
+  for (const other of [
+    'Song (Explicit Remix)',
+    'Song [Clean Bandit Remix]',
+    'Song (Remastered Live Version)',
+    'Song - 2011 Remastered Live',
+    'Song (with Strings)',
+    'Song (Live)',
+    'Song - Live at Wembley',
+    'Song pt. 2',
+  ])
+    assert.equal(same(other, 'Song'), false, other)
+  // The same live cut under two stamps is still one recording.
+  assert.equal(same('Song (Remastered Live Version)', 'Song (Live)'), true)
+  assert.equal(same('Heroes - 2017 Remaster', '"Heroes"'), true)
+  assert.equal(
+    same('I Wanna Dance with Somebody (Who Loves Me)', 'I Wanna Dance with Somebody'),
+    false,
+  )
+})
+
+test('titles that normalise to nothing are not equal for being empty', () => {
+  assert.equal(titleKey('Lyrics'), 'lyrics')
+  assert.equal(titleKey('!!!'), '!!!')
+  const by = (title: string): Track => ({ id: title, title, artist: 'A' })
+  assert.equal(sameTrack(by('Lyrics'), by('')), false)
+  assert.equal(sameTrack(by('!!!'), by('???')), false)
+  assert.equal(sameTrack(by(''), by('')), false)
+  assert.equal(sameTrack(by('!!!'), by('!!!')), true)
+})
+
+test('artists match by credit, not by a shared word', () => {
+  assert.deepEqual(artistSet('Earth, Wind & Fire'), ['earth', 'wind', 'fire'])
+  assert.deepEqual(artistSet('X Ambassadors'), ['x ambassadors'])
+  assert.deepEqual(artistSet('A x B'), ['a', 'b'])
+  assert.deepEqual(artistSet('Artist - Topic'), ['artist'])
+  const pairs: Array<[string, string, boolean]> = [
+    ['Wind', 'Earth, Wind & Fire', false],
+    ['Fire', 'Earth, Wind & Fire', false],
+    ['X Ambassadors', 'Ambassadors', false],
+    ['Adele', 'Lionel Richie', false],
+    ['A, B', 'B, C', false],
+    ['Hall & Oates', 'Daryl Hall & John Oates', true],
+    ['AC/DC', 'ACDC', true],
+    ['Beyoncé', 'Beyonce', true],
+    ['Florence + the Machine', 'Florence and the Machine', true],
+    ['The Kid LAROI', 'The Kid LAROI & Justin Bieber', true],
+    ['Queen & David Bowie', 'Queen', true],
+    ['Queen & David Bowie', 'David Bowie, Queen', true],
+    ['Tyler, The Creator', 'Tyler', true],
+    ['Earth, Wind & Fire', 'Earth, Wind & Fire - Topic', true],
+  ]
+  for (const [a, b, same] of pairs) {
+    assert.equal(sameArtist(a, b), same, `${a} / ${b}`)
+    assert.equal(sameArtist(b, a), same, `${b} / ${a}`)
+  }
+})

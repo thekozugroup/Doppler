@@ -1,11 +1,34 @@
 import type { Metadata, Viewport } from 'next'
-import { GeistMono } from 'geist/font/mono'
+import localFont from 'next/font/local'
 import { AppShell } from '@/components/app-shell'
 import { ThemeScript } from '@/components/theme-script'
 import { Toaster } from '@/components/ui/sonner'
-import '@fontsource/open-runde/latin-400.css'
 import '@fontsource-variable/lexend-exa/wght.css'
 import './globals.css'
+
+/*
+ * The body face is on every screen, so it is preloaded: the browser fetches it
+ * with the page instead of after the stylesheet. next/font also writes a
+ * fallback face with Open Runde's metrics, so the text keeps its size and line
+ * breaks when the font arrives.
+ */
+const openRunde = localFont({
+  src: '../node_modules/@fontsource/open-runde/files/open-runde-latin-400-normal.woff2',
+  weight: '400',
+  style: 'normal',
+  display: 'swap',
+  variable: '--font-open-runde',
+  preload: true,
+})
+
+/* The mono face is for code and key names only, so it is fetched when a page uses it. */
+const geistMono = localFont({
+  src: '../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2',
+  weight: '100 900',
+  variable: '--font-geist-mono',
+  preload: false,
+  adjustFontFallback: false,
+})
 
 export const metadata: Metadata = {
   title: {
@@ -28,7 +51,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={GeistMono.variable} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${openRunde.variable} ${geistMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <ThemeScript />
       </head>

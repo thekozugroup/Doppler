@@ -43,6 +43,7 @@ services:
       - WEBUI_AUTH_TOKEN=${WEBUI_AUTH_TOKEN:-}
       - WEBUI_USERNAME=${WEBUI_USERNAME:-}
       - WEBUI_PASSWORD=${WEBUI_PASSWORD:-}
+      - WEBUI_ALLOWED_HOSTS=${WEBUI_ALLOWED_HOSTS:-}
     env_file:
       - path: .env
         required: false

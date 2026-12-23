@@ -28,7 +28,7 @@ Sample output:
 ## Nothing downloads
 
 **"No cookie file" / the UI says Not signed in.** Upload a `cookies.txt` export
-under **Apple Music sign-in**. See the on-page instructions for how to produce one.
+under **Settings → Apple Music sign-in**. See the on-page instructions for how to produce one.
 
 **Downloads worked for weeks and then stopped.** Apple Music cookies expire.
 The Apple Music sign-in page shows the expiry and the UI warns a week ahead. Re-export and
@@ -106,7 +106,8 @@ container must run as the same user as the downloader.
 docker compose logs --tail 100 gamdl-downloader
 ```
 
-**The UI says "downloader not responding".** The daemon publishes a heartbeat
+**The UI shows the notice "The downloader is not responding", and "Downloader
+offline" in the top bar.** The daemon publishes a heartbeat
 every 15 seconds; the UI reports it stale after two minutes.
 
 ```bash
@@ -118,6 +119,37 @@ cat config/.downloader-heartbeat
 **The web container is unhealthy after I set an auth token.** It should not be —
 `/api/health` is deliberately outside the auth check for exactly this reason. If
 it happens, confirm you are on a current image (`docker compose build --no-cache webui`).
+
+### Opening the web UI
+
+**"This address is not one the web UI answers to" (HTTP 421).** No sign-in is
+set, and the UI was opened under a host name it does not answer to. Without a
+sign-in it answers only to an IP address, a name with no dot (`localhost`,
+`nas`), a name ending in `.local`, `.lan`, `.home`, `.internal`, `.localhost`,
+`.home.arpa` or `.ts.net`, the host of `WEBUI_BASE_URL`, and the names in
+`WEBUI_ALLOWED_HOSTS`. Fix it in `.env`, then recreate the web container:
+
+```sh
+# either: the address you open the UI at
+WEBUI_BASE_URL=https://music.example.com
+# or: extra host names, comma-separated
+WEBUI_ALLOWED_HOSTS=music.example.com
+```
+
+Behind a reverse proxy, also forward the original host (nginx:
+`proxy_set_header Host $host;`). Setting `WEBUI_AUTH_TOKEN` or
+`WEBUI_USERNAME`/`WEBUI_PASSWORD` removes the host check, because every
+request then has to sign in.
+
+**"Too many failed sign-in attempts" (HTTP 429).** After 10 wrong tokens or
+passwords from one client, sign-in attempts are refused for 60 seconds. Wait,
+then use the right token. Clients are told apart by the first address in
+`X-Forwarded-For`; a reverse proxy that does not send it makes all clients
+count as one.
+
+**"This request came from another site, so it was refused" (HTTP 403).** A
+request that changes something must come from the UI's own address. Behind a
+reverse proxy that rewrites `Host`, set `WEBUI_BASE_URL` to the public address.
 
 ### Builds behind a restricted network
 

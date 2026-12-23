@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { readJson } from '@/lib/body'
 
 import { readMcpConfig, saveMcpConfig } from '@/lib/mcp/config'
 import { errorDetail } from '@/lib/utils'
@@ -18,7 +19,7 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   try {
-    const body = (await request.json()) as { writes?: unknown }
+    const body = (await readJson(request, 10_000)) as { writes?: unknown }
     if (typeof body.writes !== 'boolean')
       return NextResponse.json(
         { error: 'The web UI sent a setting the server did not recognise. Reload the page.' },

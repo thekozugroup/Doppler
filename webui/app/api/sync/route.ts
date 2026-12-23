@@ -2,6 +2,7 @@
 // /config/control every second and picks the command up without aborting
 // whatever is already in flight.
 import { NextResponse } from 'next/server'
+import { readBody } from '@/lib/body'
 import { requestSync } from '@/lib/control'
 import { errorDetail } from '@/lib/utils'
 
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(request: Request) {
   let urls: string[] = []
   try {
-    const text = await request.text()
+    const text = await readBody(request)
     if (text.trim()) {
       const body = JSON.parse(text)
       if (Array.isArray(body?.urls)) {

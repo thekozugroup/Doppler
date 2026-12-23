@@ -66,7 +66,7 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
       detail: downloader.lastHeartbeat ? (
         <>
           Last seen {formatRelativeInline(downloader.lastHeartbeat)}. Start it with{' '}
-          <code>docker compose up -d gamdl-downloader</code>. The activity log shows why it stopped.
+          <code>docker compose up -d gamdl-downloader</code>. Activity shows why it stopped.
         </>
       ) : (
         <>
@@ -76,7 +76,7 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
       ),
       severity: 'blocking',
       href: '/activity',
-      action: 'Open activity log',
+      action: 'Open Activity',
     }
   }
 

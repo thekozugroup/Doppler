@@ -42,6 +42,12 @@ export interface Verdict {
   originalYear?: number
   /** A person chose to keep a suspect recording. */
   accepted?: boolean
+  /**
+   * What the built-in checks had flagged before the decision model said the
+   * recording follows the rules. Such a recording is shown as passing, but is
+   * never added without a person: the model read text an uploader wrote.
+   */
+  cleared?: string[]
 }
 export interface Pair {
   id: string
@@ -163,5 +169,8 @@ export const providerName = (provider: Provider) =>
 export const otherProvider = (provider: Provider): Provider =>
   provider === 'apple' ? 'youtube' : 'apple'
 /** An addition is ready when it has a recording and nothing is in doubt. */
+/** Ready, and nothing the built-in checks flagged: what an unattended run may add. */
+export const additionCertain = (match: Match): boolean =>
+  additionReady(match) && !match.verdict?.cleared?.length
 export const additionReady = (match: Match): boolean =>
   Boolean(match.target) && (match.verdict?.status !== 'suspect' || Boolean(match.verdict.accepted))

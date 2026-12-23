@@ -1,32 +1,38 @@
 # Apple Music ↔ YouTube Music playlist sync
 
-Open **Playlist sync** in the navigation. Connect both accounts, choose an existing
-playlist on each service, and choose which one leads. Different pairs can lead
-from different services.
+Connect both accounts under **Settings → Sync services**. Then open
+**Playlists → Add playlist**, select **Choose playlists**, choose an existing
+playlist on each service, and choose which one to copy from. Different synced
+playlists can copy from different services.
 
-The watcher checks enabled pairs hourly and saves a preview. **Check now** runs
-the same check immediately. The preview has two tabs:
+The watcher checks enabled syncs hourly and saves a preview. **Check now** on
+the playlist's page runs the same check immediately. The page lists the
+playlist's tracks, each marked as the same on both, to add, to remove, or
+waiting for a decision, and then the last check's changes:
 
-- **Changes**: tracks to add to and remove from the following playlist. Each
+- **Tracks to add and to remove** on the playlist that is copied to. Each
   addition shows the recording that would be used and whether it passed the
-  library rules. You can choose a different recording, keep a flagged
-  one, or skip the track. Decisions are remembered on later checks.
-- **Problems**: entries that are no longer available, entries the service
-  changed to a different recording, and entries already in a playlist that are
+  library rules. You can choose a different recording, keep a flagged one
+  (**Keep this recording**), or leave the track out (**Never add**). Decisions
+  are remembered on later checks.
+- **Problem tracks**: tracks that are no longer available, tracks the service
+  changed to a different recording, and tracks already in a playlist that are
   against the library rules. **Find a replacement** searches the service;
-  **Replace entry** adds the chosen recording in the same position and removes
-  the old entry where the service's API allows it.
+  **Replace track** adds the chosen recording in the same position and removes
+  the old one where the service's API allows it.
 
 **Apply** reads both playlists again before writing. If either changed, the
 preview must be refreshed. A preview expires after 30 minutes.
 
-**Compare playlists**, in each pair's menu, shows both playlists side by side
-as of the last check: tracks missing from the following playlist, tracks only
-on it, and tracks in a different order. It makes no API calls.
+The track list on a synced playlist's page shows both playlists as of the last
+check: tracks missing from the playlist that is copied to, tracks only on it,
+and tracks at a different position. Loading it makes no calls to the music
+services.
 
 ## Applying changes automatically
 
-Each pair has an **Applying changes** option:
+Each synced playlist has an **Applying changes** option, under **Sync options**
+on its page:
 
 | Option | What the watcher applies | What still waits for you |
 | --- | --- | --- |
@@ -34,14 +40,19 @@ Each pair has an **Applying changes** option:
 | Add verified tracks automatically | Additions with a confident match that pass the library rules | Uncertain matches, flagged recordings, all removals |
 | Add and remove automatically | The above, plus removals | Uncertain matches, flagged recordings, and all removals when one check would remove more than a quarter of the playlist (and more than five tracks) |
 
-Automatic applying never replaces a playlist entry and never writes to the
-leading playlist. "Add and remove" is not offered when Apple Music follows,
-because Apple's API cannot remove playlist tracks.
+Automatic applying never replaces a playlist track and never writes to the
+playlist that is copied from. "Add and remove automatically" is not offered
+when Apple Music is copied to, because Apple's API cannot remove playlist
+tracks.
+
+A recording that the built-in checks flagged and the decision model then
+cleared is shown as passing, but an automatic run does not add it. It waits
+for you to apply it.
 
 ## Library rules
 
 The rules say what a recording has to be to belong in your playlists. Set them
-under **Settings → Sync services → Library rules → Edit**. A recording that
+under **Settings → Rules → Library rules → Edit**. A recording that
 breaks a rule is listed for you to decide on. Nothing is added, replaced or
 removed because of a rule alone.
 
@@ -78,10 +89,12 @@ The built-in checks read titles, album names and dates, so they can be wrong
 in both directions. An original album with "Live" or "Hits" in its name is
 flagged; a compilation with a plain name is not. A reissue can carry a later
 date than the song. Keep a wrongly flagged recording with **Keep this
-recording**, or turn the rules off for one pair in **Sync options**.
+recording**, or turn off **Check against the library rules** for one synced
+playlist in **Sync options**.
 
 Saving new rules discards pending previews and the decision model's remembered
-verdicts, so the next check of each pair judges everything under the new rules.
+verdicts, so the next check of each synced playlist judges everything under
+the new rules.
 
 **Release data.** Apple Music supplies album and release date for every track.
 The YouTube Data API supplies them only for label-delivered tracks (the ones
@@ -93,13 +106,13 @@ and channel only, so the checks have less to work with.
 | Where | What is searched |
 | --- | --- |
 | A track to add | Apple Music: the recording's ISRC, then title and artist, then the title without version notes such as "(Live)". YouTube Music: artist and title, ten results |
-| A flagged entry on Apple Music | Searched during the check. The recording that follows the rules is preselected as **Suggested**; with a decision model, the model picks it |
-| A flagged entry on YouTube Music | Searched when you select **Find a replacement**, to spare the daily allowance |
-| **Search for another** / **Search by name** | Any words you type, on the service concerned. With the field empty, a wider search for the track itself |
+| A flagged track on Apple Music | Searched during the check. The recording that follows the rules is preselected as **Suggested**; with a decision model, the model picks it |
+| A flagged track on YouTube Music | Searched when you select **Find a replacement**, to spare the daily allowance |
+| **Search**, on a track to add or a problem track | Any words you type, on the service concerned. With the field empty, a wider search for the track itself |
 
 Results from a typed search join the list; they do not replace it, and the
 chosen recording stays chosen. A replacement is made only when you select
-**Replace entry**.
+**Replace track**.
 
 **YouTube allowance.** Google gives each project 10,000 units a day and one
 search costs 100. The app counts what it uses (an estimate: it cannot see
@@ -115,7 +128,7 @@ on every hourly check. Set `YOUTUBE_DAILY_QUOTA` if Google raised your allowance
 A language model fills the gaps: it recognises a compilation with an innocent
 name, clears an original album the checks flagged, applies the rules you wrote
 in your own words, and picks the replacement for a flagged recording. Under
-**Settings → Sync services**, choose **Set up** next to **Decision model**.
+**Settings → Rules**, choose **Set up** next to **Decision model**.
 
 | Field | Notes |
 | --- | --- |
@@ -131,10 +144,16 @@ What the model can and cannot do:
 
 - It receives your rules and, per recording, title, artist, album, release
   date and duration. Nothing else leaves the server, and each recording is
-  sent once per pair; the verdict is remembered until the rules change.
+  sent once per synced playlist; the verdict is remembered until the rules
+  change.
 - It can confirm a recording, flag it, or point at another candidate that the
   music service already returned. A switched or suggested candidate must also
   pass the built-in checks.
+- It cannot clear a blocked word. A recording whose title, artist or album
+  contains one stays flagged whatever the model says.
+- When it clears a recording the built-in checks flagged for another reason,
+  the recording is shown as passing. A synced playlist set to apply changes
+  automatically still does not add it; it waits for you.
 - It cannot add a recording the service did not return, and it never writes to
   a playlist. Replies that are malformed or below 70% stated confidence are
   ignored, and the built-in checks stand.
@@ -148,8 +167,8 @@ hint, and use **Keep this recording** when you know better.
 
 ## Downloads and Navidrome
 
-Turn on **Download the Apple Music playlist** for a pair to add its Apple
-playlist to the downloads. The downloader then keeps the files and the playlist's
+Turn on **Download the Apple Music playlist** in a synced playlist's **Sync
+options** to add its Apple Music playlist to the downloads. The downloader then keeps the files and the playlist's
 `.m3u8` current, regenerating it whenever the playlist changes, and is told
 immediately when a sync changes that playlist instead of waiting for its next
 cycle. A private library playlist is downloaded through the downloader's
@@ -179,7 +198,7 @@ No account credentials are bundled with this project.
 1. Enable MusicKit for an identifier in your Apple Developer account and create
    a MusicKit key. Generate a signed developer token using Apple's instructions:
    <https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens>.
-2. In Playlist sync, select **Connect** for Apple Music, enter the developer
+2. Under **Settings → Sync services**, select **Connect** for Apple Music, enter the developer
    token, and continue to Apple's MusicKit authorization. An active Apple Music
    subscription and permission to access the library are required.
 3. Renew the developer token and reconnect when it expires. The private signing
@@ -204,7 +223,8 @@ same origin. Neither token appears in the status API or activity log.
    UI and watcher after changing these values. For native Next.js development,
    put these variables in `webui/.env.local` and also export them when starting
    the watcher, which does not load Next.js dotenv files.
-5. Select **Connect** for YouTube Music and authorize with Google.
+5. Under **Settings → Sync services**, select **Connect** for YouTube Music and
+   authorize with Google.
 
 This uses the supported YouTube Data API, not an unofficial YouTube Music API.
 It accesses playlists on the linked YouTube channel. YouTube Music's generated
@@ -212,26 +232,27 @@ mixes, radio, uploads, subscriptions, and liked-song libraries are outside this
 workflow. Some YouTube playlists may not appear in YouTube Music. Use owned,
 editable music playlists on the same channel. No Spotify or Soundiiz credentials
 are required. Search calls consume YouTube API quota (typically 100 units each).
-When a check reaches the API quota, pause the pair or wait for the quota to
-reset before checking again. Reconnecting the account does not reset it.
+When a check reaches the API quota, pause the hourly checks of the synced
+playlist or wait for the quota to reset before checking again. Reconnecting the account does not reset it.
 
 ## Supported changes and limits
 
-| Leads → follows | Add tracks | Remove tracks | Replace an entry |
+| Copy from → copy to | Add tracks | Remove tracks | Replace a track |
 | --- | --- | --- | --- |
-| Apple Music → YouTube Music | Yes | Yes | In place on YouTube; on Apple the replacement is appended and the old entry is removed by hand |
+| Apple Music → YouTube Music | Yes | Yes | In place on YouTube; on Apple the replacement is appended and the old track is removed by hand |
 | YouTube Music → Apple Music | Yes | Manual: Apple's public API has no playlist-track removal endpoint | As above |
 
-When Apple Music follows, choose **Additions only** for uninterrupted syncing.
-With **Additions and removals**, the preview lists removals but blocks applying
-until those removals are made in Apple Music and the pair is checked again.
+When Apple Music is copied to, choose **Additions only** for uninterrupted
+syncing. With **Additions and removals**, the preview lists removals but blocks
+applying until those removals are made in Apple Music and the playlist is
+checked again.
 
 The sync covers track membership, including repeated tracks. It does not rename
 playlists, synchronize artwork or descriptions, or reorder tracks; order
-differences are shown in **Compare playlists** only. New tracks are appended in
-the leading playlist's order. Create both playlists in their services before
-pairing them. A playlist cannot take part in a conflicting pair; this prevents
-feedback loops.
+differences are shown in the track list only. New tracks are appended in the
+order of the playlist that is copied from. Create both playlists in their
+services before syncing them. A playlist cannot take part in two syncs that
+conflict; this prevents feedback loops.
 
 Matching: an exact ISRC match takes priority. Otherwise the title must match
 (ignoring featured-artist and remaster notes) and the lead artist of one side
@@ -239,11 +260,12 @@ must be credited on the other, with no known duration conflict. Live, remix and
 cover versions never match the studio recording. Uncertain results need your
 choice. A track with no result can be skipped.
 
-Unavailable entries (deleted or private videos, withdrawn Apple tracks) stay in
-the snapshot and are listed under **Problems**. If the pair was checked before
-the entry disappeared, its previous title is shown and it still lines up with
-its counterpart. If an unavailable entry on the leading playlist cannot be
-identified, removals are held back for that check.
+Unavailable tracks (deleted or private videos, withdrawn Apple tracks) stay in
+the snapshot and are listed as problem tracks on the playlist's page. If the
+playlist was checked before the track disappeared, its previous title is shown
+and it still lines up with its counterpart. If an unavailable track on the
+playlist that is copied from cannot be identified, removals are held back for
+that check.
 
 Search results are remembered for a week and matches indefinitely, so a repeat
 check costs YouTube quota only for tracks it has not seen. A first check of a
@@ -254,7 +276,7 @@ Writes happen sequentially, additions before removals. A service failure records
 the completed counts and stops. There is no distributed transaction or rollback
 across the service APIs. Check again after a failure rather than replaying the
 old preview. Concurrent edits during the apply operation cannot be locked at the
-music provider; avoid editing the following playlist while applying.
+music provider; avoid editing the playlist that is copied to while applying.
 
 ## Running and storage
 
@@ -278,10 +300,12 @@ The worker only needs to run for scheduled checks. Manual checks and applying
 previews work through the web UI without it. The original local-download daemon
 is independent of playlist-to-playlist sync.
 
-State, the last 100 results, account tokens, the decision model settings (`ai.json`), the library rules
-(`rules.json`), the YouTube request count (`quota.json`)
-and each pair's last snapshot and match history (`pairs/`) are stored under
-`CONFIG_DIR/bridge/`. Files use mode 0600; the directory uses 0700. Keep backups
+State, the last 100 results, account tokens, the decision model settings
+(`ai.json`), the library rules (`rules.json`), the YouTube request count
+(`quota.json`) and each synced playlist's last snapshot and match history
+(`pairs/`) are stored under `CONFIG_DIR/bridge/`. Files use mode 0600; the
+directory uses 0700. Whether agents may make changes is stored in
+`CONFIG_DIR/mcp.json`. Keep backups
 private. Disconnecting removes the local credential; revoke app access at the
 provider to invalidate the remote authorization too. All existing web UI
 authentication and cross-site-write protections apply to the new endpoints.
@@ -305,6 +329,6 @@ MusicKit authorization destinations under `music.apple.com` and `itunes.apple.co
 counts, preview-only reads, stale previews, sequential partial failures,
 single-use approval, private credential files and fail-closed locking, plus the
 library rules, search limits, suggested replacements, automatic applying and its removal limit, withdrawn
-entries, entry replacement, the comparison, and validation of the model's replies.
+tracks, track replacement, the comparison, and validation of the model's replies.
 The decision model has not been run against a live endpoint in these tests. Live
 account authorization and real remote writes require your own configured accounts.

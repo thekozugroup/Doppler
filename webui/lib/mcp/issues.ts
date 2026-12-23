@@ -1,11 +1,7 @@
 import { applyFailed } from '../bridge/outcome.ts'
-import {
-  additionReady,
-  providerName,
-  type Pair,
-  type Plan,
-  type Provider,
-} from '../bridge/types.ts'
+import { providerName, type Pair, type Plan, type Provider } from '../bridge/types.ts'
+import { toDecide, toReview } from '../entries.ts'
+import { formatCount } from '../format.ts'
 import type { CookieStatus, PlaylistView } from '../store.ts'
 
 /*
@@ -45,6 +41,47 @@ export interface IssueInput {
   pairs: Pair[]
   plans: Plan[]
   connections: Record<Provider, boolean>
+  /** Whether agents may record decisions and apply changes. Taken as true when left out. */
+  writes?: boolean
+}
+
+/**
+ * The sentences the web UI shows a person, reworded for an agent: what the
+ * person does with a button, the agent does with a tool.
+ */
+export const forAgent = (message: string): string =>
+  message
+    .replace(/Select Check now/g, 'Call check_sync')
+    .replace(/select Check now/g, 'call check_sync')
+    .replace(/Reload the page\./g, 'Call list_playlists.')
+
+/** The service's daily allowance is spent. Reconnecting does not help; waiting does. */
+const QUOTA = /daily request limit|daily search allowance|allowance is used up/i
+/** The connection itself was refused or has lapsed, so the person has to connect again. */
+const RECONNECT =
+  /\breconnect\b|\bconnect (apple music|youtube music) first\b|session expired|is not connected/i
+
+/** Who can act on a failed check, and how. */
+export function checkFailure(error: string): { actor: 'agent' | 'user'; next: string } {
+  if (QUOTA.test(error))
+    return {
+      actor: 'user',
+      next: 'Wait for the allowance to reset at midnight Pacific time, then call check_sync.',
+    }
+  if (RECONNECT.test(error))
+    return {
+      actor: 'user',
+      next: 'Ask the person to reconnect the service under Settings, Sync services.',
+    }
+  return { actor: 'agent', next: 'Call check_sync for this synced playlist to try again.' }
+}
+
+/** The changes of a pending plan in a few words, the same wherever an agent reads them. */
+export function reviewSummary(plan?: Plan): string {
+  const changes = toReview(plan)
+  if (!changes) return ''
+  const decide = toDecide(plan)
+  return `${formatCount(changes, 'change')}, ${decide === 0 ? 'none need' : decide === 1 ? '1 needs' : `${decide} need`} a decision`
 }
 
 /** Days before expiry from which the downloads sign-in is reported. */
@@ -53,6 +90,7 @@ const EXPIRING_DAYS = 14
 export function findIssues(input: IssueInput): SystemIssue[] {
   const issues: SystemIssue[] = []
   const { cookies } = input
+  const needsSwitch = input.writes === false ? ' (needs the switch under Settings → Agents)' : ''
   if (!input.downloaderAlive && input.playlists.length > 0)
     issues.push({
       kind: 'downloader_offline',
@@ -106,7 +144,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         severity: 'error',
         actor: signIn ? 'user' : 'agent',
         ...about,
-        message: `The last download of “${playlist.name}” failed${playlist.lastError ? `: ${playlist.lastError}` : '.'}`,
+        message: `The last download of “${playlist.name}” failed${playlist.lastError ? `: ${forAgent(playlist.lastError)}` : '.'}`,
         next: signIn
           ? 'Ask the person to upload a new cookies.txt under Settings, Apple Music sign-in. Trying again will not help.'
           : 'Call check_downloads for this url to try again, then get_status.',
@@ -131,32 +169,27 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         severity: 'error',
         actor: 'agent',
         ...about,
-        message: `Applying changes to “${pair.name}” failed: ${plan?.error}`,
-        next: 'Call check_sync for this pair to read both playlists again, then get_decisions.',
+        message: `Applying changes to “${pair.name}” failed: ${forAgent(plan?.error || '')}`,
+        next: 'Call check_sync for this synced playlist to read both playlists again, then get_decisions.',
       })
     else if (pair.error)
       issues.push({
         kind: 'sync_check_failed',
         severity: 'error',
-        actor: /reconnect|connect /i.test(pair.error) ? 'user' : 'agent',
+        ...checkFailure(pair.error),
         ...about,
-        message: `The last check of “${pair.name}” failed: ${pair.error}`,
-        next: /reconnect|connect /i.test(pair.error)
-          ? 'Ask the person to reconnect the service under Settings, Sync services.'
-          : 'Call check_sync for this pair to try again.',
+        message: `The last check of “${pair.name}” failed: ${forAgent(pair.error)}`,
       })
     if (plan?.state !== 'pending') continue
-    const undecided = plan.additions.filter((match) => !additionReady(match)).length
-    const problems = plan.issues?.length || 0
     const changes = plan.additions.length + plan.removals.length
-    if (undecided + problems > 0)
+    if (toDecide(plan) > 0)
       issues.push({
         kind: 'decisions_waiting',
         severity: 'warning',
         actor: 'user',
         ...about,
-        message: `“${pair.name}” has ${undecided + problems} ${undecided + problems === 1 ? 'track' : 'tracks'} waiting for a decision.`,
-        next: 'Call get_decisions, put each choice to the person, and record only the choices they approve with decide.',
+        message: `“${pair.name}” has ${reviewSummary(plan)}.`,
+        next: `Call get_decisions, put each choice to the person, and record only the choices they approve with decide${needsSwitch}.`,
       })
     else if (changes > 0)
       issues.push({
@@ -164,8 +197,8 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         severity: 'info',
         actor: 'user',
         ...about,
-        message: `“${pair.name}” has ${changes} ${changes === 1 ? 'change' : 'changes'} ready to apply.`,
-        next: 'Call get_decisions, show the person what would be added and removed, and call apply_changes only after they approve.',
+        message: `“${pair.name}” has ${reviewSummary(plan)}. They are ready to apply.`,
+        next: `Call get_decisions, show the person what would be added and removed, and call apply_changes only after they approve${needsSwitch}.`,
       })
   }
   return issues

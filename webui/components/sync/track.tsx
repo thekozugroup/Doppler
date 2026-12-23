@@ -41,6 +41,9 @@ export function VerdictNote({ verdict }: { verdict?: Verdict }) {
         {verdict.status === 'verified'
           ? `Follows your rules, says the decision model${original ? ` (${original})` : ''}`
           : 'Passed the built-in checks'}
+        {verdict.cleared?.length
+          ? `. The built-in checks had flagged: ${verdict.cleared.join(', ').toLowerCase()}`
+          : null}
       </span>
     </p>
   )

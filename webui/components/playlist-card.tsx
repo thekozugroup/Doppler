@@ -35,10 +35,10 @@ export function PlaylistCard({ entry, offline }: { entry: Entry; offline: boolea
       >
         <Artwork src={entry.artwork} className="size-14 sm:size-16" morph={entry.href} />
         <span className="min-w-0">
-          <span className="block truncate text-callout">{entry.name}</span>
+          <span className="card-title">{entry.name}</span>
           <span className="card-facts">
             {pair ? (
-              <span className="inline-flex items-center gap-1.5" translate="no">
+              <span className="inline-flex flex-wrap items-center gap-x-1.5" translate="no">
                 {providerName(pair.source)}
                 <ArrowRight className="size-3" aria-label="to" />
                 {providerName(otherProvider(pair.source))}
