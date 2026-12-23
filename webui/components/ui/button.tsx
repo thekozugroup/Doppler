@@ -32,7 +32,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary-hover',
+        // Held, the main action is a grey button with readable words, not a faded one:
+        // it is the button a person looks for, and the note beside it says why it waits.
+        default:
+          'bg-primary text-primary-foreground hover:bg-primary-hover aria-disabled:not-aria-busy:bg-secondary aria-disabled:not-aria-busy:text-muted-foreground aria-disabled:not-aria-busy:opacity-100',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary-hover',
         ghost: 'text-foreground hover:bg-accent',
         destructive: 'bg-destructive-fill text-destructive-foreground hover:opacity-90',
@@ -81,7 +84,12 @@ function Button({
   // exactly one child to merge with.
   if (asChild) {
     return (
-      <Slot className={classes} aria-disabled={inactive || undefined} {...props}>
+      <Slot
+        className={classes}
+        data-variant={variant ?? 'default'}
+        aria-disabled={inactive || undefined}
+        {...props}
+      >
         {children}
       </Slot>
     )

@@ -37,3 +37,18 @@ export function explain(error: unknown, fallback: string): string {
   if (code && /^E[A-Z]+$/.test(code)) return fallback
   return error.message || fallback
 }
+
+/**
+ * A request body as an object, or null when it is not JSON or not an object.
+ * The caller then answers with a sentence instead of failing on the parse.
+ */
+export function parseAction(raw: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(raw)
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}

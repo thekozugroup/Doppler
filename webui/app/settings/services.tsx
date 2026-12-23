@@ -86,9 +86,7 @@ export function StatusGroup() {
             }
           >
             <Button asChild variant="ghost" size="sm">
-              <Link href="/activity">
-                Open log<span className="sr-only"> of the downloader</span>
-              </Link>
+              <Link href="/activity">Open Activity</Link>
             </Button>
           </Row>
           {data ? (
@@ -119,7 +117,7 @@ export function StatusGroup() {
 
 type Panel = { kind: 'connect'; provider: Provider } | { kind: 'verifier' } | { kind: 'rules' }
 
-/** The connections playlist sync works through, the library rules and the decision model. */
+/** The accounts playlist sync uses, then the library rules and the decision model. */
 export function ServicesGroup() {
   const { snapshot, error } = useBridge(true)
   const [panel, setPanel] = React.useState<Panel | null>(null)
@@ -140,59 +138,69 @@ export function ServicesGroup() {
   }
 
   return (
-    <SettingGroup
-      id="services"
-      title="Sync services"
-      description="Playlist sync reads and changes playlists through these connections. The library rules say which recordings belong; the decision model is optional and applies them where the built-in checks cannot."
-    >
-      {!snapshot && error ? (
-        <div role="alert" className="py-3.5">
-          <p className="form-error">{error}</p>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="mt-3"
-            onClick={() => void refreshBridge().then(restoreLostFocus)}
-          >
-            Try again
-          </Button>
-        </div>
-      ) : !snapshot ? (
-        <Skeleton className="my-3 h-36" />
-      ) : (
-        <>
-          {error ? (
-            <p role="alert" className="row-error py-2">
-              Not updating. {whileRetrying(error)}
-            </p>
-          ) : null}
-          {(['apple', 'youtube'] as const).map((provider) => {
-            const connected = snapshot.connections[provider]
-            return (
-              <Row
-                key={provider}
-                name={providerName(provider)}
-                tone={connected ? 'status-ok' : ''}
-                state={
-                  !connected
-                    ? 'Not connected'
-                    : provider === 'youtube' && snapshot.youtubeQuota.used > 0
-                      ? // One search costs 100 of Google's daily units, so the count says how many are left.
-                        `Connected · about ${Math.max(0, Math.floor((snapshot.youtubeQuota.limit - snapshot.youtubeQuota.used) / 100))} searches left today`
-                      : 'Connected'
-                }
-              >
-                <Button
-                  variant={connected ? 'ghost' : 'secondary'}
-                  size="sm"
-                  aria-label={`${connected ? 'Manage' : 'Connect'} ${providerName(provider)}`}
-                  onClick={() => setPanel({ kind: 'connect', provider })}
+    <>
+      <SettingGroup
+        id="services"
+        title="Sync services"
+        description="The accounts playlist sync uses."
+      >
+        {!snapshot && error ? (
+          <div role="alert" className="py-3.5">
+            <p className="form-error">{error}</p>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-3"
+              onClick={() => void refreshBridge().then(restoreLostFocus)}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : !snapshot ? (
+          <Skeleton className="my-3 h-36" />
+        ) : (
+          <>
+            {error ? (
+              <p role="alert" className="row-error py-2">
+                Not updating. {whileRetrying(error)}
+              </p>
+            ) : null}
+            {(['apple', 'youtube'] as const).map((provider) => {
+              const connected = snapshot.connections[provider]
+              return (
+                <Row
+                  key={provider}
+                  name={providerName(provider)}
+                  tone={connected ? 'status-ok' : ''}
+                  state={
+                    !connected
+                      ? 'Not connected'
+                      : provider === 'youtube' && snapshot.youtubeQuota.used > 0
+                        ? // One search costs 100 of Google's daily units, so the count says how many are left.
+                          `Connected · about ${Math.max(0, Math.floor((snapshot.youtubeQuota.limit - snapshot.youtubeQuota.used) / 100))} searches left today`
+                        : 'Connected'
+                  }
                 >
-                  {connected ? 'Manage' : 'Connect'}
-                </Button>
-              </Row>
-            )
-          })}
+                  <Button
+                    variant={connected ? 'ghost' : 'secondary'}
+                    size="sm"
+                    aria-label={`${connected ? 'Disconnect' : 'Connect'} ${providerName(provider)}`}
+                    onClick={() => setPanel({ kind: 'connect', provider })}
+                  >
+                    {connected ? 'Disconnect' : 'Connect'}
+                  </Button>
+                </Row>
+              )
+            })}
+          </>
+        )}
+      </SettingGroup>
+      {snapshot ? (
+        <SettingGroup
+          id="rules"
+          title="Rules"
+          description="The library rules say which recordings are flagged. The decision model is optional and applies them where the built-in checks cannot."
+        >
           <Row name="Library rules" tone="" state={describeRules(snapshot.rules)}>
             <Button
               variant="ghost"
@@ -206,19 +214,19 @@ export function ServicesGroup() {
           <Row
             name="Decision model"
             tone={snapshot.ai.enabled ? 'status-ok' : ''}
-            state={snapshot.ai.enabled ? snapshot.ai.model : 'Off. Built-in checks only'}
+            state={snapshot.ai.enabled ? `On · ${snapshot.ai.model}` : 'Off'}
           >
             <Button
               variant={snapshot.ai.baseUrl ? 'ghost' : 'secondary'}
               size="sm"
-              aria-label={`${snapshot.ai.baseUrl ? 'Manage' : 'Set up'} decision model`}
+              aria-label={`${snapshot.ai.baseUrl ? 'Edit' : 'Set up'} decision model`}
               onClick={() => setPanel({ kind: 'verifier' })}
             >
-              {snapshot.ai.baseUrl ? 'Manage' : 'Set up'}
+              {snapshot.ai.baseUrl ? 'Edit' : 'Set up'}
             </Button>
           </Row>
-        </>
-      )}
+        </SettingGroup>
+      ) : null}
 
       {panel?.kind === 'connect' && snapshot ? (
         <ConnectionPanel
@@ -251,7 +259,7 @@ export function ServicesGroup() {
           onSaved={() => saved('Rules saved. They apply from the next check of each playlist.')}
         />
       ) : null}
-    </SettingGroup>
+    </>
   )
 }
 
@@ -304,7 +312,7 @@ export function AgentsGroup() {
     <SettingGroup
       id="agents"
       title="Agents"
-      description="An AI agent can connect over MCP to check on the system, retry failed downloads and checks, and bring you the tracks that need a decision."
+      description="An AI agent can connect over MCP to check on the system, retry failed downloads and checks, and list the tracks you have to decide on."
     >
       <div className="connection">
         <div className="min-w-0 flex-1">
@@ -323,6 +331,8 @@ export function AgentsGroup() {
         <Button
           variant="ghost"
           size="sm"
+          // The name stays what the button does; that it was done is announced beside it.
+          aria-label="Copy MCP address"
           onClick={() => {
             void navigator.clipboard?.writeText(address).then(() => {
               setCopied(true)
@@ -330,9 +340,11 @@ export function AgentsGroup() {
             })
           }}
         >
-          <span role="status">{copied ? 'Copied' : 'Copy'}</span>
-          <span className="sr-only"> MCP address</span>
+          {copied ? 'Copied' : 'Copy'}
         </Button>
+        <span role="status" className="sr-only">
+          {copied ? 'Copied' : ''}
+        </span>
       </div>
       {loadError ? (
         <div role="alert" className="py-3.5">

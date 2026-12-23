@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  poweredByHeader: false,
   output: 'standalone',
 
   // This is an admin panel for a service on someone's home network. The

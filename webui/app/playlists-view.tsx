@@ -25,7 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
 import { actionError, api, whileRetrying } from '@/lib/api'
-import { buildEntries, entryStatus } from '@/lib/entries'
+import { attentionCount, buildEntries, entryStatus } from '@/lib/entries'
 import { restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatEvery } from '@/lib/format'
 import { arrived } from '@/lib/morph'
@@ -92,7 +92,7 @@ function AddDialog({
         <DialogHeader>
           <DialogTitle>Add a playlist</DialogTitle>
           <DialogDescription>
-            Download a playlist from Apple Music, or keep two playlists the same on Apple Music and
+            Download a playlist from Apple Music, or sync two playlists between Apple Music and
             YouTube Music.
           </DialogDescription>
         </DialogHeader>
@@ -140,7 +140,7 @@ function AddDialog({
               <p className="text-subhead">Sync two playlists</p>
               <p className="form-help mt-0.5">
                 {canSync ? (
-                  'Choose a playlist on each service. They are compared every hour.'
+                  'Choose a playlist on each service. They are checked every hour.'
                 ) : (
                   <>
                     Connect Apple Music and YouTube Music in{' '}
@@ -183,7 +183,7 @@ export function PlaylistsPage() {
       (a, b) => Number(entryStatus(b).attention) - Number(entryStatus(a).attention),
     )
   }, [data, snapshot])
-  const attention = entries.filter((entry) => entryStatus(entry).attention).length
+  const attention = attentionCount(entries)
   const downloads = data?.playlists.length ?? 0
   // Each list comes from its own request. The page waits for the first answer of both.
   const pending = (loading && !error) || (!snapshot && !bridge.error)
@@ -217,15 +217,23 @@ export function PlaylistsPage() {
           entries.length > 0 && data ? (
             <span className="tnum">
               {formatCount(entries.length, 'playlist')}
-              {attention > 0 ? ` · ${attention} need attention, listed first` : ''}
+              {attention > 0
+                ? ` · ${attention} ${attention === 1 ? 'needs' : 'need'} attention, listed first`
+                : ''}
               {downloads > 0 ? ` · downloads checked ${formatEvery(data.settings.frequency)}` : ''}
             </span>
-          ) : undefined
+          ) : (
+            // Holds the line before the first answer, so the text does not push the page down
+            // when it arrives.
+            <span aria-hidden="true">{'\u00a0'}</span>
+          )
         }
       >
         <div className="flex flex-wrap gap-2">
-          {downloads > 0 ? (
-            <Button variant="secondary" onClick={checkAll} pending={checking}>
+          {/* In place before the first answer, and inactive until then, so the header does not
+              change size when the answer arrives. Removed only when nothing is downloaded. */}
+          {!data || downloads > 0 ? (
+            <Button variant="secondary" onClick={checkAll} pending={checking} busy={!data}>
               {checking ? null : <Refresh />}
               {checking ? 'Checking…' : 'Check downloads now'}
             </Button>
@@ -253,7 +261,9 @@ export function PlaylistsPage() {
           </p>
         ) : null}
 
-        {pending && !entries.length ? (
+        {/* Nothing is drawn here before the first status answer: only then is it known
+            whether a notice goes above the list, and a list drawn earlier would be pushed down. */}
+        {loading ? null : pending && !entries.length ? (
           <ul className="card-list" aria-hidden="true">
             {Array.from({ length: 3 }, (_, i) => (
               <li key={i}>
@@ -277,8 +287,8 @@ export function PlaylistsPage() {
             <p className="empty-title">No playlists yet</p>
             <p>
               Add an Apple Music playlist to download it as audio files and an <code>.m3u8</code>{' '}
-              file your music server can read, or keep two playlists the same on Apple Music and
-              YouTube Music.
+              file your music server can read, or sync two playlists between Apple Music and YouTube
+              Music.
             </p>
             <Button onClick={() => setPanel('add')}>
               <Plus />
@@ -317,7 +327,7 @@ export function PlaylistsPage() {
           onSaved={(_text, createdId) => {
             setPanel(null)
             void refreshBridge().then(() => {
-              // A new pair shows nothing useful until it has been checked once,
+              // A new sync shows nothing useful until it has been checked once,
               // so its page is opened and the first check starts there.
               if (createdId) router.push(`/playlist?pair=${encodeURIComponent(createdId)}&new=1`)
             })

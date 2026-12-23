@@ -296,7 +296,8 @@ test('replacing a withdrawn entry adds in place, removes the dead one and re-che
     source.records.map((t) => t.id),
     ['one-new', 'two'],
   )
-  assert.equal(result.plan.issues?.length, 0)
+  assert.equal(result.recheckFailed, undefined)
+  assert.equal(result.plan?.issues?.length, 0)
   assert.equal(result.manualRemoval, false)
 })
 test('playlist entries that are not the original release are listed, and can be kept', async () => {

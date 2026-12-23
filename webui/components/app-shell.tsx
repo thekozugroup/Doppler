@@ -7,7 +7,7 @@ import { usePathname } from 'next/navigation'
 import { Activity, Playlist, Settings } from '@/components/icons'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { pairsToReview, useBridge } from '@/hooks/use-bridge'
+import { playlistsWaiting, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
 import { formatCount } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -42,7 +42,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 function Frame({ pathname, children }: { pathname: string; children: React.ReactNode }) {
   // Marked in the navigation, so any screen says whether a playlist needs a visit.
-  const toReview = pairsToReview(useBridge().snapshot)
+  const toReview = playlistsWaiting(useBridge().snapshot, useStatus().data?.playlists)
   const isActive = (item: (typeof NAV)[number]) =>
     [item.href, ...item.also].some((href) =>
       href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`),
@@ -146,7 +146,9 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                     <span>
                       {item.label}
                       {item.href === '/' && toReview > 0 ? (
-                        <span className="sr-only">, {toReview} to review</span>
+                        <span className="sr-only">
+                          , {toReview} {toReview === 1 ? 'needs' : 'need'} attention
+                        </span>
                       ) : null}
                     </span>
                   </Link>
@@ -165,7 +167,7 @@ function ReviewMark({ count }: { count: number }) {
   return (
     <span className="nav-count">
       {count}
-      <span className="sr-only"> to review</span>
+      <span className="sr-only"> {count === 1 ? 'needs' : 'need'} attention</span>
     </span>
   )
 }
@@ -206,21 +208,35 @@ function DownloaderStatus() {
     }
   }
 
+  // A change of status is said once, then the words are taken away again: the
+  // link beside this already holds them, and they are not to be read twice.
+  const [said, setSaid] = React.useState('')
+  const shown = React.useRef(label)
+  React.useEffect(() => {
+    if (shown.current === label) return
+    shown.current = label
+    setSaid(label)
+    const timer = setTimeout(() => setSaid(''), 5000)
+    return () => clearTimeout(timer)
+  }, [label])
+
   return (
     <>
       <Link
         href={target.href}
+        // One sentence each, with no stray space before the full stop.
+        aria-label={`${label.replace(/…$/, '')}. Open ${target.name}.`}
         className={cn(
-          'status status-center min-h-8 min-w-0 rounded-sm px-2.5 hover:bg-accent pointer-coarse:min-h-11',
+          // As wide as “Downloader ready” from the start, so the first answer does not resize it.
+          'status status-center min-h-8 min-w-[9.5rem] rounded-sm px-2.5 hover:bg-accent pointer-coarse:min-h-11',
           tone,
         )}
       >
         <span className="truncate">{label}</span>
-        <span className="sr-only">. Open {target.name}.</span>
       </Link>
       {/* Changes are announced from outside the link, so its name stays its text. */}
       <span role="status" className="sr-only">
-        {label}
+        {said}
       </span>
     </>
   )

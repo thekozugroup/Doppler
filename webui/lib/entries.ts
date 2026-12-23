@@ -5,8 +5,8 @@ import { formatCount } from './format.ts'
 import type { PlaylistView } from './store.ts'
 
 /*
- * What the Playlists page lists. A playlist can be downloaded, kept the same
- * on both services, or both. A sync pair and the download of its Apple Music
+ * What the Playlists page lists. A playlist can be downloaded, synced between
+ * the two services, or both. A sync and the download of its Apple Music
  * playlist are one playlist to the person, so they are one entry.
  */
 export interface Entry {
@@ -64,7 +64,7 @@ export function findEntry(
   return entries.find((entry) => entry.playlist && canonicalKey(entry.playlist.url) === key)
 }
 
-/** Changes and problems waiting for a decision or an apply. */
+/** Changes and problems of a check that is still waiting. Zero means there is nothing to show. */
 export const toReview = (plan?: Plan) =>
   plan?.state === 'pending'
     ? plan.additions.length + plan.removals.length + (plan.issues?.length || 0)
@@ -76,11 +76,56 @@ export const toDecide = (plan?: Plan) =>
     ? plan.additions.filter((match) => !additionReady(match)).length + (plan.issues?.length || 0)
     : 0
 
+/**
+ * Whether the following service cannot make the removals of this check. The
+ * engine sets `blocked` on a check exactly when it lists removals and the
+ * provider it would write to has `canRemove` false.
+ */
+export const removalsByHand = (plan?: Plan) =>
+  Boolean(plan?.state === 'pending' && plan.blocked && plan.removals.length)
+
+/** What Apply would write: additions with a recording nothing is in doubt about, and removals the service can make. */
+export function readyToApply(plan?: Plan): { additions: number; removals: number } {
+  if (plan?.state !== 'pending') return { additions: 0, removals: 0 }
+  return {
+    additions: plan.additions.filter(additionReady).length,
+    removals: removalsByHand(plan) ? 0 : plan.removals.length,
+  }
+}
+
+/** The one line that says what is waiting: "4 to decide · 2 ready to apply". Empty when nothing is. */
+export function waitingLabel(plan?: Plan): string {
+  const ready = readyToApply(plan)
+  const decide = toDecide(plan)
+  const byHand = removalsByHand(plan) ? plan!.removals.length : 0
+  return [
+    decide ? `${decide} to decide` : '',
+    ready.additions + ready.removals ? `${ready.additions + ready.removals} ready to apply` : '',
+    byHand ? `${byHand} to remove yourself` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** The Apply button, naming exactly what it writes: "Apply 2 additions and 1 removal". */
+export function applyLabel(plan?: Plan): string {
+  const ready = readyToApply(plan)
+  const parts = [
+    ready.additions ? formatCount(ready.additions, 'addition') : '',
+    ready.removals ? formatCount(ready.removals, 'removal') : '',
+  ].filter(Boolean)
+  return parts.length ? `Apply ${parts.join(' and ')}` : 'Apply'
+}
+
 export interface EntryStatus {
   /** One of the `status-*` classes, or empty for no colour. */
   tone: '' | 'status-ok' | 'status-warn' | 'status-bad' | 'status-busy'
   label: string
-  /** Whether the entry is waiting for the person. */
+  /**
+   * Whether the playlist is waiting for the person. True exactly when the
+   * tone is a warning or a failure: both are used only for something the
+   * person can act on, on this playlist's page.
+   */
   attention: boolean
 }
 
@@ -95,16 +140,12 @@ export function entryStatus(entry: Entry, downloaderOffline = false): EntryStatu
     }
   if (playlist?.status === 'failed')
     return { tone: 'status-bad', label: 'Last download failed', attention: true }
-  const waiting = toReview(plan)
-  if (waiting)
-    return {
-      tone: 'status-warn',
-      label: `${formatCount(waiting, 'change')} to review`,
-      attention: true,
-    }
+  const waiting = waitingLabel(plan)
+  if (waiting) return { tone: 'status-warn', label: waiting, attention: true }
   if (playlist?.status === 'running')
     return downloaderOffline
-      ? { tone: 'status-warn', label: 'Download interrupted', attention: false }
+      ? // The downloader being offline is said once, by the notice above the list.
+        { tone: '', label: 'Download interrupted', attention: false }
       : {
           tone: 'status-busy',
           label: playlist.progress?.total
@@ -112,11 +153,41 @@ export function entryStatus(entry: Entry, downloaderOffline = false): EntryStatu
             : 'Downloading',
           attention: false,
         }
+  // Tracks Apple does not offer: nothing the person can do about them here.
   if (playlist?.status === 'partial')
-    return { tone: 'status-warn', label: 'Some tracks missing', attention: false }
+    return { tone: '', label: 'Some tracks missing', attention: false }
   if (pair && !pair.checkedAt) return { tone: '', label: 'Not checked yet', attention: false }
   if (pair && !pair.enabled) return { tone: '', label: 'Hourly checks paused', attention: false }
   if (!pair && playlist?.status === 'idle')
     return { tone: '', label: 'Waiting for first download', attention: false }
   return { tone: 'status-ok', label: pair ? 'In sync' : 'Up to date', attention: false }
+}
+
+/** Playlists waiting for the person: the number on the Playlists page and in the navigation. */
+export const attentionCount = (entries: Entry[]) =>
+  entries.filter((entry) => entryStatus(entry).attention).length
+
+/** Whether an error is fixed by connecting a service again, so the link to Sync services belongs beside it. */
+export const mentionsReconnect = (text?: string | null) =>
+  /reconnect|not connected|connect (apple|youtube)/i.test(text || '')
+
+/** The choices of a sync in one line, for the closed Options group: "Additions and removals · you review everything · library rules on". */
+export function optionsSummary(options: {
+  mode: 'add' | 'mirror'
+  auto: 'off' | 'additions' | 'all'
+  rules: boolean
+  download: boolean
+}): string {
+  return [
+    options.mode === 'mirror' ? 'Additions and removals' : 'Additions only',
+    options.auto === 'all'
+      ? 'added and removed automatically'
+      : options.auto === 'additions'
+        ? 'verified tracks added automatically'
+        : 'you review everything',
+    `library rules ${options.rules ? 'on' : 'off'}`,
+    options.download ? 'Apple Music playlist downloaded' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }

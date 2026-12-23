@@ -15,7 +15,7 @@ export default function PageError({ reset }: { error: Error; reset: () => void }
         <p className="empty-title">Something in the page failed while it was being drawn</p>
         <p>
           Nothing was changed. Try again, or open another page from the navigation. If it keeps
-          happening, the activity log may show the cause.
+          happening, Activity may show the cause.
         </p>
         <Button variant="secondary" onClick={reset}>
           Try again

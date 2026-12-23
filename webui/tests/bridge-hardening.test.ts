@@ -1,0 +1,1036 @@
+import { after, afterEach, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import type { Pair, Track } from '../lib/bridge/types.ts'
+import type { MusicProvider } from '../lib/bridge/providers.ts'
+import type { AiItem, AiResult } from '../lib/bridge/ai.ts'
+
+const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gamdl-hardening-'))
+process.env.CONFIG_DIR = directory
+// Retries wait no time at all under test.
+process.env.NODE_ENV = 'test'
+process.env.GOOGLE_CLIENT_ID = 'client'
+process.env.GOOGLE_CLIENT_SECRET = 'secret'
+delete process.env.YOUTUBE_DAILY_QUOTA
+const engine = await import('../lib/bridge/engine.ts')
+const storage = await import('../lib/bridge/storage.ts')
+const providers = await import('../lib/bridge/providers.ts')
+const ai = await import('../lib/bridge/ai.ts')
+const { normalize } = await import('../lib/bridge/matching.ts')
+const { cleanRules, DEFAULT_RULES } = await import('../lib/bridge/rules.ts')
+const { parseAction } = await import('../lib/bridge/errors.ts')
+const { AppleProvider, YoutubeProvider, QuotaError } = providers
+const { readState, saveState, readMemory, saveMemory, readQuota, spendQuota, locked } = storage
+
+const bridge = path.join(directory, 'bridge')
+const lock = path.join(bridge, '.operation-lock')
+const originalFetch = globalThis.fetch
+afterEach(() => {
+  globalThis.fetch = originalFetch
+})
+after(async () => {
+  await fs.rm(directory, { recursive: true, force: true })
+})
+
+const pair: Pair = {
+  id: 'pair',
+  name: 'Mix',
+  source: 'apple',
+  sourceId: 'source',
+  destinationId: 'destination',
+  sourceName: 'Mix',
+  destinationName: 'Mix',
+  mode: 'mirror',
+  interval: 3600,
+  enabled: true,
+}
+const track = (id: string, title = id, extra: Partial<Track> = {}): Track => ({
+  id,
+  title,
+  artist: 'Artist',
+  ...extra,
+})
+class Fake implements MusicProvider {
+  records: Track[]
+  catalog: Track[]
+  searches: string[] = []
+  added: Array<{ id: string; position?: number }> = []
+  removed: string[] = []
+  canRemove = true
+  freeSearch = false
+  /** Searches allowed before the service stops answering. */
+  failSearchAfter = Infinity
+  /** The service stops listing playlists once something was added. */
+  failTracksAfterAdd = false
+  private broken = false
+  constructor(records: Track[], catalog: Track[] = []) {
+    this.records = records
+    this.catalog = catalog
+  }
+  async listPlaylists() {
+    return []
+  }
+  async tracks() {
+    if (this.broken)
+      throw new Error('YouTube Music could not be reached. Check the connection, then try again.')
+    return this.records.map((item) => ({ ...item }))
+  }
+  async search(source: Track) {
+    if (this.searches.length >= this.failSearchAfter)
+      throw new Error('YouTube Music could not be reached. Check the connection, then try again.')
+    this.searches.push(source.id)
+    return this.catalog.filter((item) => normalize(item.title) === normalize(source.title))
+  }
+  async searchText() {
+    return []
+  }
+  async add(_id: string, target: Track, position?: number) {
+    this.added.push({ id: target.id, position })
+    const entry = { ...target, entryId: `entry-${target.id}` }
+    if (position === undefined) this.records.push(entry)
+    else this.records.splice(position, 0, entry)
+    if (this.failTracksAfterAdd) this.broken = true
+  }
+  async remove(_id: string, target: Track) {
+    this.removed.push(target.entryId || target.id)
+    this.records = this.records.filter((item) => item.entryId !== target.entryId)
+  }
+}
+const factoryFor = (source: Fake, destination: Fake) => async (provider: string) =>
+  provider === pair.source ? source : destination
+const save = (overrides: Partial<Pair> = {}) =>
+  saveState({ pairs: [{ ...pair, ...overrides }], plans: [], events: [] })
+const model = { enabled: true, preset: 'custom', baseUrl: 'http://model', model: 'm', apiKey: '' }
+beforeEach(async () => {
+  await fs.rm(bridge, { recursive: true, force: true })
+  await save()
+})
+
+// --- Engine ------------------------------------------------------------------
+
+test('a recording a person chose and kept is not moved by the decision model', async () => {
+  const source = new Fake([track('one')])
+  const destination = new Fake(
+    [],
+    [
+      track('hits', 'one', { album: 'Greatest Hits' }),
+      track('orig', 'one', { album: 'First', releaseDate: '1980' }),
+      track('alt', 'one', { album: 'Second', releaseDate: '1981' }),
+    ],
+  )
+  const factory = factoryFor(source, destination)
+  let plan = await engine.previewPair(pair.id, factory)
+  plan = await engine.resolveMatch(plan.id, 'one', 'hits', 0)
+  plan = await engine.acceptMatch(plan.id, 'one', 0)
+  assert.equal(plan.additions[0].target?.id, 'hits')
+  const doubting = async (items: AiItem[]): Promise<AiResult[]> =>
+    items.map((item) => ({
+      status: 'suspect',
+      by: 'model',
+      issues: ['Compilation album'],
+      pick: item.candidates.findIndex((candidate) => candidate.id === 'alt'),
+    }))
+  const state = await readState()
+  const checked = await engine.analyse(state.pairs[0], source, destination, {
+    memory: await readMemory(pair.id),
+    ai: model,
+    verify: doubting,
+    rules: DEFAULT_RULES,
+  })
+  const [match] = checked.plan.additions
+  assert.equal(match.target?.id, 'hits')
+  assert.equal(match.pickedByModel, undefined)
+  // The model's doubt is still shown, and the person's decision still stands.
+  assert.equal(match.verdict?.status, 'suspect')
+  assert.equal(match.verdict?.by, 'model')
+  assert.equal(match.verdict?.accepted, true)
+
+  // A choice alone, without keeping it, also stays where the person put it.
+  const chosenOnly = await engine.analyse(
+    { ...state.pairs[0], accepted: [] },
+    source,
+    destination,
+    { memory: await readMemory(pair.id), ai: model, verify: doubting, rules: DEFAULT_RULES },
+  )
+  assert.equal(chosenOnly.plan.additions[0].target?.id, 'hits')
+  assert.equal(chosenOnly.plan.additions[0].verdict?.accepted, undefined)
+
+  // Where nobody chose, the model may still move the match.
+  const untouched = await engine.analyse({ ...pair }, source, destination, {
+    ai: model,
+    verify: doubting,
+    rules: DEFAULT_RULES,
+  })
+  assert.equal(untouched.plan.additions[0].target?.id, 'alt')
+  assert.equal(untouched.plan.additions[0].pickedByModel, true)
+})
+
+test('applying keeps the identity of a withdrawn destination entry', async () => {
+  const source = new Fake([track('a', 'Alpha'), track('b', 'Beta')])
+  const destination = new Fake([track('ya', 'Alpha', { entryId: 'e1' })], [track('yb', 'Beta')])
+  const factory = factoryFor(source, destination)
+  await engine.previewPair(pair.id, factory)
+  // The service withdraws the entry, the way YouTube reports it.
+  destination.records[0] = {
+    id: 'ya',
+    title: 'Deleted video',
+    artist: '',
+    entryId: 'e1',
+    unavailable: true,
+  }
+  let plan = await engine.previewPair(pair.id, factory)
+  assert.deepEqual(
+    plan.additions.map((match) => match.source.title),
+    ['Beta'],
+  )
+  await engine.applyPlan(plan.id, factory)
+  const kept = (await readMemory(pair.id)).destination[0]
+  assert.deepEqual([kept.title, kept.entryId, kept.unavailable], ['Alpha', 'e1', true])
+  plan = await engine.previewPair(pair.id, factory)
+  assert.deepEqual(plan.additions, [])
+  assert.deepEqual(plan.removals, [])
+  assert.deepEqual(
+    plan.issues?.map((issue) => [issue.kind, issue.was?.title]),
+    [['unavailable', 'Alpha']],
+  )
+})
+
+test('an automatic mirror never empties the destination', async () => {
+  await save({ auto: 'all' })
+  const five = [1, 2, 3, 4, 5].map((n) => track(`y${n}`, `T${n}`, { entryId: `e${n}` }))
+  // The source reads empty.
+  let destination = new Fake(five.map((item) => ({ ...item })))
+  await engine.runScheduled(pair.id, factoryFor(new Fake([]), destination))
+  assert.deepEqual(destination.removed, [])
+  assert.equal((await readState()).plans[0].removals.length, 5)
+  // The source holds other tracks only, so every destination entry would go.
+  await save({ auto: 'all' })
+  destination = new Fake(five.map((item) => ({ ...item })))
+  await engine.runScheduled(pair.id, factoryFor(new Fake([track('new')]), destination))
+  assert.deepEqual(destination.removed, [])
+  // A person may still apply those removals after reading them.
+  const plan = (await readState()).plans[0]
+  await engine.skipMatch(plan.id, 'new', 0)
+  const reviewed = (await readState()).plans[0]
+  await engine.applyPlan(reviewed.id, factoryFor(new Fake([track('new')]), destination))
+  assert.equal(destination.removed.length, 5)
+  // With something in common, a small automatic removal still happens.
+  await save({ auto: 'all' })
+  destination = new Fake(five.map((item) => ({ ...item })))
+  await engine.runScheduled(pair.id, factoryFor(new Fake([track('s1', 'T1')]), destination))
+  assert.deepEqual(destination.removed, ['e2', 'e3', 'e4', 'e5'])
+})
+
+test('a check that fails midway keeps the searches it made', async () => {
+  const source = new Fake([track('a'), track('b'), track('c')])
+  const destination = new Fake([], [track('ya', 'a'), track('yb', 'b'), track('yc', 'c')])
+  destination.failSearchAfter = 2
+  const factory = factoryFor(source, destination)
+  await assert.rejects(engine.previewPair(pair.id, factory), /could not be reached/)
+  assert.deepEqual(Object.keys((await readMemory(pair.id)).searches || {}).sort(), ['a', 'b'])
+  destination.failSearchAfter = Infinity
+  const plan = await engine.previewPair(pair.id, factory)
+  assert.deepEqual(destination.searches, ['a', 'b', 'c'])
+  assert.deepEqual(
+    plan.additions.map((match) => match.target?.id),
+    ['ya', 'yb', 'yc'],
+  )
+})
+
+test('a saved search is used for seven days and made again after that', async () => {
+  const source = new Fake([track('a')])
+  const destination = new Fake([], [track('ya', 'a'), track('yb', 'a')])
+  const factory = factoryFor(source, destination)
+  await engine.previewPair(pair.id, factory)
+  await engine.previewPair(pair.id, factory)
+  assert.equal(destination.searches.length, 1)
+  const age = async (days: number) => {
+    const memory = await readMemory(pair.id)
+    memory.searches!.a.at = new Date(Date.now() - days * 24 * 3600_000).toISOString()
+    await saveMemory(pair.id, memory)
+  }
+  await age(6.9)
+  await engine.previewPair(pair.id, factory)
+  assert.equal(destination.searches.length, 1)
+  await age(7.1)
+  await engine.previewPair(pair.id, factory)
+  assert.equal(destination.searches.length, 2)
+})
+
+test('the same recording listed twice is searched for once', async () => {
+  const source = new Fake([track('a'), track('a')])
+  const destination = new Fake([], [track('ya', 'a')])
+  const plan = await engine.previewPair(pair.id, factoryFor(source, destination))
+  assert.deepEqual(destination.searches, ['a'])
+  assert.equal(plan.additions.length, 2)
+  assert.deepEqual(
+    plan.additions.map((match) => match.target?.id),
+    ['ya', 'ya'],
+  )
+})
+
+test('the decision model is sent at most sixty recordings a check, and the rest later', async () => {
+  const seventy = Array.from({ length: 70 }, (_, n) => track(`t${n}`, `Title ${n}`))
+  const source = new Fake(seventy)
+  const destination = new Fake(seventy.map((item) => ({ ...item, entryId: `e-${item.id}` })))
+  const sizes: number[] = []
+  const verify = async (items: AiItem[]): Promise<AiResult[]> => {
+    sizes.push(items.length)
+    return items.map(() => ({ status: 'verified', by: 'model', issues: [] }))
+  }
+  let memory = await readMemory(pair.id)
+  for (let round = 0; round < 4; round++)
+    memory = (
+      await engine.analyse(pair, source, destination, {
+        memory,
+        ai: model,
+        verify,
+        rules: DEFAULT_RULES,
+      })
+    ).memory
+  // 140 playlist entries: sixty, sixty, twenty, then nothing left to ask.
+  assert.deepEqual(sizes, [60, 60, 20, 0])
+  assert.equal(Object.keys(memory.verdicts).length, 140)
+
+  // More additions than the budget: the first sixty are asked about, the
+  // others keep the verdict of the built-in checks.
+  const many = Array.from({ length: 65 }, (_, n) => track(`s${n}`, `New ${n}`))
+  const catalog = many.map((item) => track(`c-${item.id}`, item.title))
+  sizes.length = 0
+  const { plan } = await engine.analyse(pair, new Fake(many), new Fake([], catalog), {
+    ai: model,
+    verify,
+    rules: DEFAULT_RULES,
+  })
+  assert.deepEqual(sizes, [60])
+  assert.equal(plan.additions[59].verdict?.by, 'model')
+  assert.equal(plan.additions[60].verdict?.by, 'rules')
+})
+
+test('a live entry is offered the studio recording as its replacement', async () => {
+  const live = track('L', 'Hotel California (Live)', {
+    artist: 'Eagles',
+    entryId: 'e-live',
+    isrc: 'USAAA1111111',
+  })
+  const source = new Fake([{ ...live }])
+  const destination = new Fake(
+    [{ ...live }],
+    [
+      track('u', 'Unrelated Old Song', { artist: 'Eagles', album: 'First', releaseDate: '1972' }),
+      track('g', 'Hotel California', {
+        artist: 'Eagles',
+        album: 'Greatest Hits',
+        releaseDate: '1982',
+        isrc: 'USAAA3333333',
+      }),
+      track('o', 'Hotel California', {
+        artist: 'Eagles',
+        album: 'Hotel California',
+        releaseDate: '1976',
+        isrc: 'USAAA2222222',
+      }),
+    ],
+  )
+  // The fake finds by exact title, as a service would for the plain title.
+  destination.search = async () => destination.catalog
+  destination.freeSearch = true
+  const { plan } = await engine.analyse(pair, source, destination, { rules: DEFAULT_RULES })
+  const issue = plan.issues?.find((item) => item.side === 'destination')
+  assert.equal(issue?.kind, 'not-original')
+  assert.equal(issue?.suggestedId, 'o')
+  assert.deepEqual(
+    issue?.candidates.map((item) => item.id),
+    ['o', 'g', 'u'],
+  )
+})
+
+test('replacing a source entry works, and a failed re-check does not undo the report', async () => {
+  await save({ source: 'youtube' })
+  const source = new Fake(
+    [track('ya', 'Alpha', { entryId: 'e1' }), track('yb', 'Beta', { entryId: 'e2' })],
+    [track('ya2', 'Alpha', { album: 'First' })],
+  )
+  const destination = new Fake([track('a', 'Alpha'), track('b', 'Beta')])
+  destination.canRemove = false
+  const factory = async (provider: string) => (provider === 'youtube' ? source : destination)
+  await engine.previewPair(pair.id, factory)
+  source.records[0] = {
+    id: 'ya',
+    title: 'Deleted video',
+    artist: '',
+    entryId: 'e1',
+    unavailable: true,
+  }
+  let plan = await engine.previewPair(pair.id, factory)
+  const issue = plan.issues!.find((item) => item.side === 'source')!
+  assert.equal(issue.kind, 'unavailable')
+  plan = await engine.findReplacements(plan.id, issue.id, factory)
+  assert.deepEqual(
+    plan.issues![0].candidates.map((item) => item.id),
+    ['ya2'],
+  )
+  // The service stops answering right after the replacement is written.
+  source.failTracksAfterAdd = true
+  const result = await engine.repairIssue(plan.id, issue.id, 'ya2', factory)
+  assert.deepEqual(source.added, [{ id: 'ya2', position: 0 }])
+  assert.deepEqual(source.removed, ['e1'])
+  assert.equal(result.recheckFailed, true)
+  assert.equal(result.plan, undefined)
+  assert.equal(result.manualRemoval, false)
+  assert.match(result.message || '', /^The track was replaced, but .* Select Check now/)
+  const state = await readState()
+  // The replacement is on record, the old preview is gone, and the pair says why.
+  assert.match(state.events[0].message, /^Replaced “Alpha”/)
+  assert.equal(state.events[0].status, 'success')
+  assert.deepEqual(state.plans, [])
+  assert.match(state.pairs[0].error || '', /could not be reached/)
+  // The lock is free again.
+  await locked(async () => undefined)
+})
+
+test('a replacement on a service that cannot remove says so, with the new preview', async () => {
+  const source = new Fake(
+    [track('a', 'Alpha (Live)', { entryId: 'e1' })],
+    [track('a2', 'Alpha', { album: 'First' })],
+  )
+  source.canRemove = false
+  source.freeSearch = true
+  source.search = async () => source.catalog
+  const destination = new Fake([track('ya', 'Alpha (Live)', { entryId: 'd1' })])
+  const factory = factoryFor(source, destination)
+  const plan = await engine.previewPair(pair.id, factory)
+  const issue = plan.issues!.find((item) => item.side === 'source')!
+  assert.equal(issue.suggestedId, 'a2')
+  const result = await engine.repairIssue(plan.id, issue.id, 'a2', factory)
+  assert.equal(result.manualRemoval, true)
+  assert.equal(result.recheckFailed, undefined)
+  assert.equal(result.plan?.state, 'pending')
+  assert.deepEqual(source.removed, [])
+})
+
+// --- The lock ------------------------------------------------------------------
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000)
+const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid
+const writeOwner = (owner: { pid: number; host?: string; at: number }) =>
+  fs.writeFile(
+    path.join(lock, 'owner.json'),
+    JSON.stringify({ host: os.hostname(), token: 'other', ...owner }),
+  )
+
+test('a lock left by a process that is gone is taken over', async () => {
+  // Written by a version that recorded no owner: only its age counts.
+  await fs.mkdir(lock, { recursive: true })
+  await assert.rejects(
+    locked(async () => 'ran'),
+    /Another check or change is still running/,
+  )
+  await fs.utimes(lock, minutesAgo(11), minutesAgo(11))
+  assert.equal(await locked(async () => 'ran'), 'ran')
+  await assert.rejects(fs.stat(lock), /ENOENT/)
+
+  // The recorded process is no longer running on this machine.
+  await fs.mkdir(lock)
+  await writeOwner({ pid: deadPid(), at: Date.now() })
+  assert.equal(await locked(async () => 'ran'), 'ran')
+
+  // This process's own number, from before this process started: a restart.
+  await fs.mkdir(lock)
+  await writeOwner({ pid: process.pid, at: Date.now() - (process.uptime() + 60) * 1000 })
+  assert.equal(await locked(async () => 'ran'), 'ran')
+  assert.deepEqual(
+    (await fs.readdir(bridge)).filter((name) => name.startsWith('.operation-lock')),
+    [],
+  )
+})
+
+test('a lock whose owner is running is never taken over before ten minutes', async () => {
+  await fs.mkdir(lock, { recursive: true })
+  // Another running process on this machine.
+  await writeOwner({ pid: process.ppid, at: minutesAgo(9).getTime() })
+  await assert.rejects(
+    locked(async () => 'ran'),
+    /still running/,
+  )
+  // A process on another machine cannot be looked up, so only age counts.
+  await writeOwner({ pid: deadPid(), host: 'another-machine', at: minutesAgo(9).getTime() })
+  await assert.rejects(
+    locked(async () => 'ran'),
+    /still running/,
+  )
+  await writeOwner({ pid: process.ppid, at: minutesAgo(11).getTime() })
+  assert.equal(await locked(async () => 'ran'), 'ran')
+
+  // Held by this process: a second caller is refused, and the lock survives it.
+  let release = () => {}
+  const held = locked(() => new Promise<void>((resolve) => (release = resolve)))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  await assert.rejects(
+    locked(async () => 'ran'),
+    /still running/,
+  )
+  await fs.stat(lock)
+  release()
+  await held
+  await assert.rejects(fs.stat(lock), /ENOENT/)
+})
+
+test('a stale lock no longer stops a check', async () => {
+  await fs.mkdir(lock, { recursive: true })
+  await fs.utimes(lock, minutesAgo(30), minutesAgo(30))
+  const plan = await engine.previewPair(pair.id, factoryFor(new Fake([]), new Fake([])))
+  assert.equal(plan.state, 'pending')
+})
+
+// --- Requests ------------------------------------------------------------------
+
+const apple = () =>
+  new AppleProvider({ developerToken: 'developer', userToken: 'user', storefront: 'us' })
+/** Answer each request with the next entry; the last one repeats. */
+function answers(...list: Array<() => Response>): {
+  calls: Array<{ url: string; method: string }>
+} {
+  const calls: Array<{ url: string; method: string }> = []
+  globalThis.fetch = async (input, init) => {
+    calls.push({ url: String(input), method: init?.method || 'GET' })
+    return list[Math.min(calls.length, list.length) - 1]()
+  }
+  return { calls }
+}
+const status =
+  (code: number, body: unknown = {}, headers: Record<string, string> = {}) =>
+  () =>
+    Response.json(body, { status: code, headers })
+const googleError = (reason: string) => status(403, { error: { errors: [{ reason }] } })
+
+test('a read is tried once more after a server error, a write never', async () => {
+  let log = answers(status(503), status(200, { data: [] }))
+  assert.deepEqual(await apple().listPlaylists(), [])
+  assert.equal(log.calls.length, 2)
+
+  log = answers(status(503))
+  await assert.rejects(apple().listPlaylists(), /answered with an error \(503\)/)
+  assert.equal(log.calls.length, 2)
+
+  log = answers(status(503), status(204))
+  await assert.rejects(apple().add('p.1', track('1')), /answered with an error \(503\)/)
+  assert.deepEqual(
+    log.calls.map((call) => call.method),
+    ['POST'],
+  )
+})
+
+test('too many requests: a read waits and tries once more, a write reports it', async () => {
+  let log = answers(status(429, {}, { 'Retry-After': '120' }), status(200, { data: [] }))
+  assert.deepEqual(await apple().listPlaylists(), [])
+  assert.equal(log.calls.length, 2)
+
+  log = answers(status(429))
+  await assert.rejects(apple().listPlaylists(), /receiving too many requests\. Wait a few minutes/)
+  assert.equal(log.calls.length, 2)
+
+  log = answers(status(429), status(204))
+  await assert.rejects(apple().add('p.1', track('1')), /receiving too many requests/)
+  assert.equal(log.calls.length, 1)
+})
+
+test('a request that gets no answer is tried once more for a read, then explained', async () => {
+  let calls = 0
+  const timeout = async (): Promise<Response> => {
+    calls++
+    throw new DOMException('The operation timed out.', 'TimeoutError')
+  }
+  globalThis.fetch = timeout
+  await assert.rejects(apple().listPlaylists(), /did not answer within 30 seconds/)
+  assert.equal(calls, 2)
+  calls = 0
+  await assert.rejects(apple().add('p.1', track('1')), /did not answer within 30 seconds/)
+  assert.equal(calls, 1)
+  globalThis.fetch = async () => {
+    throw new TypeError('fetch failed')
+  }
+  await assert.rejects(apple().listPlaylists(), /could not be reached\. Check the internet/)
+})
+
+test('other error answers say what to do and are not repeated', async () => {
+  let log = answers(status(401))
+  await assert.rejects(apple().listPlaylists(), /refused access\. Disconnect and reconnect/)
+  assert.equal(log.calls.length, 1)
+  log = answers(status(404))
+  await assert.rejects(apple().tracks('p.1'), /could not find that playlist or track/)
+  assert.equal(log.calls.length, 1)
+  globalThis.fetch = async () => new Response('<html>', { status: 200 })
+  await assert.rejects(apple().listPlaylists(), /sent an answer that could not be read/)
+})
+
+// --- YouTube allowance ---------------------------------------------------------
+
+test('a short-term rate limit is not the daily allowance', async () => {
+  for (const reason of ['rateLimitExceeded', 'userRateLimitExceeded']) {
+    await fs.rm(bridge, { recursive: true, force: true })
+    const log = answers(googleError(reason))
+    await assert.rejects(new YoutubeProvider('token').listPlaylists(), (error: Error) => {
+      assert.equal(error instanceof QuotaError, false)
+      assert.match(error.message, /receiving too many requests\. Wait a few minutes/)
+      return true
+    })
+    // A read is tried once more first.
+    assert.equal(log.calls.length, 2)
+    // Only the request itself was counted, so searching still works.
+    assert.equal((await readQuota()).used, 1)
+    const search = answers(status(200, { items: [] }))
+    assert.deepEqual(await new YoutubeProvider('token').searchText('words'), [])
+    assert.equal(search.calls.length, 1)
+  }
+  // The limit passes: the second attempt of a read succeeds.
+  const log = answers(googleError('rateLimitExceeded'), status(200, { items: [] }))
+  assert.deepEqual(await new YoutubeProvider('token').listPlaylists(), [])
+  assert.equal(log.calls.length, 2)
+})
+
+test('the daily allowance, once Google says it is spent, stops searches until the next day', async () => {
+  for (const reason of ['quotaExceeded', 'dailyLimitExceeded']) {
+    await fs.rm(bridge, { recursive: true, force: true })
+    const log = answers(googleError(reason))
+    await assert.rejects(new YoutubeProvider('token').listPlaylists(), (error: Error) => {
+      assert.equal(error instanceof QuotaError, true)
+      assert.match(error.message, /daily request limit was reached/)
+      return true
+    })
+    assert.equal(log.calls.length, 1)
+    const quota = await readQuota()
+    assert.equal(quota.used, quota.limit)
+    const search = answers(status(200, { items: [] }))
+    await assert.rejects(new YoutubeProvider('token').searchText('words'), QuotaError)
+    assert.equal(search.calls.length, 0)
+  }
+  // The count belongs to a Pacific-time day. A count from another day is not today's.
+  const file = path.join(bridge, 'quota.json')
+  await fs.writeFile(file, JSON.stringify({ day: '2001-01-01', used: 10_000 }))
+  assert.equal((await readQuota()).used, 0)
+  assert.equal((await readQuota()).limit, 10_000)
+  assert.match((await readQuota()).day, /^\d{4}-\d{2}-\d{2}$/)
+})
+
+test('requests are counted, and searches stop early enough to leave room for writes', async () => {
+  await spendQuota(100)
+  await spendQuota(1)
+  assert.equal((await readQuota()).used, 101)
+  process.env.YOUTUBE_DAILY_QUOTA = '2000'
+  try {
+    assert.equal((await readQuota()).limit, 2000)
+    const provider = new YoutubeProvider('token')
+    // 101 used, 500 kept for writes: thirteen searches of 100 fit under 1500.
+    let log = answers(status(200, { items: [] }))
+    for (let n = 0; n < 13; n++) await provider.searchText('words')
+    assert.equal(log.calls.length, 13)
+    assert.equal((await readQuota()).used, 1401)
+    await assert.rejects(provider.searchText('words'), (error: Error) => {
+      assert.equal(error instanceof QuotaError, true)
+      assert.match(error.message, /daily search allowance is used up/)
+      return true
+    })
+    assert.equal(log.calls.length, 13)
+    // Reading and writing are not held back by the reserve.
+    log = answers(status(200, { items: [] }))
+    await provider.listPlaylists()
+    await provider.add('playlist', track('video'))
+    assert.equal(log.calls.length, 2)
+    assert.equal((await readQuota()).used, 1401 + 1 + 50)
+  } finally {
+    delete process.env.YOUTUBE_DAILY_QUOTA
+  }
+})
+
+// --- YouTube session -------------------------------------------------------------
+
+test('a revoked sign-in says to reconnect, not to try again later', async () => {
+  await storage.saveCredentials({
+    youtube: { accessToken: 'old', refreshToken: 'refresh', expiresAt: 1 },
+  })
+  for (const code of [400, 401]) {
+    const log = answers(status(code, { error: 'invalid_grant' }))
+    await assert.rejects(
+      providers.refreshYoutube(),
+      /^Error: The YouTube Music session expired\. Disconnect and reconnect YouTube Music\.$/,
+    )
+    assert.equal(log.calls.length, 1)
+  }
+  // Another failure of the token service is not a lapsed sign-in.
+  answers(status(503))
+  await assert.rejects(providers.refreshYoutube(), /answered with an error \(503\)/)
+  // A current session is returned without a request, unless a renewal is forced.
+  await storage.saveCredentials({
+    youtube: { accessToken: 'current', refreshToken: 'refresh', expiresAt: Date.now() + 3600_000 },
+  })
+  const log = answers(status(200, { access_token: 'renewed', expires_in: 3600 }))
+  assert.equal((await providers.refreshYoutube()).accessToken, 'current')
+  assert.equal(log.calls.length, 0)
+  assert.equal((await providers.refreshYoutube(true)).accessToken, 'renewed')
+  assert.equal((await storage.readCredentials()).youtube?.accessToken, 'renewed')
+})
+
+test('a session Google refuses mid-run is renewed once and the request sent again', async () => {
+  const tokens: string[] = []
+  let renewals = 0
+  const refusing = (accept: string) => {
+    globalThis.fetch = async (_input, init) => {
+      const sent = String((init?.headers as Record<string, string>).Authorization)
+      tokens.push(sent)
+      return sent === `Bearer ${accept}`
+        ? Response.json({ items: [] })
+        : Response.json({}, { status: 401 })
+    }
+  }
+  refusing('new')
+  const provider = new YoutubeProvider('old', async () => {
+    renewals++
+    return 'new'
+  })
+  assert.deepEqual(await provider.listPlaylists(), [])
+  assert.deepEqual(tokens, ['Bearer old', 'Bearer new'])
+  // The new session is kept for the requests that follow.
+  await provider.listPlaylists()
+  assert.equal(renewals, 1)
+  assert.equal(tokens[2], 'Bearer new')
+  // Still refused after renewing: reported, not tried a third time.
+  tokens.length = 0
+  refusing('none')
+  await assert.rejects(provider.listPlaylists(), /refused access/)
+  assert.equal(tokens.length, 2)
+  // Without a way to renew, the refusal is reported at once.
+  tokens.length = 0
+  await assert.rejects(new YoutubeProvider('old').listPlaylists(), /refused access/)
+  assert.equal(tokens.length, 1)
+})
+
+// --- YouTube titles ---------------------------------------------------------------
+
+test('a label upload’s description is read for title, artists, album and date', () => {
+  const { parseArtTrack } = providers
+  assert.deepEqual(
+    parseArtTrack(
+      'Provided to YouTube by Label\n\nSong · Artist · Guest\n\nFirst Album\n\n℗ 1984 Label\n\nReleased on: 1984-06-01\n',
+    ),
+    { title: 'Song', artist: 'Artist, Guest', album: 'First Album', releaseDate: '1984-06-01' },
+  )
+  // No release line: the year of the ℗ notice. No album block: none is invented.
+  assert.deepEqual(parseArtTrack('Provided to YouTube by Label\n\nSong · Artist\n\n℗ 1975 Label'), {
+    title: 'Song',
+    artist: 'Artist',
+    album: undefined,
+    releaseDate: '1975',
+  })
+  assert.equal(parseArtTrack('Official video for Song.'), null)
+  assert.equal(parseArtTrack('Provided to YouTube by Label\n\nNo artist line'), null)
+  assert.equal(parseArtTrack(''), null)
+})
+
+test('a video title is split into artist and song only when the right part is a song', () => {
+  const { youtubeTrack } = providers
+  const read = (title: string, channel = 'Queen Official') => {
+    const item = youtubeTrack({ id: 'v', snippet: { title, channelTitle: channel } })
+    return [item.artist, item.title]
+  }
+  assert.deepEqual(read('Queen - Bohemian Rhapsody'), ['Queen', 'Bohemian Rhapsody'])
+  assert.deepEqual(read('Oasis - Live Forever', 'Oasis'), ['Oasis', 'Live Forever'])
+  assert.deepEqual(read('Queen – Under Pressure (Live)'), ['Queen', 'Under Pressure (Live)'])
+  for (const title of [
+    'Bohemian Rhapsody - Remastered 2011',
+    'Bohemian Rhapsody - 2011 Remaster',
+    'Bohemian Rhapsody - Live',
+    'Bohemian Rhapsody - Live at Wembley',
+    'Bohemian Rhapsody - Radio Edit',
+    'Bohemian Rhapsody - Official Video',
+    'Bohemian Rhapsody - Acoustic',
+  ])
+    assert.deepEqual(read(title), ['Queen Official', title])
+  // The channel's own name on the left is always the artist.
+  assert.deepEqual(read('Live - Live', 'Live'), ['Live', 'Live'])
+  assert.deepEqual(read('Bohemian Rhapsody', 'Queen - Topic'), ['Queen', 'Bohemian Rhapsody'])
+  assert.deepEqual(read('A-Punk', 'Vampire Weekend'), ['Vampire Weekend', 'A-Punk'])
+})
+
+test('YouTube search results are unescaped and filled in from the video details', async () => {
+  const urls: string[] = []
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    urls.push(url)
+    if (url.includes('/search?'))
+      return Response.json({
+        items: [
+          {
+            id: { videoId: 'v1' },
+            snippet: {
+              title: 'Journey - Don&#39;t Stop Believin&#39; (Official Audio)',
+              channelTitle: 'Journey',
+            },
+          },
+          {
+            id: { videoId: 'v2' },
+            snippet: { title: 'Tom &amp; Jerry &quot;Theme&quot;', channelTitle: 'R&amp;B Hits' },
+          },
+          { id: {}, snippet: { title: 'A channel, not a video' } },
+        ],
+      })
+    return Response.json({
+      items: [
+        { id: 'v1', contentDetails: { duration: 'PT4M10S' } },
+        {
+          id: 'v2',
+          contentDetails: { duration: 'PT1H2M3S' },
+          snippet: {
+            description:
+              'Provided to YouTube by Label\n\nTheme · Tom\n\nCartoons\n\nReleased on: 1960-01-01',
+          },
+        },
+      ],
+    })
+  }
+  const found = await new YoutubeProvider('token').searchText('journey')
+  assert.deepEqual(found, [
+    {
+      id: 'v1',
+      entryId: undefined,
+      title: "Don't Stop Believin' (Official Audio)",
+      artist: 'Journey',
+      artwork: undefined,
+      duration: 250,
+    },
+    {
+      id: 'v2',
+      entryId: undefined,
+      title: 'Theme',
+      artist: 'Tom',
+      artwork: undefined,
+      album: 'Cartoons',
+      releaseDate: '1960-01-01',
+      duration: 3723,
+    },
+  ])
+  assert.match(urls[0], /\/search\?.*type=video.*maxResults=10.*q=journey/)
+  assert.match(urls[1], /\/videos\?.*id=v1%2Cv2/)
+  // One search (100) and one details request (1).
+  assert.equal((await readQuota()).used, 101)
+  assert.equal(providers.decodeEntities('&#x41;&#66; &lt;3 &unknown; &#0;'), 'AB <3 &unknown; &#0;')
+
+  // The wider search is a second, costly request, so only made when asked for.
+  urls.length = 0
+  const wanted = track('s', 'Song (Live)', { artist: 'Artist' })
+  await new YoutubeProvider('token').search(wanted)
+  assert.equal(urls.filter((url) => url.includes('/search?')).length, 1)
+  urls.length = 0
+  await new YoutubeProvider('token').search(wanted, { deep: true, album: 'First' })
+  const searches = urls.filter((url) => url.includes('/search?'))
+  assert.equal(searches.length, 2)
+  assert.match(decodeURIComponent(searches[1].replace(/\+/g, ' ')), /q=Artist Song First topic/)
+})
+
+// --- Apple ----------------------------------------------------------------------
+
+test('Apple search asks by recording code, then by words, then for the albums', async () => {
+  const urls: string[] = []
+  const song = (id: string, name: string, albumName: string) => ({
+    id,
+    attributes: { name, artistName: 'Artist', albumName },
+  })
+  let albumsFail = false
+  globalThis.fetch = async (input) => {
+    const url = decodeURIComponent(String(input))
+    urls.push(url)
+    if (url.includes('filter[isrc]=')) return Response.json({ data: [song('11', 'Song', 'First')] })
+    if (url.includes('/search?'))
+      return Response.json({
+        results: {
+          songs: { data: [song('11', 'Song', 'First'), song('22', 'Song', 'Summer Mix')] },
+        },
+      })
+    if (albumsFail) return Response.json({}, { status: 500 })
+    return Response.json({
+      data: [
+        song('11', 'Song', 'First'),
+        {
+          ...song('22', 'Song', 'Summer Mix'),
+          relationships: { albums: { data: [{ id: 'al', attributes: { isCompilation: true } }] } },
+        },
+      ],
+    })
+  }
+  const wanted = track('s', 'Song (Live)', { isrc: 'USAAA1111111' })
+  let found = await apple().search(wanted, { album: 'First' })
+  assert.deepEqual(
+    found.map((item) => [item.id, item.album, item.compilation]),
+    [
+      ['11', 'First', undefined],
+      ['22', 'Summer Mix', true],
+    ],
+  )
+  assert.match(urls[0], /\/v1\/catalog\/us\/songs\?filter\[isrc\]=USAAA1111111$/)
+  assert.deepEqual(
+    urls.slice(1, 4).map((url) => url.split('term=')[1]),
+    ['Song (Live) Artist', 'Song Artist', 'Song Artist First'],
+  )
+  assert.match(urls[4], /\/songs\?ids=11,22&include=albums$/)
+  assert.equal(urls.length, 5)
+
+  // No usable code and a plain title: one search by words.
+  urls.length = 0
+  await apple().search(track('s', 'Song', { isrc: 'not-a-code' }))
+  assert.deepEqual(
+    urls.map((url) => url.replace(/^.*\/v1\/catalog\/us\//, '').split('?')[0]),
+    ['search', 'songs'],
+  )
+
+  // The album request failing costs the compilation mark, not the search.
+  albumsFail = true
+  found = await apple().searchText('song')
+  assert.deepEqual(
+    found.map((item) => [item.id, item.compilation]),
+    [
+      ['11', undefined],
+      ['22', undefined],
+    ],
+  )
+})
+
+test('later pages of an Apple playlist are asked for with the catalog facts too', async () => {
+  const urls: string[] = []
+  const entry = (id: string, name: string) => ({
+    id,
+    attributes: { name, artistName: 'Artist' },
+    relationships: {
+      catalog: { data: [{ id: `c${id}`, attributes: { name, isrc: 'USAAA1111111' } }] },
+    },
+  })
+  const pages = [
+    { data: [entry('i.1', 'One')], next: '/v1/me/library/playlists/p.1/tracks?offset=100' },
+    {
+      data: [entry('i.2', 'Two')],
+      next: '/v1/me/library/playlists/p.1/tracks?offset=200&include=catalog&limit=100',
+    },
+    { data: [entry('i.3', 'Three')] },
+  ]
+  globalThis.fetch = async (input) => {
+    urls.push(String(input).replace('https://api.music.apple.com', ''))
+    return Response.json(pages[urls.length - 1])
+  }
+  const tracks = await apple().tracks('p.1')
+  assert.deepEqual(urls, [
+    '/v1/me/library/playlists/p.1/tracks?limit=100&include=catalog',
+    '/v1/me/library/playlists/p.1/tracks?offset=100&include=catalog&limit=100',
+    // A link that already carries them is followed as given.
+    '/v1/me/library/playlists/p.1/tracks?offset=200&include=catalog&limit=100',
+  ])
+  assert.deepEqual(
+    tracks.map((item) => [item.id, item.entryId, item.isrc]),
+    [
+      ['ci.1', 'i.1', 'USAAA1111111'],
+      ['ci.2', 'i.2', 'USAAA1111111'],
+      ['ci.3', 'i.3', 'USAAA1111111'],
+    ],
+  )
+  // A link to another host is still refused.
+  globalThis.fetch = async () => Response.json({ data: [], next: 'https://elsewhere.example/v1/x' })
+  await assert.rejects(apple().tracks('p.1'), /That Apple Music request is not allowed/)
+})
+
+// --- Input checks -----------------------------------------------------------------
+
+test('a model reply that puts something else where a number belongs is dropped', async () => {
+  const items: AiItem[] = [
+    { track: track('a'), candidates: [track('c1'), track('c2')] },
+    { track: track('b'), candidates: [track('c1'), track('c2')] },
+    { track: track('c'), candidates: [track('c1'), track('c2')] },
+  ]
+  const reply = (results: unknown[]) => {
+    globalThis.fetch = async () =>
+      Response.json({ choices: [{ message: { content: JSON.stringify({ results }) } }] })
+  }
+  reply([
+    { n: true, ok: false, confidence: 0.9 },
+    { n: [2], ok: false, confidence: 0.9 },
+    { n: 3, ok: false, confidence: true },
+  ])
+  assert.deepEqual(await ai.verifyTracks(items, model), [undefined, undefined, undefined])
+  reply([
+    { n: 1, ok: false, confidence: 0.9, pick: [2], originalYear: [1984] },
+    { n: '2', ok: false, confidence: '0.9', pick: 2, originalYear: '1984' },
+    { n: 3, ok: true, confidence: 0.9, pick: true, originalYear: true },
+  ])
+  const results = await ai.verifyTracks(items, model)
+  assert.deepEqual(
+    results.map((result) => [result?.status, result?.pick, result?.originalYear]),
+    [
+      ['suspect', undefined, undefined],
+      ['suspect', 1, 1984],
+      ['verified', undefined, undefined],
+    ],
+  )
+})
+
+test('a year in the rules is a number or its text, nothing else', () => {
+  assert.equal(cleanRules({ yearFrom: 1990 }).yearFrom, 1990)
+  assert.equal(cleanRules({ yearFrom: '1990' }).yearFrom, 1990)
+  assert.equal(cleanRules({ yearFrom: '' }).yearFrom, undefined)
+  for (const value of [[1990], true, { year: 1990 }, 'ninety', 1990.5])
+    assert.throws(() => cleanRules({ yearFrom: value }), /Enter a year between 1880 and 2200/)
+})
+
+test('a request body that is not a JSON object is refused, not thrown on', () => {
+  assert.deepEqual(parseAction('{"action":"preview","id":"p"}'), { action: 'preview', id: 'p' })
+  for (const raw of ['', '{', 'not json', 'null', '[]', '"text"', '7'])
+    assert.equal(parseAction(raw), null, raw)
+})
+
+test('additions are applied when the removals have to be made by hand', async () => {
+  const { saveState, readState } = await import('../lib/bridge/storage.ts')
+  const engine = await import('../lib/bridge/engine.ts')
+  const item = (id: string) => ({ id, title: `Song ${id}`, artist: 'Artist', isrc: `ISRC${id}` })
+  const added: string[] = []
+  const side = (tracks: ReturnType<typeof item>[], canRemove: boolean) => ({
+    id: 'apple' as const,
+    name: 'Service',
+    canRemove,
+    freeSearch: true,
+    playlists: async () => [],
+    tracks: async () => tracks,
+    search: async (track: { id: string }) => [{ ...item(track.id), id: `found-${track.id}` }],
+    searchText: async () => [],
+    add: async (_playlist: string, track: { id: string }) => void added.push(track.id),
+    remove: async () => {
+      throw new Error('This service cannot remove tracks.')
+    },
+    replace: async () => {},
+  })
+  const sync = {
+    id: 'by-hand',
+    name: 'By hand',
+    source: 'youtube' as const,
+    sourceId: 's',
+    sourceName: 'S',
+    destinationId: 'd',
+    destinationName: 'D',
+    mode: 'mirror' as const,
+    enabled: true,
+    interval: 60,
+    createdAt: new Date().toISOString(),
+  }
+  await saveState({ pairs: [sync], plans: [], events: [] })
+  const source = side([item('new')], true)
+  const destination = side([item('old')], false)
+  const factory = async (id: string) => (id === 'youtube' ? source : destination)
+  const plan = await engine.previewPair(sync.id, factory as never)
+  assert.ok(plan.blocked)
+  assert.equal(plan.additions.length, 1)
+  assert.equal(plan.removals.length, 1)
+  const result = await engine.applyPlan(plan.id, factory as never)
+  assert.equal(result.added, 1)
+  assert.equal(result.removed, 0)
+  assert.equal(added.length, 1)
+  const left = (await readState()).plans.find((p) => p.pairId === sync.id)
+  assert.equal(left?.removals.length, 1)
+})

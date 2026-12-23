@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 
 import { Xmark } from '@/components/icons'
@@ -23,17 +24,68 @@ function findOpener(): HTMLElement | null {
   return (trigger && document.getElementById(trigger)) || active
 }
 
+/** Where a dialog returns focus: the control that opened it, and failing that the next one to try. */
+interface Opener {
+  first: HTMLElement | null
+  /**
+   * For a dialog opened from inside another, the control that opened that
+   * one. The first choice is then a button in a dialog that may be gone.
+   */
+  outer: HTMLElement | null
+}
+
+/** The dialogs that are open, outermost first. */
+const openDialogs: Opener[] = []
+/** The dialog that closed last, and when: one dialog can take the place of another in a single update. */
+let lastClosed: { opener: Opener; at: number } | null = null
+
 /**
  * Remembers what had focus when the dialog opened. It is rendered inside the
  * dialog's content, so it mounts when the dialog opens and not with the page,
  * and its layout effect runs before focus is moved into the dialog.
  */
-function RememberOpener({ store }: { store: React.RefObject<HTMLElement | null> }) {
+function RememberOpener({ store }: { store: React.RefObject<Opener> }) {
   React.useLayoutEffect(() => {
-    store.current = findOpener()
+    const below =
+      openDialogs[openDialogs.length - 1] ??
+      // A dialog that replaced another: the one it replaced was closed in this same update.
+      (lastClosed && performance.now() - lastClosed.at < 100 ? lastClosed.opener : null)
+    const outer = [below?.first, below?.outer].find((element) => element?.isConnected) ?? null
+    // Nothing has focus when the control that opened this went with the dialog it was in.
+    const mine: Opener = { first: findOpener() ?? outer, outer }
+    store.current = mine
+    openDialogs.push(mine)
+    return () => {
+      openDialogs.splice(openDialogs.indexOf(mine), 1)
+      lastClosed = { opener: mine, at: performance.now() }
+    }
   }, [store])
   return null
 }
+
+/** A phone-width window: the same limit as the `sm` breakpoint. */
+const NARROW = '(max-width: 39.99rem)'
+function useNarrow() {
+  return React.useSyncExternalStore(
+    (changed) => {
+      const query = window.matchMedia(NARROW)
+      query.addEventListener('change', changed)
+      return () => query.removeEventListener('change', changed)
+    },
+    () => window.matchMedia(NARROW).matches,
+    () => false,
+  )
+}
+
+/**
+ * On a phone the description is shown at the top of the part that scrolls, so
+ * the header is the title alone and the fields get the height. This is the
+ * place in the body it is moved to, when the dialog has a body.
+ */
+const LedeSlot = React.createContext<{
+  slot: HTMLElement | null
+  setSlot(element: HTMLElement | null): void
+} | null>(null)
 
 function DialogContent({
   className,
@@ -47,7 +99,9 @@ function DialogContent({
   const ref = React.useRef<HTMLDivElement>(null)
   // Dialogs opened from state have no trigger for focus to return to, so the
   // control that had focus when this one opened is remembered instead.
-  const opener = React.useRef<HTMLElement | null>(null)
+  const opener = React.useRef<Opener>({ first: null, outer: null })
+  const [slot, setSlot] = React.useState<HTMLElement | null>(null)
+  const lede = React.useMemo(() => ({ slot, setSlot }), [slot])
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
@@ -61,8 +115,11 @@ function DialogContent({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          // The opener may have been removed by what the dialog did.
-          if (opener.current?.isConnected) opener.current.focus()
+          // The opener may have been removed by what the dialog did, or have
+          // been in a dialog this one replaced.
+          const { first, outer } = opener.current
+          const back = [first, outer].find((element) => element?.isConnected)
+          if (back) back.focus()
           else focusContent()
         }}
         // Focus that wraps from the last control back to the first is moved
@@ -86,7 +143,7 @@ function DialogContent({
         className={cn(
           // A column: the header and the footer keep their place, and the part
           // between them scrolls. That part is a DialogBody.
-          'dialog fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-1rem)] lg:max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-5',
+          'dialog fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-1rem)] lg:max-h-[min(calc(100dvh-2rem),52rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-5',
           'overflow-hidden rounded-lg outline-none bg-popover p-5 text-popover-foreground sm:p-6',
           'duration-200 ease-standard data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.98]',
           'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98]',
@@ -95,7 +152,7 @@ function DialogContent({
         {...props}
       >
         <RememberOpener store={opener} />
-        {children}
+        <LedeSlot.Provider value={lede}>{children}</LedeSlot.Provider>
         <DialogPrimitive.Close
           aria-label="Close"
           // Closing waits for a request that is running, and the button shows that it does.
@@ -118,8 +175,15 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
  * footer sits outside it, so the way to finish is always in view and never
  * covers a control. The padding leaves room for focus rings at the edges.
  */
-function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('dialog-body', className)} {...props} />
+function DialogBody({ className, children, ...props }: React.ComponentProps<'div'>) {
+  const lede = React.useContext(LedeSlot)
+  const narrow = useNarrow()
+  return (
+    <div className={cn('dialog-body', className)} {...props}>
+      {narrow && lede ? <div ref={lede.setSlot} className="dialog-lede" /> : null}
+      {children}
+    </div>
+  )
 }
 
 /** The dialog's actions, in a row that wraps. A `<p>` inside it is a note for them. */
@@ -141,12 +205,16 @@ function DialogDescription({
   className,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Description>) {
-  return (
+  const lede = React.useContext(LedeSlot)
+  const narrow = useNarrow()
+  const description = (
     <DialogPrimitive.Description
       className={cn('text-subhead text-pretty text-muted-foreground', className)}
       {...props}
     />
   )
+  // It keeps its id wherever it is drawn, so the dialog is still described by it.
+  return narrow && lede?.slot ? createPortal(description, lede.slot) : description
 }
 
 export {

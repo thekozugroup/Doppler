@@ -24,6 +24,7 @@ import {
   type Track,
   PLAN_MAX_AGE_MS,
 } from '@/lib/bridge/types'
+import { applyLabel, readyToApply, removalsByHand } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { TrackText, VerdictNote } from './track'
 
@@ -34,26 +35,28 @@ const ISSUE_GROUPS: Array<{ kind: Issue['kind']; title: string; help: string }> 
   {
     kind: 'unavailable',
     title: 'No longer available',
-    help: 'The service still lists these entries but can no longer play them. They are not removed from the other playlist. Keeping one as it is stops it being listed here.',
+    help: 'The service still lists these tracks but can no longer play them. They are not removed from the other playlist. Replace one, or select Stop listing this.',
   },
   {
     kind: 'changed',
     title: 'Changed by the service',
-    help: 'The same playlist entry now points at a different recording than at the last check.',
+    help: 'The service swapped these tracks for a different recording since the last check.',
   },
   {
     kind: 'not-original',
     title: 'Flagged by your rules',
-    help: 'Already in a playlist, but against your library rules. Where a recording that follows them was found, it is suggested as the replacement. The rules are in Settings.',
+    help: 'Already in a playlist, but flagged by your library rules. Where a recording that follows the rules was found, it is suggested as the replacement. Edit the rules in Settings.',
   },
 ]
 
 export interface ReviewHandlers {
   onApply(): void
+  /** Read both playlists again: the same check as Check now at the top of the page. */
+  onCheck(): void
   onChoose(match: Match, index: number, targetId: string): void
   onAccept(match: Match, index: number): void
   onSkip(match: Match, index: number): void
-  /** With `query`, search for those words; without, for the entry itself. */
+  /** With `query`, search for those words; without, for the track itself. */
   onFind(issue: Issue, query?: string): void
   /** Search again for the recording an addition should use. */
   onSearch(match: Match, index: number, query?: string): void
@@ -63,7 +66,7 @@ export interface ReviewHandlers {
 
 /** The track a row action applies to, for screen readers; the visible words stay as they are. */
 const For = ({ title }: { title?: string }) => (
-  <span className="sr-only">: {title || 'this entry'}</span>
+  <span className="sr-only">: {title || 'this track'}</span>
 )
 
 /**
@@ -72,14 +75,12 @@ const For = ({ title }: { title?: string }) => (
  * for the track itself again, more widely.
  */
 function RowSearch({
-  label,
   title,
   service,
   busy,
   pending,
   onSearch,
 }: {
-  label: string
   title?: string
   service: string
   busy: boolean
@@ -89,10 +90,21 @@ function RowSearch({
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState('')
   const id = React.useId()
+  // Closing the field removes what had focus, so focus goes back to the button that opened it.
+  const opener = React.useRef<HTMLButtonElement>(null)
+  const closed = React.useRef(false)
+  React.useEffect(() => {
+    if (!open && closed.current) opener.current?.focus()
+    closed.current = false
+  }, [open])
+  const close = () => {
+    closed.current = true
+    setOpen(false)
+  }
   if (!open)
     return (
-      <Button size="sm" variant="ghost" busy={busy} onClick={() => setOpen(true)}>
-        {label}
+      <Button ref={opener} size="sm" variant="ghost" busy={busy} onClick={() => setOpen(true)}>
+        Search
         <For title={title} />
       </Button>
     )
@@ -103,6 +115,13 @@ function RowSearch({
       onSubmit={(event) => {
         event.preventDefault()
         onSearch(query.trim() || undefined)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        // Escape closes this field only, not a layer it may sit in.
+        event.preventDefault()
+        event.stopPropagation()
+        close()
       }}
     >
       <label htmlFor={id} className="review-label">
@@ -119,8 +138,13 @@ function RowSearch({
         maxLength={200}
         aria-describedby={`${id}-help`}
       />
-      <Button type="submit" size="sm" variant="secondary" busy={busy} pending={pending}>
+      <Button type="submit" size="field" variant="secondary" busy={busy} pending={pending}>
         {pending ? 'Searching…' : 'Search'}
+      </Button>
+      <Button size="field" variant="ghost" onClick={close}>
+        Cancel
+        <span className="sr-only"> search</span>
+        <For title={title} />
       </Button>
       <p id={`${id}-help`} className="form-help basis-full">
         Leave it empty to search for this track again, more widely. What is found is added to the
@@ -172,7 +196,7 @@ function Addition({
               ? 'Several recordings fit. Choose the right one.'
               : match.reason?.startsWith('Not searched')
                 ? 'Not searched for yet: today’s search allowance is used up. The next check after it resets searches for it.'
-                : 'No matching recording was found. Search for it by another name, or skip this track.'}
+                : 'No matching recording was found. Select Search to look for it by another name, or Never add.'}
           </p>
         )}
         <div className="review-actions">
@@ -230,11 +254,10 @@ function Addition({
             pending={busy === `skip:${index}`}
             onClick={() => handlers.onSkip(match, index)}
           >
-            {busy === `skip:${index}` ? 'Skipping…' : 'Skip track'}
+            {busy === `skip:${index}` ? 'Saving…' : 'Never add'}
             <For title={match.source.title} />
           </Button>
           <RowSearch
-            label="Search for another"
             title={match.source.title}
             service={service}
             busy={working}
@@ -259,7 +282,7 @@ function Problem({
   handlers: ReviewHandlers
 }) {
   // The suggested recording starts out chosen. Nothing is replaced until
-  // Replace entry is pressed.
+  // Replace track is pressed.
   const [choice, setChoice] = React.useState(issue.suggestedId || '')
   const [unchosen, setUnchosen] = React.useState(false)
   const suggested = issue.suggestedId
@@ -283,7 +306,7 @@ function Problem({
         <div className="min-w-0">
           <TrackText
             track={issue.kind === 'changed' ? issue.now : known}
-            fallback="Unknown entry. It was already unavailable at the first check."
+            fallback="Unknown track. It was already unavailable at the first check."
           />
           <p className="track-meta mt-1">
             <span translate="no">{providerName(service)}</span> playlist, position{' '}
@@ -337,16 +360,21 @@ function Problem({
                   variant="secondary"
                   busy={working}
                   pending={busy === `repair:${issue.id}`}
-                  onClick={() => (choice ? handlers.onRepair(issue, choice) : setUnchosen(true))}
+                  onClick={() => {
+                    if (choice) return handlers.onRepair(issue, choice)
+                    setUnchosen(true)
+                    // The list that needs a choice takes focus, where the reason is read with it.
+                    document.getElementById(selectId)?.focus()
+                  }}
                 >
-                  {busy === `repair:${issue.id}` ? 'Replacing…' : 'Replace entry'}
+                  {busy === `repair:${issue.id}` ? 'Replacing…' : 'Replace track'}
                   <For title={known?.title} />
                 </Button>
               </>
             ) : (
               <p className="track-meta basis-full">
                 No other recording was found on <span translate="no">{providerName(service)}</span>.
-                Search by another name, or keep the entry as it is.
+                Select Search to look by another name, or Stop listing this.
               </p>
             )
           ) : known ? (
@@ -362,11 +390,11 @@ function Problem({
             </Button>
           ) : (
             <p className="track-meta basis-full">
-              Its title is not known. Search for the recording that belongs here by name, or keep
-              the entry as it is.
+              Its title is not known. Select Search to find the recording that belongs here, or Stop
+              listing this.
             </p>
           )}
-          {/* Keeping stops the entry being reported. The playlists are not changed. */}
+          {/* Stops the track being listed here. The playlists are not changed. */}
           <Button
             size="sm"
             variant="ghost"
@@ -374,16 +402,15 @@ function Problem({
             pending={busy === `keep:${issue.id}`}
             onClick={() => handlers.onKeep(issue)}
           >
-            {busy === `keep:${issue.id}` ? 'Keeping…' : 'Keep as it is'}
+            {busy === `keep:${issue.id}` ? 'Saving…' : 'Stop listing this'}
             <For title={known?.title} />
           </Button>
           {issue.searched || !known ? (
             <RowSearch
-              label="Search by name"
               title={known?.title}
               service={providerName(service)}
               busy={working}
-              // The first search of an entry has its own button, which shows the same progress.
+              // The first search of a track has its own button, which shows the same progress.
               pending={busy === `find:${issue.id}`}
               onSearch={(query) => handlers.onFind(issue, query)}
             />
@@ -427,12 +454,16 @@ export function Review({
 }) {
   const destination = providerName(otherProvider(pair.source))
   const issues = plan.issues || []
+  const source = providerName(pair.source)
   const changes = plan.additions.length + plan.removals.length
   const undecided = plan.additions.filter((match) => !additionReady(match)).length
   const fresh = Date.now() - Date.parse(plan.createdAt) <= PLAN_MAX_AGE_MS
-  const applicable = plan.state === 'pending' && fresh && !plan.blocked && !undecided && changes > 0
-  const working = Boolean(busy)
+  // The following service cannot remove tracks, so the person removes them there.
+  const byHand = removalsByHand(plan)
   const ready = !reconnect
+  const applying = readyToApply(plan)
+  const applicable = ready && fresh && !undecided && applying.additions + applying.removals > 0
+  const working = Boolean(busy)
   // A track skipped or kept is remembered and not offered again. How to undo
   // that is said once such a decision has gone through here, not before, and
   // not when it failed.
@@ -464,6 +495,14 @@ export function Review({
   const aged = !stale && !fresh
   // What the rows see as "something is running": their controls are held.
   const rowBusy = busy || (stale ? 'stale' : '')
+  // Nothing can be applied until both playlists are read again, so the button
+  // at the bottom starts that check and Apply is not offered.
+  const recheck = ready && (stale || aged || (byHand && !applying.additions))
+  const recheckNote = stale
+    ? 'These changes are out of date. Check again to see what is left.'
+    : aged
+      ? 'These changes are more than 30 minutes old. Check again before applying.'
+      : ''
   // An action can remove the control that was used, or its whole row, taking
   // keyboard focus with it. Focus then goes to the next control in the same
   // row, or to the row that took its place, and only failing those to the
@@ -518,19 +557,22 @@ export function Review({
             Changes and decisions
           </h2>
           <p className="section-note mt-1">
-            <span translate="no">{providerName(pair.source)}</span> leads,{' '}
-            <span translate="no">{destination}</span> follows. Applying writes to{' '}
+            Tracks are copied from <span translate="no">{source}</span> to{' '}
+            <span translate="no">{destination}</span>. Applying changes{' '}
             <span translate="no">{destination}</span> only.
           </p>
+          {ready && recheckNote ? <p className="section-note mt-1">{recheckNote}</p> : null}
         </div>
       </div>
       {/* Always here, so a note that appears after an action is announced. */}
       <div ref={notes} role="status" className="mb-4 scroll-mt-20 space-y-2 empty:hidden">
-        {plan.blocked ? <p className="inline-note">{plan.blocked}</p> : null}
+        {/* Said in its own words under the removals when the person makes them by hand. */}
+        {plan.blocked && !byHand ? <p className="inline-note">{plan.blocked}</p> : null}
         {plan.removalsHeld ? (
           <p className="inline-note">
-            Removals are held back: an unavailable entry on the leading playlist could not be
-            identified, so a track on the following playlist may still belong to it.
+            No removals are listed. An unavailable track on <span translate="no">{source}</span>{' '}
+            could not be identified, so a track on <span translate="no">{destination}</span> may
+            still belong to it.
           </p>
         ) : null}
         {plan.verifierError ? (
@@ -550,8 +592,8 @@ export function Review({
         {note ? <p className="inline-note">{note}</p> : null}
         {remembered ? (
           <p className="form-help">
-            A track you skipped or kept is not offered again. To undo that, open Sync options and
-            forget the remembered decisions.
+            Your decision is remembered, so the track is not listed again. To undo that, open Sync
+            options and turn on Forget remembered decisions.
           </p>
         ) : null}
       </div>
@@ -587,12 +629,21 @@ export function Review({
         {plan.removals.length > 0 ? (
           <section aria-labelledby="remove-title">
             <h3 id="remove-title" className="review-heading">
-              Remove from <span translate="no">{destination}</span>
+              {byHand ? 'Remove these yourself in ' : 'Remove from '}
+              <span translate="no">{destination}</span>
               <span className="tab-count">{plan.removals.length}</span>
             </h3>
             <p className="form-help pb-3">
-              No longer on <span translate="no">{providerName(pair.source)}</span>. To keep one, add
-              it back there, then select Check now.
+              No longer on <span translate="no">{source}</span>.{' '}
+              {byHand ? (
+                <>
+                  <span translate="no">{destination}</span> does not let apps remove playlist
+                  tracks. Remove them there, then select Check again. Nothing else is applied until
+                  you have. To stop listing removals, open Sync options and choose Additions only.
+                </>
+              ) : (
+                'To keep one, add it back there, then select Check now.'
+              )}
             </p>
             <ul className="group-list">
               {plan.removals.map((track, index) => (
@@ -632,30 +683,37 @@ export function Review({
         })}
       </div>
 
-      {changes > 0 ? (
+      {changes > 0 || recheck ? (
         <div className="apply-bar">
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" className="track-meta tnum">
             {!ready
               ? `Reconnect ${reconnect} in Settings to check or apply.`
-              : stale
-                ? 'These changes are out of date. Select Check now.'
-                : aged
-                  ? 'These changes are more than 30 minutes old. Select Check now before applying.'
-                  : undecided > 0
-                    ? `Decide on ${formatCount(undecided, 'track')} before applying.`
+              : recheckNote
+                ? recheckNote
+                : undecided > 0
+                  ? `Decide on ${formatCount(undecided, 'track')} before applying.`
+                  : byHand && !applying.additions
+                    ? `Remove the listed tracks in ${destination}, then check again.`
                     : plan.blocked
-                      ? 'Changes cannot be applied until the listed removals are made in Apple Music.'
+                      ? plan.blocked
                       : `${formatCount(plan.unchanged, 'track')} already the same on both.`}
           </p>
+          {/* One button, so keyboard focus stays on it when Apply becomes Check again. */}
           <Button
             size="field"
-            busy={working || !applicable || !ready}
-            pending={busy === 'apply'}
+            busy={working || (!recheck && !applicable)}
+            pending={busy === (recheck ? 'check' : 'apply')}
             aria-describedby="apply-note"
-            onClick={handlers.onApply}
+            onClick={recheck ? handlers.onCheck : handlers.onApply}
           >
-            {busy === 'apply' ? 'Applying…' : `Apply ${formatCount(changes, 'change')}`}
+            {recheck
+              ? busy === 'check'
+                ? 'Checking…'
+                : 'Check again'
+              : busy === 'apply'
+                ? 'Applying…'
+                : applyLabel(plan)}
           </Button>
         </div>
       ) : null}

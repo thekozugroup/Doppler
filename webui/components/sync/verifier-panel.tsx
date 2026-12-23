@@ -118,10 +118,8 @@ export function VerifierPanel({
         <DialogHeader>
           <DialogTitle>Decision model</DialogTitle>
           <DialogDescription>
-            A language model that checks each recording against your library rules, including the
-            ones in your own words, and picks the replacement when a recording breaks one. It only
-            suggests: you approve every change. Any OpenAI-compatible endpoint works. A small, fast
-            model is enough.
+            A language model that checks each recording against your library rules and suggests
+            replacements. You approve every change.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -165,7 +163,12 @@ export function VerifierPanel({
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="Base URL" htmlFor="ai-url" error={missing.url}>
+            <Field
+              label="Base URL"
+              htmlFor="ai-url"
+              error={missing.url}
+              help="Any OpenAI-compatible endpoint works. A small, fast model is enough."
+            >
               <Input
                 id="ai-url"
                 type="url"
@@ -180,7 +183,10 @@ export function VerifierPanel({
                 autoComplete="off"
                 spellCheck={false}
                 aria-invalid={missing.url ? true : undefined}
-                aria-describedby={describedBy('ai-url', { error: Boolean(missing.url) })}
+                aria-describedby={describedBy('ai-url', {
+                  help: true,
+                  error: Boolean(missing.url),
+                })}
               />
             </Field>
             <Field
@@ -194,7 +200,7 @@ export function VerifierPanel({
                 value={apiKey}
                 onChange={(event) => setApiKey(event.target.value)}
                 placeholder={keySaved ? undefined : 'sk-…'}
-                autoComplete="off"
+                autoComplete="new-password"
                 spellCheck={false}
                 aria-describedby={describedBy('ai-key', { help: true })}
               />

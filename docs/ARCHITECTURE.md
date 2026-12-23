@@ -1,6 +1,8 @@
 # Architecture
 
-Two containers, one shared folder, no direct communication between them.
+Three containers, one shared folder, no direct communication between them:
+the web UI, the downloader, and the playlist-sync watcher, which runs from the
+web UI's image. The diagram shows the download path.
 
 ```
                     ┌─────────────────────────────┐
@@ -162,18 +164,73 @@ caches its m3u directory scan on mtime. It never makes an outbound request —
 v1's playlist endpoint scraped `music.apple.com` on a path polled every eight
 seconds, so a slow Apple response made the whole UI feel broken.
 
-Polling adapts: 3s while something is syncing, 15s idle, 60s on a hidden tab.
+Polling adapts: 3s while the downloader is running a download, 15s idle, 60s on
+a hidden tab. Sync state (`GET /api/bridge`) is polled every 15s on a page
+that shows it, every 60s otherwise, and not at all on a hidden tab; it is read
+again when the tab is shown. It is ETag'd as well.
 The log view uses Server-Sent Events, with polling as a fallback.
 
 Authentication is off by default and enabled by setting `WEBUI_AUTH_TOKEN` or
-`WEBUI_USERNAME`/`WEBUI_PASSWORD`; `proxy.ts` then guards every route.
+`WEBUI_USERNAME`/`WEBUI_PASSWORD`; `proxy.ts` then guards every route. What
+`proxy.ts` checks:
+
+| Check | When | Answer on failure |
+| --- | --- | --- |
+| A request that changes something comes from the UI's own origin, or from the origin in `WEBUI_BASE_URL` | Always | 403 |
+| The `Host` is an IP address, a local name, the host of `WEBUI_BASE_URL`, or listed in `WEBUI_ALLOWED_HOSTS` | No sign-in is set | 421 |
+| Fewer than 10 failed sign-in attempts from this client, or 60 seconds since the tenth | A sign-in is set | 429 |
+| A valid token, session cookie or Basic credentials | A sign-in is set | 401, or a redirect to `/sign-in` for a page |
+
+Routes that take JSON read the request body through `lib/body.ts`, which stops
+at a size limit (100 KB by default).
+
+## Playlist sync (`webui/lib/bridge/`)
+
+Keeps a playlist the same on Apple Music and YouTube Music. It runs inside the
+web UI process for requests from the browser, and in the `playlist-sync`
+container for hourly checks. Both read and write `CONFIG_DIR/bridge/`, under
+one operation lock.
+
+| Module | Responsibility |
+| --- | --- |
+| `engine.ts` | Checks a synced playlist (reads both playlists, matches tracks, builds the plan of changes), records decisions, applies a plan. |
+| `providers.ts` | The Apple Music API and YouTube Data API clients: list, search, add, remove. Counts YouTube request units. |
+| `matching.ts` | Decides whether two tracks are the same recording. |
+| `rules.ts`, `era.ts` | The library rules, and the built-in checks that apply them to a recording. |
+| `ai.ts` | The decision model: an optional OpenAI-compatible endpoint that applies the rules where the built-in checks cannot. |
+| `storage.ts` | State, credentials, rules, per-playlist memory and the request count, as files with mode 0600. The operation lock. |
+| `oauth.ts` | Google sign-in for YouTube Music. |
+| `worker.ts` | The watcher. Every 30 seconds it looks for enabled syncs whose interval has passed and checks them; a sync set to apply automatically is then applied within its limits. |
+| `errors.ts`, `outcome.ts`, `artwork.ts`, `types.ts` | Error sentences, whether an apply failed, cover addresses, shared types. |
+
+`GET /api/bridge` returns the sync state the pages show: synced playlists,
+plans, recent results, connections, rules and the YouTube request count.
+`POST /api/bridge` carries every action as `{ "action": … }`: connect,
+check, decide, apply, save options. The watcher is not needed for these.
+
+See [Cross-platform sync](CROSS_PLATFORM_SYNC.md) for behaviour and limits.
+
+## MCP endpoint (`webui/app/api/mcp/`, `webui/lib/mcp/`)
+
+`POST /api/mcp` is a Model Context Protocol server for agents: JSON-RPC 2.0
+over HTTP, one JSON answer per request, no stream and no session. `GET` and
+`DELETE` answer 405. It sits behind the same `proxy.ts` checks as every other
+route.
+
+| Module | Responsibility |
+| --- | --- |
+| `rpc.ts` | The protocol: `initialize`, `ping`, `tools/list`, `tools/call`, and which messages are invalid. |
+| `tools.ts` | The tools. They call the same functions in `lib/bridge/` and `lib/store.ts` as the web UI's routes. |
+| `validate.ts` | Checks a call's arguments against the tool's input schema. |
+| `issues.ts` | Turns the system state into the list of issues `get_status` returns, each marked as for the agent or for the person. |
+| `config.ts` | `CONFIG_DIR/mcp.json`: whether agents may record decisions, apply changes and change the rules. |
 
 ## Testing
 
 | Suite | Command | Scope |
 | --- | --- | --- |
 | Downloader | `pytest` in `downloader/` | naming, m3u, config, state, control, playlists, argv building |
-| Web UI | `npm test` in `webui/` | URL canonicalization, settings migration, atomic I/O, cookie expiry |
+| Web UI | `npm test` in `webui/` | URL canonicalization, settings migration, atomic I/O, cookie expiry, plus sync engine, rules, matching, decision-model replies, MCP tools, auth proxy |
 | Types | `npm run typecheck` | app and tests, strict mode |
 | Shell | `shellcheck scripts/*.sh` | the entrypoints |
 

@@ -150,7 +150,8 @@ const YEAR_MIN = 1880
 const YEAR_MAX = 2200
 const year = (value: unknown): number | undefined => {
   if (value === null || value === undefined || value === '') return undefined
-  const number = Number(value)
+  // `Number([1990])` is 1990. Only a number, or the text of one, is a year.
+  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
   if (!Number.isInteger(number) || number < YEAR_MIN || number > YEAR_MAX)
     throw new Error(`Enter a year between ${YEAR_MIN} and ${YEAR_MAX}, or leave it empty.`)
   return number

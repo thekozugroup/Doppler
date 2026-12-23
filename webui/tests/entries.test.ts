@@ -3,7 +3,20 @@ import { test } from 'node:test'
 
 import { artworkUrl, firstArtwork } from '../lib/bridge/artwork.ts'
 import type { Comparison, Match, Pair, Plan, Track } from '../lib/bridge/types.ts'
-import { buildEntries, entryStatus, findEntry, toDecide, toReview } from '../lib/entries.ts'
+import {
+  applyLabel,
+  attentionCount,
+  buildEntries,
+  entryStatus,
+  findEntry,
+  mentionsReconnect,
+  optionsSummary,
+  readyToApply,
+  removalsByHand,
+  toDecide,
+  toReview,
+  waitingLabel,
+} from '../lib/entries.ts'
 import { countStates, songRows } from '../lib/lines.ts'
 import { parseM3uTracks, type PlaylistView } from '../lib/store.ts'
 
@@ -110,7 +123,7 @@ test('status shows the most pressing thing first', () => {
   )
   assert.deepEqual(entryStatus(waiting), {
     tone: 'status-warn',
-    label: '2 changes to review',
+    label: '2 ready to apply',
     attention: true,
   })
   const [downloading] = buildEntries(
@@ -119,11 +132,103 @@ test('status shows the most pressing thing first', () => {
     [],
   )
   assert.equal(entryStatus(downloading).label, 'Downloading 1 of 4')
-  assert.equal(entryStatus(downloading, true).label, 'Download interrupted')
+  // The downloader being offline is not something to fix on this playlist.
+  assert.deepEqual(entryStatus(downloading, true), {
+    tone: '',
+    label: 'Download interrupted',
+    attention: false,
+  })
   const [paused] = buildEntries([], [pair({ enabled: false })], [])
   assert.equal(entryStatus(paused).label, 'Hourly checks paused')
   const [fine] = buildEntries([], [pair()], [])
   assert.deepEqual(entryStatus(fine), { tone: 'status-ok', label: 'In sync', attention: false })
+})
+
+test('a playlist is counted exactly when its status is a warning or a failure', () => {
+  const entries = buildEntries(
+    [
+      playlist(URL_ONE, { status: 'partial' }),
+      playlist('https://music.apple.com/us/playlist/b/pl.failed', { status: 'failed' }),
+    ],
+    [
+      pair({ id: 'failed', error: 'Session expired.' }),
+      pair({ id: 'waiting' }),
+      pair({ id: 'fine' }),
+    ],
+    [plan({ pairId: 'waiting', removals: [track('y2')] })],
+  )
+  for (const entry of entries) {
+    const status = entryStatus(entry)
+    assert.equal(status.attention, ['status-warn', 'status-bad'].includes(status.tone), entry.key)
+  }
+  assert.equal(entryStatus(entries[3]).label, 'Some tracks missing')
+  assert.equal(entryStatus(entries[3]).tone, '')
+  // A failed check, waiting changes and a failed download.
+  assert.equal(attentionCount(entries), 3)
+})
+
+test('what is waiting is said in one vocabulary', () => {
+  const undecided = match(track('1'))
+  const ready = match(track('2'), track('y2'))
+  const issue = {
+    id: 'i',
+    side: 'destination' as const,
+    kind: 'changed' as const,
+    position: 0,
+    candidates: [],
+  }
+  const mixed = plan({
+    additions: [undecided, ready, match(track('3'), track('y3'))],
+    removals: [track('y9')],
+    issues: [issue],
+  })
+  assert.equal(waitingLabel(mixed), '2 to decide · 3 ready to apply')
+  assert.deepEqual(readyToApply(mixed), { additions: 2, removals: 1 })
+  assert.equal(applyLabel(mixed), 'Apply 2 additions and 1 removal')
+  // A part that is zero is left out.
+  assert.equal(waitingLabel(plan({ issues: [issue] })), '1 to decide')
+  assert.equal(waitingLabel(plan({ additions: [ready] })), '1 ready to apply')
+  assert.equal(applyLabel(plan({ additions: [ready] })), 'Apply 1 addition')
+  assert.equal(applyLabel(plan({ removals: [track('a'), track('b')] })), 'Apply 2 removals')
+  assert.equal(applyLabel(plan({ additions: [undecided] })), 'Apply')
+  assert.equal(waitingLabel(plan()), '')
+  assert.equal(waitingLabel(undefined), '')
+  assert.equal(waitingLabel(plan({ state: 'failed', additions: [ready] } as Partial<Plan>)), '')
+})
+
+test('removals the following service cannot make are not counted as applied', () => {
+  const byHand = plan({
+    additions: [match(track('1'), track('y1'))],
+    removals: [track('a'), track('b')],
+    blocked: 'Apple Music does not let apps remove playlist tracks.',
+  })
+  assert.equal(removalsByHand(byHand), true)
+  assert.deepEqual(readyToApply(byHand), { additions: 1, removals: 0 })
+  assert.equal(applyLabel(byHand), 'Apply 1 addition')
+  assert.equal(waitingLabel(byHand), '1 ready to apply · 2 to remove yourself')
+  assert.equal(removalsByHand(plan({ removals: [track('a')] })), false)
+  assert.equal(entryStatus(buildEntries([], [pair()], [byHand])[0]).attention, true)
+})
+
+test('an error about a lost connection gets the link to the sync services', () => {
+  assert.equal(
+    mentionsReconnect('The YouTube Music session expired. Disconnect and reconnect YouTube Music.'),
+    true,
+  )
+  assert.equal(mentionsReconnect('Apple Music is not connected.'), true)
+  assert.equal(mentionsReconnect('YouTube Music did not answer. Try again.'), false)
+  assert.equal(mentionsReconnect(undefined), false)
+})
+
+test('the options of a sync are summed up in words', () => {
+  assert.equal(
+    optionsSummary({ mode: 'mirror', auto: 'off', rules: true, download: false }),
+    'Additions and removals · you review everything · library rules on',
+  )
+  assert.equal(
+    optionsSummary({ mode: 'add', auto: 'additions', rules: false, download: true }),
+    'Additions only · verified tracks added automatically · library rules off · Apple Music playlist downloaded',
+  )
 })
 
 test('counts ignore changes that are no longer pending', () => {

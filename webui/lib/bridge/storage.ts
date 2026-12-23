@@ -1,5 +1,7 @@
 import path from 'node:path'
+import os from 'node:os'
 import fs from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { CONFIG_DIR } from '../paths.ts'
 import { atomicWriteJson } from '../fsx.ts'
 import { cleanRules, DEFAULT_RULES, type Rules } from './rules.ts'
@@ -57,7 +59,7 @@ export interface Memory {
 }
 const memoryFile = (pairId: string) => {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(pairId))
-    throw new Error('That pair no longer exists. Reload the page.')
+    throw new Error('That sync no longer exists. Reload the page.')
   return path.join(BRIDGE_DIR, 'pairs', `${pairId}.json`)
 }
 export async function readMemory(pairId: string): Promise<Memory> {
@@ -153,19 +155,98 @@ export async function disconnect(provider: Provider): Promise<void> {
 }
 // A single fail-closed lock covers review/apply, OAuth refresh and the worker.
 // The existing forgiving file lock is unsuitable for external playlist writes.
+//
+// The lock is a directory that holds a file naming its owner. A process that
+// stops mid-check leaves the directory behind, so a lock is taken over when
+// its owner is known to be gone: the recorded process is not running on this
+// machine, or the lock is older than any request is allowed to run.
+const LOCK_DIR = path.join(BRIDGE_DIR, '.operation-lock')
+const LOCK_OWNER = 'owner.json'
+/** Routes stop after 300 seconds, so no live owner holds the lock this long. */
+export const LOCK_MAX_AGE_MS = 10 * 60_000
+interface LockOwner {
+  pid: number
+  host: string
+  at: number
+  token: string
+}
+const startedAt = Date.now() - process.uptime() * 1000
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    // EPERM: the process exists but belongs to another user.
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+async function lockOwner(directory: string): Promise<LockOwner | null> {
+  try {
+    const owner = JSON.parse(await fs.readFile(path.join(directory, LOCK_OWNER), 'utf8'))
+    return owner && Number.isInteger(owner.pid) && Number.isFinite(owner.at) ? owner : null
+  } catch {
+    return null
+  }
+}
+/** Whether the lock in `directory` was left behind by a process that is gone. */
+async function abandoned(directory: string, owner: LockOwner | null): Promise<boolean> {
+  // A lock written before owners were recorded, or one whose owner file is
+  // not written yet, has only its age to go by.
+  const since = owner ? owner.at : (await fs.stat(directory)).mtimeMs
+  if (Date.now() - since > LOCK_MAX_AGE_MS) return true
+  if (!owner || owner.host !== os.hostname()) return false
+  // After a restart in a container the new process often has the old one's
+  // number, so a lock from before this process started is not its own.
+  if (owner.pid === process.pid) return owner.at < startedAt
+  return !running(owner.pid)
+}
+/**
+ * Take over an abandoned lock. The directory is moved aside first, which
+ * only one process can do, and is put back if another process had already
+ * replaced it with a lock of its own.
+ */
+async function reclaim(): Promise<boolean> {
+  try {
+    const judged = await lockOwner(LOCK_DIR)
+    if (!(await abandoned(LOCK_DIR, judged))) return false
+    const aside = `${LOCK_DIR}.stale-${process.pid}-${randomUUID()}`
+    await fs.rename(LOCK_DIR, aside)
+    const moved = await lockOwner(aside)
+    if (moved?.token !== judged?.token) {
+      await fs.rename(aside, LOCK_DIR).catch(() => undefined)
+      return false
+    }
+    await fs.rm(aside, { recursive: true, force: true })
+    return true
+  } catch {
+    // The lock went away, or changed hands, while it was being looked at.
+    return false
+  }
+}
 export async function locked<T>(fn: () => Promise<T>): Promise<T> {
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
-  const lock = path.join(BRIDGE_DIR, '.operation-lock')
+  const busy = () => new Error('Another check or change is still running. Try again in a moment.')
   try {
-    await fs.mkdir(lock)
+    await fs.mkdir(LOCK_DIR)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST')
-      throw new Error('Another check or change is still running. Try again in a moment.')
-    throw error
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    if (!(await reclaim())) throw busy()
+    try {
+      await fs.mkdir(LOCK_DIR)
+    } catch (again) {
+      if ((again as NodeJS.ErrnoException).code === 'EEXIST') throw busy()
+      throw again
+    }
   }
+  const token = randomUUID()
+  const owner: LockOwner = { pid: process.pid, host: os.hostname(), at: Date.now(), token }
   try {
+    await fs.writeFile(path.join(LOCK_DIR, LOCK_OWNER), JSON.stringify(owner), { mode: 0o600 })
     return await fn()
   } finally {
-    await fs.rmdir(lock)
+    // A lock held past its maximum age may have been taken over. It is then
+    // another process's lock and is left alone.
+    const current = await lockOwner(LOCK_DIR)
+    if (!current || current.token === token) await fs.rm(LOCK_DIR, { recursive: true, force: true })
   }
 }

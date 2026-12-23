@@ -4,16 +4,43 @@
 
 ### Changed
 
-- **Library rules replace the fixed original-release check.** Settings has a
-  Library rules dialog: a preset to start from, a switch per kind of recording
-  (compilation, live, remix, cover, re-recording, demo, instrumental,
-  alternate arrangement, altered audio, clean edit), a year range, blocked
-  words, and rules in your own words for the model. The default is the same
-  as before. Saving new rules discards pending previews and remembered model
-  verdicts.
-- **The verifier model is now the decision model.** It is told your rules,
-  including the ones in your own words, and suggests the replacement for a
-  flagged recording. Presets added for Anthropic and xAI.
+- **MCP: stricter protocol handling.** A message without `"jsonrpc": "2.0"`,
+  or with an `id` that is not a string or a number, is answered with error
+  -32600. An `MCP-Protocol-Version` header that names a revision the server
+  does not speak gets HTTP 400. Revision `2025-11-25` is accepted.
+- **MCP: arguments are checked.** Each call is checked against the tool's
+  schema: required arguments, types, allowed values, number ranges and unknown
+  arguments. A call that does not fit is refused with a message that names the
+  argument, and nothing is done.
+- **MCP: `set_rules` changes only what it is given.** Parts of the rules left
+  out of the call stay as they are; before, they were reset to the defaults.
+  Its schema lists the ten kinds of recording.
+- **MCP: `get_status` no longer asks for a reconnect when the YouTube
+  allowance is used up.** The issue says to wait for the reset at midnight
+  Pacific time. Issue messages name tools (`check_sync`) instead of buttons of
+  the web UI. The next step of an issue says when it needs the switch under
+  Settings → Agents.
+- **MCP: output.** Tool results are compact JSON. In `get_decisions`,
+  `leading_service` and `following_service` are now `copy_from_service` and
+  `copy_to_service`; an addition names its matched recording by
+  `matched_target_id` and lists it once, in `candidates`; a problem lists the
+  tools that apply to it in `tools`, apart from `decisions`. `list_playlists`
+  and `get_status` count the changes of a synced playlist the same way
+  ("7 changes, 5 need a decision"). Every id argument says where the id comes
+  from, and the search tools say that a YouTube Music search costs 100 units.
+- **Cross-site check behind a reverse proxy.** A request whose `Origin` is the
+  address in `WEBUI_BASE_URL` is accepted as the web UI's own, so a proxy that
+  rewrites `Host` no longer causes refusals.
+- **Less polling and less page movement.** The status is read every 3 seconds
+  only while the downloader is running a download; a download left marked as
+  running by a stopped downloader no longer keeps the fast pace. The sync
+  state (`GET /api/bridge`) is answered with an ETag, so an unchanged state
+  costs a 304, and it is read again when you return to the tab. The body font
+  is preloaded and the mono font is not. On the Playlists page the line under
+  the title and the Check downloads now button hold their place before the
+  first answer, and the list is drawn once it is known whether a notice goes
+  above it. The status in the top bar has a minimum width, so the first
+  answer does not resize it.
 - **Wider search.** Apple Music is searched by ISRC, by title and artist, and
   by the title without its version notes, and results carry Apple's own
   compilation and clean-edit marks. YouTube Music returns ten results per
@@ -26,7 +53,7 @@
   playlist as one card with its cover, where it lives, its track count and one
   status. A sync pair and the download of its Apple Music playlist are one
   entry. Playlist sync and Apple Music sign-in no longer have tabs of their
-  own: the connections, the verifier model and the downloader status are in
+  own: the connections, the decision model and the downloader status are in
   Settings, and `/sync` redirects to Playlists.
 - **A page per playlist.** Opening a card shows the playlist's tracks with
   covers, then the changes and problems of the last check, one list per kind,
@@ -39,12 +66,30 @@
 
 ### Added
 
-- **Search in the review.** Every track to add has **Search for another**, and
-  every problem entry **Search by name**: type a song, artist or album, and
-  the results join the list of recordings to choose from.
-- **Suggested replacements.** A flagged entry on Apple Music arrives with a
+- **Library rules.** Every track a sync would add, and every track already in
+  a synced playlist, is checked against rules you set in Settings: a preset to
+  start from, a switch per kind of recording (compilation, live, remix, cover
+  or karaoke, re-recording, demo, instrumental, alternate arrangement, altered
+  audio, clean version), a year range, blocked words, and rules in your own
+  words for the decision model. The default, Original releases only, flags
+  every kind except clean versions. When several recordings match equally,
+  the one that follows the rules is chosen, and the earlier release over a
+  later one. Saving new rules discards pending previews and remembered model
+  verdicts.
+- **Decision model.** An optional OpenAI-compatible endpoint (presets for
+  OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, Together AI, Mistral,
+  xAI, DeepSeek, Ollama and LM Studio, or any custom URL). It is told your
+  rules, including the ones in your own words, confirms or flags each
+  recording, can move a choice to another candidate the music service
+  returned, and suggests the replacement for a flagged recording. It cannot
+  introduce a recording or write to a playlist. Verdicts are remembered, so a
+  recording is sent once.
+- **Search in the review.** Every track to add and every problem track has
+  **Search**: type a song, artist or album, and the results join the list of
+  recordings to choose from.
+- **Suggested replacements.** A flagged track on Apple Music arrives with a
   recording that follows the rules already chosen as Suggested. Nothing is
-  replaced until you select Replace entry.
+  replaced until you select Replace track.
 - **YouTube request budget.** The app counts the YouTube Data API units it
   uses, shows the searches left today in Settings, and stops searching 500
   units short of the allowance. Tracks it could not search for are listed and
@@ -58,8 +103,9 @@
   checks, tracks waiting for a decision), list playlists, read the decisions
   of a playlist and the downloader log, and start a check, a download retry
   or a search for replacement recordings. Each issue says whether the agent
-  or the person has to act. Recording a decision and applying changes are
-  refused unless "Let agents make changes you approved" is on under Settings,
+  or the person has to act. Recording a decision (`decide`), applying changes
+  (`apply_changes`) and changing the library rules (`set_rules`) are refused
+  unless "Let agents make changes you approved" is on under Settings,
   Agents (off by default) and the call carries `approved_by_user: true`. The
   endpoint uses the same sign-in as the web UI (`WEBUI_AUTH_TOKEN` as a
   Bearer token).
@@ -74,27 +120,16 @@
   tile.
 - **Tracks of a downloaded playlist**, read from its `.m3u8` file
   (`GET /api/playlists/tracks?url=`).
-- **Original-release checks.** Every track a sync would add, and every track
-  already in a paired playlist, is checked against rules for compilations,
-  best-ofs, remixes, live versions, covers, karaoke, re-recordings and altered
-  audio. When several recordings match equally, the original album is chosen
-  over a compilation, and the earlier release over a later one.
-- **Verifier model.** An optional OpenAI-compatible endpoint (presets for
-  OpenRouter, OpenAI, Gemini, Groq, Together, Mistral, DeepSeek, Ollama and
-  LM Studio, or any custom URL) that confirms or flags each recording and can
-  move a choice to another candidate the music service returned. It cannot
-  introduce a recording or write to a playlist. Verdicts are remembered, so a
-  recording is sent once.
 - **Automatic sync.** A pair can add verified tracks, or add and remove,
   without review. Anything uncertain or flagged still waits. Automatic
   removals stop when one check would remove more than a quarter of a playlist.
 - **Problems list.** Entries a service withdrew or swapped for a different
   recording are reported with what they used to be, and can be replaced from
   the review screen. A withdrawn entry is never treated as a removal.
-- **Compare view.** Both playlists side by side with missing, extra and
-  out-of-order tracks.
-- **Downloads follow sync.** A pair can add its Apple Music playlist to
-  Library; the downloader is told as soon as that playlist changes.
+- **Track list of a synced playlist** shows missing, extra and out-of-order
+  tracks.
+- **Downloads follow sync.** A synced playlist can add its Apple Music playlist
+  to the downloads; the downloader is told as soon as that playlist changes.
 - **Navidrome rescan.** With `NAVIDROME_URL`, `NAVIDROME_USER` and
   `NAVIDROME_PASSWORD` set, the downloader asks Navidrome to rescan after a
   cycle that changed a playlist file.
@@ -273,7 +308,7 @@
   error comes back when the dialog closes. Escape puts notifications away.
 - Notifications sit in the corner on wide screens and clear of the content in
   short windows. Their second line is readable in the dark theme.
-- A long verifier model name is cut short instead of running over "Manage".
+- A long decision model name is cut short instead of running over "Manage".
 - The original-release verdict colours only its icon, like every other status.
 - A removed playlist no longer reappears for a moment while it is being removed.
 - A Settings field emptied while its earlier save was on its way keeps its error.
@@ -329,6 +364,29 @@
 - Long names without spaces wrap in dialog titles and in Recent changes.
 - "24 hours ago" and "60 minutes ago" are no longer shown next to "yesterday"
   and "1 hour ago".
+
+### Security
+
+- **Host check when no sign-in is set.** Without `WEBUI_AUTH_TOKEN` or
+  `WEBUI_USERNAME`/`WEBUI_PASSWORD`, the web UI answers only requests whose
+  `Host` is an IP address, a name with no dot (`localhost`, `nas`, a compose
+  service name), a name ending in `.local`, `.lan`, `.home`, `.internal`,
+  `.localhost`, `.home.arpa` or `.ts.net`, the host of `WEBUI_BASE_URL`, or a
+  name in the new `WEBUI_ALLOWED_HOSTS` (comma-separated; `*` turns the check
+  off). Other hosts get HTTP 421 with an explanation. This stops another
+  website from reaching the UI through the browser by DNS rebinding. If you
+  open the UI under a public domain without a sign-in, set `WEBUI_BASE_URL`
+  or `WEBUI_ALLOWED_HOSTS`.
+- **Failed sign-ins are slowed.** After 10 wrong tokens or passwords from one
+  client, sign-in attempts get HTTP 429 for 60 seconds.
+- **Request bodies are capped.** At most 100 KB, and 1 MiB for a `cookies.txt`
+  upload. A larger body is refused.
+- **MCP batches are limited.** A batch holds at most 20 messages, and they are
+  answered in order, one at a time.
+- **The decision model cannot clear a blocked word.** A recording whose title,
+  artist or album contains a blocked word stays flagged whatever the model
+  answers. A recording the built-in checks flagged and the model cleared is
+  shown as passing, but an automatic run does not add it; it waits for you.
 
 ## 2.0.0
 

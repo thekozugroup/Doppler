@@ -9,7 +9,7 @@ process.on('SIGINT', () => {
   stopping = true
 })
 console.log(
-  'Playlist sync watcher started. Pairs set to automatic apply verified changes; everything else waits for review.',
+  'Playlist sync watcher started. Synced playlists set to automatic apply verified changes. Everything else waits for you.',
 )
 while (!stopping) {
   try {

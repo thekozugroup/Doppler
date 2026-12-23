@@ -1,10 +1,35 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { after, test } from 'node:test'
 
+import { RULE_INFO } from '../lib/bridge/rules.ts'
 import type { Pair, Plan } from '../lib/bridge/types.ts'
-import { findIssues, type IssueInput } from '../lib/mcp/issues.ts'
-import { handleMessage, type RpcHost } from '../lib/mcp/rpc.ts'
+import {
+  checkFailure,
+  findIssues,
+  forAgent,
+  reviewSummary,
+  type IssueInput,
+} from '../lib/mcp/issues.ts'
+import {
+  handleMessage,
+  PROTOCOL_VERSIONS,
+  protocolHeaderProblem,
+  type RpcHost,
+} from '../lib/mcp/rpc.ts'
+import { checkArguments } from '../lib/mcp/validate.ts'
 import type { PlaylistView } from '../lib/store.ts'
+
+// The tools read and write the config folder, so they get one of their own.
+const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gamdl-mcp-'))
+process.env.CONFIG_DIR = directory
+const { callTool, describePlan, listStatus, mergeRules, TOOLS, INSTRUCTIONS } =
+  await import('../lib/mcp/tools.ts')
+const { readRules, saveRules, saveState } = await import('../lib/bridge/storage.ts')
+const { saveMcpConfig } = await import('../lib/mcp/config.ts')
+after(() => fs.rm(directory, { recursive: true, force: true }))
 
 const host: RpcHost = {
   name: 'gamdl',
@@ -36,7 +61,9 @@ test('initialize agrees on a protocol version and offers tools', async () => {
   assert.deepEqual(known?.result?.serverInfo, { name: 'gamdl', version: '1.0.0' })
   // A version this server does not know is answered with the newest it does.
   const unknown = await rpc('initialize', { protocolVersion: '2099-01-01' })
-  assert.equal(unknown?.result?.protocolVersion, '2025-06-18')
+  assert.equal(unknown?.result?.protocolVersion, PROTOCOL_VERSIONS[0])
+  const newest = await rpc('initialize', { protocolVersion: '2025-11-25' })
+  assert.equal(newest?.result?.protocolVersion, '2025-11-25')
 })
 
 test('tools are listed and called', async () => {
@@ -193,4 +220,331 @@ test('a download that failed on the sign-in is for the person, not the agent', (
   } as never)
   assert.equal(signIn[0].actor, 'user')
   assert.equal(other[0].actor, 'agent')
+})
+
+// --- Protocol strictness ---------------------------------------------------
+
+test('a message without jsonrpc 2.0, or with an id that is not a string or number, is invalid', async () => {
+  type Failure = { id: unknown; error: { code: number; message: string } }
+  const missing = (await handleMessage({ id: 1, method: 'ping' }, host)) as Failure
+  assert.equal(missing.error.code, -32600)
+  assert.equal(missing.id, 1)
+  const wrong = (await handleMessage({ jsonrpc: '1.0', id: 1, method: 'ping' }, host)) as Failure
+  assert.equal(wrong.error.code, -32600)
+  for (const id of [{ a: 1 }, [1], true, null]) {
+    const bad = (await handleMessage({ jsonrpc: '2.0', id, method: 'ping' }, host)) as Failure
+    assert.equal(bad.error.code, -32600, JSON.stringify(id))
+    assert.equal(bad.id, null)
+  }
+  // A notification without jsonrpc is still a bad message, and says so.
+  const note = (await handleMessage({ method: 'notifications/initialized' }, host)) as Failure
+  assert.equal(note.error.code, -32600)
+  const text = (await handleMessage({ jsonrpc: '2.0', id: 'a', method: 'ping' }, host)) as {
+    id: unknown
+  }
+  assert.equal(text.id, 'a')
+})
+
+test('the MCP-Protocol-Version header must name a revision this server speaks', () => {
+  assert.equal(protocolHeaderProblem(null), null)
+  for (const version of PROTOCOL_VERSIONS) assert.equal(protocolHeaderProblem(version), null)
+  assert.match(protocolHeaderProblem('2099-01-01') || '', /Unsupported MCP-Protocol-Version/)
+  assert.match(protocolHeaderProblem('') || '', /Unsupported/)
+})
+
+// --- Who can act on a failed check ------------------------------------------
+
+test('a spent daily allowance is not a reason to reconnect', () => {
+  // The sentences lib/bridge/providers.ts writes.
+  const limit =
+    'YouTube Music’s daily request limit was reached. Wait for it to reset, then select Check now. Reconnecting does not reset the limit.'
+  const searches =
+    'YouTube Music’s daily search allowance is used up. Searches start again after midnight Pacific time. Tracks already matched are not affected.'
+  for (const error of [limit, searches]) {
+    const found = checkFailure(error)
+    assert.equal(found.actor, 'user')
+    assert.match(found.next, /midnight Pacific time, then call check_sync/)
+    assert.doesNotMatch(found.next, /reconnect/i)
+  }
+  const [issue] = findIssues({ ...healthy, pairs: [pair({ error: limit })] })
+  assert.equal(issue.kind, 'sync_check_failed')
+  assert.equal(issue.actor, 'user')
+  assert.doesNotMatch(issue.next, /reconnect/i)
+})
+
+test('a refused or lapsed connection is for the person, anything else can be retried', () => {
+  for (const error of [
+    'YouTube Music refused access. Disconnect and reconnect it in Settings, and allow the playlist permissions it asks for.',
+    'The YouTube Music session expired. Disconnect and reconnect YouTube Music.',
+    'Google did not provide a session. Reconnect YouTube Music.',
+    'Connect YouTube Music first.',
+    'Connect Apple Music first.',
+  ]) {
+    assert.equal(checkFailure(error).actor, 'user', error)
+    assert.match(checkFailure(error).next, /reconnect/, error)
+  }
+  for (const error of [
+    'YouTube Music could not be reached. Check the internet connection of the machine that runs the web UI, then try again.',
+    'Apple Music sent an incomplete playlist. No changes were sent. Select Check now again later.',
+  ])
+    assert.equal(checkFailure(error).actor, 'agent', error)
+})
+
+test('messages name tools, not buttons of the web UI', () => {
+  assert.equal(
+    forAgent('Wait a few minutes, then select Check now. Select Check now again later.'),
+    'Wait a few minutes, then call check_sync. Call check_sync again later.',
+  )
+  assert.equal(
+    forAgent('That sync no longer exists. Reload the page.'),
+    'That sync no longer exists. Call list_playlists.',
+  )
+  const failed = 'Apple Music sent an incomplete playlist. Select Check now again later.'
+  const stopped = { ...planOf({ state: 'failed', error: failed }) }
+  const messages = [
+    ...findIssues({ ...healthy, pairs: [pair({ error: failed })] }),
+    ...findIssues({ ...healthy, plans: [stopped] }),
+    ...findIssues({ ...healthy, playlists: [playlist({ status: 'failed', lastError: failed })] }),
+  ].map((issue) => issue.message)
+  assert.equal(messages.length, 3)
+  for (const message of messages) {
+    assert.match(message, /Call check_sync again later/)
+    assert.doesNotMatch(message, /Check now/)
+  }
+  const described = describePlan(pair(), planOf({ blocked: failed, error: failed }))
+  assert.doesNotMatch(JSON.stringify(described), /Check now/)
+})
+
+// --- One count for the same plan --------------------------------------------
+
+const song = (id: string) => ({ id, title: `Song ${id}`, artist: 'Artist' })
+function planOf(extra: Partial<Plan> = {}): Plan {
+  return {
+    id: 'plan',
+    pairId: 'a',
+    createdAt: new Date().toISOString(),
+    sourceHash: '',
+    destinationHash: '',
+    additions: [],
+    removals: [],
+    unmatchedDestination: [],
+    unchanged: 0,
+    state: 'pending',
+    ...extra,
+  }
+}
+const mixed = planOf({
+  additions: [
+    { source: song('1'), target: song('t1'), candidates: [song('t1'), song('t2')] },
+    { source: song('2'), candidates: [] },
+  ],
+  removals: [song('r1')],
+  issues: [{ id: 'i1', side: 'destination', kind: 'unavailable', position: 0, candidates: [] }],
+})
+
+test('list_playlists and get_status count the changes of a plan the same way', () => {
+  assert.equal(reviewSummary(mixed), '4 changes, 2 need a decision')
+  assert.equal(reviewSummary(planOf({ removals: [song('r')] })), '1 change, none need a decision')
+  assert.equal(reviewSummary(planOf()), '')
+  const [issue] = findIssues({ ...healthy, plans: [mixed] })
+  assert.equal(issue.message, '“Radio” has 4 changes, 2 need a decision.')
+  const entry = { key: 'pair:a', href: '', name: 'Radio', pair: pair(), plan: mixed }
+  assert.equal(listStatus(entry, false), '4 changes, 2 need a decision')
+  // Other statuses are left as they are.
+  assert.equal(
+    listStatus({ ...entry, plan: undefined, pair: pair({ error: 'x' }) }, false),
+    'Last check failed',
+  )
+})
+
+test('the next step says when the agent is not allowed to decide or apply', () => {
+  const ready = planOf({ removals: [song('r')] })
+  for (const plan of [mixed, ready]) {
+    const [off] = findIssues({ ...healthy, plans: [plan], writes: false })
+    assert.match(off.next, /\(needs the switch under Settings → Agents\)\.$/)
+    const [on] = findIssues({ ...healthy, plans: [plan], writes: true })
+    assert.doesNotMatch(on.next, /switch/)
+  }
+})
+
+// --- Arguments ---------------------------------------------------------------
+
+const errorOf = async (name: string, args: Record<string, unknown>) => {
+  const result = await callTool(name, args)
+  assert.equal(result.isError, true, `${name} ${JSON.stringify(args)}`)
+  return result.content[0].text
+}
+
+test('arguments that do not fit the schema are refused by name', async () => {
+  assert.match(await errorOf('get_decisions', {}), /Missing required argument: pair_id/)
+  assert.match(await errorOf('get_decisions', { pair_id: 7 }), /pair_id must be a string/)
+  assert.match(
+    await errorOf('read_log', { lines: 'abc' }),
+    /lines must be an integer, not a string/,
+  )
+  assert.match(await errorOf('read_log', { lines: 1.5 }), /lines must be an integer/)
+  assert.match(await errorOf('read_log', { lines: 0 }), /lines must be 1 or more/)
+  assert.match(await errorOf('read_log', { lines: 401 }), /lines must be 400 or less/)
+  assert.match(
+    await errorOf('get_status', { verbose: true }),
+    /Unknown argument: verbose.*no arguments/,
+  )
+  assert.match(
+    await errorOf('read_log', { line: 5 }),
+    /Unknown argument: line\. This takes: lines, contains/,
+  )
+  assert.match(
+    await errorOf('search_service', { service: 'spotify', query: 'x' }),
+    /service must be one of: apple_music, youtube_music/,
+  )
+  assert.match(
+    await errorOf('decide', { plan_id: 'p', decision: 'delete', approved_by_user: true }),
+    /decision must be one of: choose_recording/,
+  )
+  assert.match(
+    await errorOf('set_rules', { approved_by_user: true }),
+    /Missing required argument: rules/,
+  )
+  assert.match(
+    await errorOf('set_rules', { rules: { flag: { livee: true } }, approved_by_user: true }),
+    /Unknown argument: rules\.flag\.livee/,
+  )
+  assert.match(
+    await errorOf('set_rules', { rules: { flag: { live: 'yes' } }, approved_by_user: true }),
+    /rules\.flag\.live must be a boolean/,
+  )
+  assert.match(
+    await errorOf('set_rules', { rules: { blocked: ['a', 3] }, approved_by_user: true }),
+    /rules\.blocked\[1\] must be a string/,
+  )
+  assert.match(
+    await errorOf('set_rules', { rules: { yearFrom: '1990' }, approved_by_user: true }),
+    /rules\.yearFrom must be an integer or null/,
+  )
+})
+
+test('a missing approval is answered by the tool, with what to do', async () => {
+  assert.match(await errorOf('apply_changes', { plan_id: 'p' }), /Not done\. Show the person/)
+  assert.match(
+    await errorOf('decide', { plan_id: 'p', decision: 'skip_track', approved_by_user: false }),
+    /Not done\. Show the person/,
+  )
+  assert.equal(checkArguments({ type: 'object', properties: {} }, {}), null)
+})
+
+// --- Library rules ------------------------------------------------------------
+
+test('set_rules changes only what it is given', async () => {
+  await saveRules({
+    flag: { live: true, remix: true, clean: true },
+    yearFrom: 1980,
+    yearTo: 1999,
+    blocked: ['karaoke'],
+    custom: ['No radio edits.'],
+  })
+  const before = await readRules()
+  await saveState({ pairs: [pair()], plans: [mixed], events: [] })
+
+  // Refused while agents may not make changes, and nothing is saved.
+  await saveMcpConfig({ writes: false })
+  const change = { rules: { flag: { live: false }, yearTo: null }, approved_by_user: true }
+  assert.match(await errorOf('set_rules', change), /Agents are not allowed to make changes/)
+  assert.deepEqual(await readRules(), before)
+
+  await saveMcpConfig({ writes: true })
+  const result = await callTool('set_rules', change)
+  assert.notEqual(result.isError, true)
+  const after = await readRules()
+  assert.equal(after.flag.live, false)
+  assert.equal(after.yearTo, undefined)
+  // Everything the call left out is as the person set it.
+  assert.deepEqual({ ...after.flag, live: true }, before.flag)
+  assert.equal(after.yearFrom, 1980)
+  assert.deepEqual(after.blocked, ['karaoke'])
+  assert.deepEqual(after.custom, ['No radio edits.'])
+
+  // A list that is given replaces the saved list.
+  await callTool('set_rules', { rules: { blocked: [] }, approved_by_user: true })
+  assert.deepEqual((await readRules()).blocked, [])
+  assert.deepEqual((await readRules()).custom, ['No radio edits.'])
+})
+
+test('mergeRules lays a partial change over the saved rules', async () => {
+  const current = await readRules()
+  assert.deepEqual(mergeRules(current, {}), current)
+  assert.deepEqual(mergeRules(current, 'nonsense'), current)
+  const merged = mergeRules(current, {
+    flag: { cover: !current.flag.cover },
+  }) as unknown as typeof current
+  assert.equal(merged.flag.cover, !current.flag.cover)
+  assert.equal(merged.flag.remix, current.flag.remix)
+})
+
+test('the set_rules schema names every kind of recording, and the instructions name the tool', () => {
+  const tool = TOOLS.find((item) => item.name === 'set_rules')
+  const rules = (tool?.inputSchema.properties as Record<string, Record<string, unknown>>).rules
+  const flag = (rules.properties as Record<string, Record<string, unknown>>).flag
+  assert.deepEqual(
+    Object.keys(flag.properties as object),
+    RULE_INFO.map((rule) => rule.id),
+  )
+  assert.equal(Object.keys(flag.properties as object).length, 10)
+  assert.equal(flag.additionalProperties, false)
+  assert.match(tool?.description || '', /left out stays as it is/)
+  assert.match(INSTRUCTIONS, /decide, apply_changes and set_rules/)
+})
+
+// --- What tools say and return ---------------------------------------------
+
+test('every id argument says where the id comes from, and searches are marked open-world', () => {
+  for (const tool of TOOLS) {
+    const properties = tool.inputSchema.properties as Record<string, { description?: string }>
+    for (const [key, schema] of Object.entries(properties))
+      if (/_id$|^query$|^url$/.test(key))
+        assert.ok(schema.description, `${tool.name}.${key} has no description`)
+  }
+  for (const name of ['find_replacements', 'search_recordings', 'search_service']) {
+    const tool = TOOLS.find((item) => item.name === name)
+    assert.equal(tool?.annotations.openWorldHint, true, name)
+    assert.match(tool?.description || '', /100/, name)
+  }
+})
+
+test('a plan is described once per fact, and tool output is compact JSON', async () => {
+  const described = describePlan(pair(), mixed)
+  const [first, second] = described.additions
+  assert.equal(first.source_id, '1')
+  assert.equal(first.track.id, undefined)
+  assert.equal(first.matched_target_id, 't1')
+  assert.equal('matched_recording' in first, false)
+  assert.deepEqual(
+    first.candidates.map((item) => item?.id),
+    ['t1', 't2'],
+  )
+  assert.equal(second.matched_target_id, undefined)
+  assert.equal(second.needs_decision, true)
+  // A matched recording that is not among the candidates is still listed.
+  const alone = describePlan(
+    pair(),
+    planOf({ additions: [{ source: song('1'), target: song('t9'), candidates: [song('t2')] }] }),
+  ).additions[0]
+  assert.deepEqual(
+    alone.candidates.map((item) => item?.id),
+    ['t9', 't2'],
+  )
+  // Decisions hold only values of `decide`; tools are listed apart.
+  const [problem] = described.problems
+  assert.deepEqual(problem.decisions, ['keep_entry'])
+  assert.deepEqual(problem.tools, ['find_replacements'])
+  assert.equal(problem.position, 1)
+  assert.equal(described.copy_from_service, 'Apple Music')
+  assert.equal(described.copy_to_service, 'YouTube Music')
+
+  await saveState({ pairs: [pair()], plans: [mixed], events: [] })
+  const result = await callTool('get_decisions', { pair_id: 'a' })
+  assert.notEqual(result.isError, true)
+  const text = result.content[0].text
+  assert.doesNotMatch(text, /\n/)
+  assert.equal(text, JSON.stringify(JSON.parse(text)))
+  assert.equal(JSON.parse(text).plan_id, 'plan')
 })

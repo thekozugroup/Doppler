@@ -11,8 +11,8 @@ import { inOrder, withoutPlaylists } from '@/lib/status'
  * subscribe starts the loop and the last to leave stops it, so the top bar and
  * the library page share one request and one copy of the data: an optimistic
  * change made on one shows on the other. The loop slows down when the tab is
- * hidden and speeds up while something is downloading, which is the only time
- * fresh data matters.
+ * hidden and speeds up while the downloader is running a download, which is
+ * the only time fresh data matters.
  */
 
 const ACTIVE_MS = 3_000
@@ -103,7 +103,10 @@ function watchClosely() {
 function interval() {
   if (document.hidden) return HIDDEN_MS
   if (Date.now() < closelyUntil) return ACTIVE_MS
-  return state.data && state.data.summary.running > 0 ? ACTIVE_MS : IDLE_MS
+  // A download marked as running while the downloader is gone will not move, so it is
+  // not worth the faster pace.
+  const downloading = state.data?.downloader.alive && state.data.summary.running > 0
+  return downloading ? ACTIVE_MS : IDLE_MS
 }
 
 async function tick() {

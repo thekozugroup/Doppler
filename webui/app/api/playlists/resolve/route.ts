@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { readJson } from '@/lib/body'
 import { fetchPlaylistMetadata, isPlaylistUrl } from '@/lib/apple-music'
 import { writeNameCacheEntry } from '@/lib/store'
 import { errorDetail } from '@/lib/utils'
@@ -9,7 +10,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(request: Request) {
   let url: string
   try {
-    const body = await request.json()
+    const body = (await readJson(request, 10_000)) as { url?: unknown }
     url = typeof body?.url === 'string' ? body.url.trim() : ''
   } catch (error) {
     return NextResponse.json(

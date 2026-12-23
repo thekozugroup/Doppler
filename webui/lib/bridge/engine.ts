@@ -2,11 +2,11 @@ import { firstArtwork } from './artwork.ts'
 import { randomUUID } from 'node:crypto'
 import { requestSync } from '../control.ts'
 import { readAi, verifyTracks, type AiConfig } from './ai.ts'
-import { ruleVerdict } from './era.ts'
+import { blockedIssues, ruleVerdict } from './era.ts'
 import { formatCount } from '../format.ts'
 import { explain } from './errors.ts'
-import { chooseMatch, fingerprint, sameTrack, scoreMatch } from './matching.ts'
-import { providerFor, QuotaError, type MusicProvider } from './providers.ts'
+import { chooseMatch, fingerprint, sameTrack, scoreReplacement } from './matching.ts'
+import { plainTitle, providerFor, QuotaError, type MusicProvider } from './providers.ts'
 import { DEFAULT_RULES, rulesEmpty, rulesKey, type Rules } from './rules.ts'
 import {
   locked,
@@ -18,6 +18,7 @@ import {
   type Memory,
 } from './storage.ts'
 import {
+  additionCertain,
   additionReady,
   otherProvider,
   PLAN_MAX_AGE_MS,
@@ -40,6 +41,11 @@ export interface AnalyseOptions {
   verify?: typeof verifyTracks
   /** The library rules. Omitted: original releases only. */
   rules?: Rules
+  /**
+   * Filled with every search as it is made. A check that fails midway can
+   * then keep the searches it paid for.
+   */
+  searched?: NonNullable<Memory['searches']>
 }
 const emptyMemory = (): Memory => ({
   source: [],
@@ -145,6 +151,23 @@ export function compare(memory: Memory): Comparison {
   }
 }
 
+/** What the entry was at the last check, unless it was already unidentified then. */
+const remembered = (track: Track, before: Track[]): Track | undefined =>
+  track.entryId
+    ? before.find((item) => item.entryId === track.entryId && item.title !== 'Unavailable track')
+    : undefined
+/**
+ * A withdrawn entry under the identity it had. Services name a dead entry
+ * differently ("Deleted video", no name at all), so one placeholder marks
+ * every entry whose identity is unknown.
+ */
+const withdrawn = (track: Track, was: Track | undefined): Track =>
+  was
+    ? { ...was, entryId: track.entryId, unavailable: true }
+    : { ...track, title: 'Unavailable track', artist: '' }
+const searchFresh = (entry: { at: string } | undefined) =>
+  Boolean(entry) && Date.now() - Date.parse(entry!.at) < SEARCH_TTL
+
 const meaningfullyDifferent = (was: Track, now: Track) =>
   !sameTrack(was, now) || Boolean(was.album && now.album && was.album !== now.album)
 
@@ -174,11 +197,7 @@ export async function analyse(
   // or mistaken for a removal.
   const restore = (tracks: Track[], before: Track[], side: Issue['side']) =>
     tracks.map((track, position) => {
-      const was = track.entryId
-        ? before.find(
-            (item) => item.entryId === track.entryId && item.title !== 'Unavailable track',
-          )
-        : undefined
+      const was = remembered(track, before)
       if (track.unavailable) {
         if (!track.entryId || !kept.has(keptEntry(side, track.entryId)))
           issues.push({
@@ -191,11 +210,7 @@ export async function analyse(
             candidates: [],
           })
         if (!was && side === 'source') unidentified++
-        // Services name a dead entry differently ("Deleted video", no name at
-        // all). One placeholder marks every entry whose identity is unknown.
-        return was
-          ? { ...was, entryId: track.entryId, unavailable: true }
-          : { ...track, title: 'Unavailable track', artist: '' }
+        return withdrawn(track, was)
       }
       if (was && !was.unavailable && was.id !== track.id && meaningfullyDifferent(was, track))
         issues.push({
@@ -216,6 +231,7 @@ export async function analyse(
   const skipped = new Set(pair.skipped || [])
   const links = { ...old.links }
   const searches: NonNullable<Memory['searches']> = {}
+  const searched = options.searched || {}
   const remaining = [...destinationTracks]
   const additions: Plan['additions'] = []
   let unchanged = 0
@@ -239,14 +255,18 @@ export async function analyse(
     }
     // Search results are kept for a week. A track still waiting for a
     // decision would otherwise cost a search on every scheduled check.
-    const cached = old.searches?.[track.id]
+    // The same recording listed twice is searched for once: the second row
+    // reuses what this check found for the first.
+    const saved = old.searches?.[track.id]
+    const cached = searchFresh(saved) ? saved : searched[track.id]
     let candidates: Track[] = []
     let limited = false
-    if (cached && Date.now() - Date.parse(cached.at) < SEARCH_TTL) candidates = cached.candidates
+    if (cached) candidates = cached.candidates
     else if (searchLimited) limited = true
     else
       try {
         candidates = await destination.search(track)
+        searched[track.id] = { at: new Date().toISOString(), candidates }
       } catch (error) {
         if (!(error instanceof QuotaError)) throw error
         limited = true
@@ -275,10 +295,7 @@ export async function analyse(
       take(index)
     } else {
       additions.push(match)
-      searches[track.id] =
-        cached && candidates === cached.candidates
-          ? cached
-          : { at: new Date().toISOString(), candidates }
+      searches[track.id] = cached || searched[track.id]
     }
   }
 
@@ -334,9 +351,14 @@ export async function analyse(
           if (!result) return
           const { pick, ...verdict } = result
           const better = pick === undefined ? undefined : match.candidates[pick]
+          // A recording a person chose, or chose to keep, stays. The model's
+          // doubt about it is still shown as the verdict.
+          const decided =
+            links[match.source.id] === match.target!.id || accepted.has(match.target!.id)
           // The model may only move the choice to a candidate the service
           // returned, and only to one the rules do not object to.
           if (
+            !decided &&
             verdict.status === 'suspect' &&
             better &&
             better.id !== match.target!.id &&
@@ -346,13 +368,16 @@ export async function analyse(
             match.pickedByModel = true
             match.verdict = { ...verdict, status: 'verified', issues: [] }
           } else
-            match.verdict = { ...verdict, accepted: accepted.has(match.target!.id) || undefined }
+            match.verdict = {
+              ...overruled(match.target!, verdict, rules),
+              accepted: accepted.has(match.target!.id) || undefined,
+            }
         })
         asked.forEach((item, index) => {
           const result = results[Math.min(pending.length, MODEL_BUDGET) + index]
           if (!result) return
           const { pick: _pick, ...verdict } = result
-          verdicts[`${item.side}:${item.track.id}`] = verdict
+          verdicts[`${item.side}:${item.track.id}`] = overruled(item.track, verdict, rules)
         })
       } catch (error) {
         verifierError =
@@ -382,16 +407,17 @@ export async function analyse(
       .slice(0, SUGGEST_BUDGET)
     for (const issue of lookups) {
       const cacheKey = `issue:${issue.side}:${issue.now!.id}`
-      const cached = old.searches?.[cacheKey]
+      const saved = old.searches?.[cacheKey]
+      const cached = searchFresh(saved) ? saved : searched[cacheKey]
       try {
-        const fresh = !cached || Date.now() - Date.parse(cached.at) >= SEARCH_TTL
-        const found = fresh
-          ? await (issue.side === 'source' ? source : destination).search(issue.now!, {
-              album: issue.verdict?.originalAlbum,
-            })
-          : cached.candidates
-        searches[cacheKey] = fresh ? { at: new Date().toISOString(), candidates: found } : cached
-        rankReplacements(issue, found, rules)
+        const entry = cached || {
+          at: new Date().toISOString(),
+          candidates: await (issue.side === 'source' ? source : destination).search(issue.now!, {
+            album: issue.verdict?.originalAlbum,
+          }),
+        }
+        searches[cacheKey] = searched[cacheKey] = entry
+        rankReplacements(issue, entry.candidates, rules)
       } catch {
         // A suggestion is a convenience. The entry is still listed, and Find
         // replacements searches again on request.
@@ -432,7 +458,7 @@ export async function analyse(
     state: 'pending',
     blocked:
       removals.length && !destination.canRemove
-        ? 'Apple Music does not let apps remove playlist tracks. Remove the listed tracks in Apple Music, then select Check now, or change this pair to additions only.'
+        ? 'Apple Music does not let apps remove playlist tracks. Remove the listed tracks in Apple Music, then select Check now, or change this sync to additions only.'
         : undefined,
   }
   return {
@@ -449,6 +475,19 @@ export async function analyse(
     },
   }
 }
+/**
+ * The decision model's verdict, held against what the built-in checks found.
+ * A blocked word is a fact, so the model cannot clear it. Anything else it
+ * clears is recorded, so the recording still waits for a person when a pair
+ * applies changes on its own.
+ */
+function overruled(track: Track, verdict: Verdict, rules: Rules): Verdict {
+  if (verdict.status !== 'verified') return verdict
+  const blocked = blockedIssues(track, rules)
+  if (blocked.length) return { ...verdict, status: 'suspect', by: 'rules', issues: blocked }
+  const flagged = ruleVerdict(track, rules).issues
+  return flagged.length ? { ...verdict, cleared: flagged } : verdict
+}
 /** Order the recordings found for a flagged entry, and name the one the checks would use. */
 function rankReplacements(issue: Issue, found: Track[], rules: Rules, keep: Track[] = []): void {
   const wanted = issue.was || issue.now
@@ -457,7 +496,11 @@ function rankReplacements(issue: Issue, found: Track[], rules: Rules, keep: Trac
   const pool = [...new Map([...keep, ...found].map((track) => [track.id, track])).values()].filter(
     (track) => track.id !== current,
   )
-  const match = chooseMatch(wanted, pool, rules, MAX_CANDIDATES)
+  // The entry may be flagged for being "(Live)" or a remix. Its replacement
+  // then carries the plain title, and is by definition another recording.
+  const plain = plainTitle(wanted.title)
+  const score = (source: Track, candidate: Track) => scoreReplacement(source, plain, candidate)
+  const match = chooseMatch(wanted, pool, rules, MAX_CANDIDATES, score)
   // What a person searched for stays listed, even where it ranks low.
   const kept = keep.filter((track) => track.id !== current)
   issue.candidates = [
@@ -469,7 +512,7 @@ function rankReplacements(issue: Issue, found: Track[], rules: Rules, keep: Trac
     // Several recordings pass: the first is the earliest release that the
     // checks do not object to.
     match.candidates.find(
-      (track) => scoreMatch(wanted, track) >= 0.9 && ruleVerdict(track, rules).status === 'clean',
+      (track) => score(wanted, track) >= 0.9 && ruleVerdict(track, rules).status === 'clean',
     )
   issue.suggestedId =
     suggested && ruleVerdict(suggested, rules).status === 'clean' ? suggested.id : undefined
@@ -536,13 +579,16 @@ async function nudgeDownloader(pair: Pair): Promise<void> {
 }
 
 async function check(state: BridgeState, pair: Pair, factory: ProviderFactory): Promise<Plan> {
+  // Each search costs part of a daily allowance on YouTube Music, so the
+  // ones a failed check made are kept for the next check.
+  const searched: NonNullable<Memory['searches']> = {}
   try {
     const memory = await readMemory(pair.id)
     const result = await analyse(
       pair,
       await factory(pair.source),
       await factory(otherProvider(pair.source)),
-      { memory, ai: await readAi(), rules: await readRules() },
+      { memory, ai: await readAi(), rules: await readRules(), searched },
     )
     state.plans = [...state.plans.filter((p) => p.pairId !== pair.id), result.plan]
     pair.checkedAt = result.plan.createdAt
@@ -567,7 +613,22 @@ async function check(state: BridgeState, pair: Pair, factory: ProviderFactory): 
     // An old preview must not remain actionable after a failed check.
     state.plans = state.plans.filter((p) => p.pairId !== pair.id)
     await saveState(state)
+    await keepSearches(pair.id, searched)
     throw error
+  }
+}
+/** Add searches to a pair's memory. Never fails: the check's own error is what matters. */
+async function keepSearches(
+  pairId: string,
+  searched: NonNullable<Memory['searches']>,
+): Promise<void> {
+  if (!Object.keys(searched).length) return
+  try {
+    const memory = await readMemory(pairId)
+    memory.searches = { ...memory.searches, ...searched }
+    await saveMemory(pairId, memory)
+  } catch {
+    // The searches are a saving, not a result. The next check makes them again.
   }
 }
 export async function previewPair(
@@ -701,7 +762,7 @@ export async function findReplacements(
     const words = cleanQuery(query)
     if (!wanted && !words)
       throw new Error(
-        'This entry was already unavailable when the pair was first checked, so its title is unknown. Search for it by name, or replace it in the service’s own app.',
+        'This track was already unavailable at the first check, so its title is unknown. Select Search to find it by name, or replace it in the service’s own app.',
       )
     const provider = await factory(sideOf(pair, issue.side).provider)
     const rules = await readRules()
@@ -805,6 +866,16 @@ export async function keepIssue(planId: string, issueId: string): Promise<Plan> 
     return plan
   })
 }
+export interface RepairResult {
+  /** The new preview. Absent when the check after the replacement failed. */
+  plan?: Plan
+  /** The service cannot remove entries, so the old one is still there. */
+  manualRemoval: boolean
+  /** The entry was replaced, but the check that follows did not finish. */
+  recheckFailed?: true
+  /** What to tell the person when `recheckFailed` is set. */
+  message?: string
+}
 /**
  * Replace a playlist entry with the chosen recording, then check the pair
  * again so the preview reflects the playlist as it now is.
@@ -814,7 +885,7 @@ export async function repairIssue(
   issueId: string,
   targetId: string,
   factory: ProviderFactory = providerFor,
-): Promise<{ plan: Plan; manualRemoval: boolean }> {
+): Promise<RepairResult> {
   return locked(async () => {
     const state = await readState()
     const { plan, pair } = pending(state, planId)
@@ -835,7 +906,7 @@ export async function repairIssue(
       await provider.add(playlistId, target, issue.position)
       if (provider.canRemove && old) await provider.remove(playlistId, old)
     } catch (error) {
-      const message = `Could not replace “${(issue.was || issue.now)?.title || 'the entry'}”. ${explain(error, 'The service did not answer.')}`
+      const message = `Could not replace “${(issue.was || issue.now)?.title || 'the track'}”. ${explain(error, 'The service did not answer.')}`
       log(state, pair, message, 'error')
       await saveState(state)
       throw new Error(message)
@@ -843,11 +914,21 @@ export async function repairIssue(
     log(
       state,
       pair,
-      `Replaced “${(issue.was || issue.now)?.title || 'an unavailable entry'}” with the ${target.album ? `“${target.album}” ` : ''}recording.${provider.canRemove ? '' : ' Remove the old entry in Apple Music.'}`,
+      `Replaced “${(issue.was || issue.now)?.title || 'an unavailable track'}” with the ${target.album ? `“${target.album}” ` : ''}recording.${provider.canRemove ? '' : ' Remove the old track in Apple Music.'}`,
       'success',
     )
-    const fresh = await check(state, pair, factory)
-    return { plan: fresh, manualRemoval: !provider.canRemove }
+    const manualRemoval = !provider.canRemove
+    try {
+      return { plan: await check(state, pair, factory), manualRemoval }
+    } catch (error) {
+      // The playlist was changed. Failing here would tell the person, or an
+      // agent, that it was not, and invite a second replacement.
+      return {
+        manualRemoval,
+        recheckFailed: true,
+        message: `The track was replaced, but the playlists could not be checked again afterwards. ${explain(error, 'The service did not answer.')}${manualRemoval ? ' Remove the old track in Apple Music.' : ''} Select Check now to see the playlist as it is now.`,
+      }
+    }
   })
 }
 
@@ -869,7 +950,9 @@ export async function applyPlan(
     if (Date.now() - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS)
       throw new Error('These changes are out of date. Select Check now, then try again.')
     if (!options.auto) {
-      if (plan.blocked) throw new Error(plan.blocked)
+      // Removals this service cannot make are the person's to do; the
+      // additions are still applied.
+      if (plan.blocked && !plan.additions.length) throw new Error(plan.blocked)
       if (plan.additions.some((match) => !match.target))
         throw new Error('Choose a recording for every unmatched track before applying.')
       if (plan.additions.some((match) => !additionReady(match)))
@@ -877,13 +960,17 @@ export async function applyPlan(
           'Some recordings are flagged by your library rules. Choose another recording, keep it, or skip it before applying.',
         )
     }
-    const additions = options.auto ? plan.additions.filter(additionReady) : plan.additions
-    const removals =
-      !options.auto ||
-      (pair.auto === 'all' &&
-        !plan.blocked &&
-        plan.removals.length <=
-          Math.max(5, AUTO_REMOVAL_SHARE * (plan.removals.length + plan.unchanged)))
+    const additions = options.auto ? plan.additions.filter(additionCertain) : plan.additions
+    const removals = plan.blocked
+      ? []
+      : !options.auto ||
+          (pair.auto === 'all' &&
+            // Nothing on the destination matched the source: the source read
+            // empty, or is another playlist altogether. Removing everything is
+            // then never done without a person.
+            plan.unchanged > 0 &&
+            plan.removals.length <=
+              Math.max(5, AUTO_REMOVAL_SHARE * (plan.removals.length + plan.unchanged)))
         ? plan.removals
         : []
     if (!additions.length && !removals.length)
@@ -929,7 +1016,11 @@ export async function applyPlan(
       // the preview still waiting for review, match what is now there.
       const after = await destination.tracks(pair.destinationId).catch(() => null)
       if (after) {
-        memory.destination = after
+        // A withdrawn entry keeps the identity it had, as it does in a check.
+        const before = memory.destination
+        memory.destination = after.map((track) =>
+          track.unavailable ? withdrawn(track, remembered(track, before)) : track,
+        )
         memory.checkedAt = pair.syncedAt
         plan.destinationHash = fingerprint(after)
       }

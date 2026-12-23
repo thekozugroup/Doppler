@@ -328,7 +328,10 @@ export function SettingsPage() {
 
   return (
     <div className="page page-wide">
-      <PageHeader title="Settings" lede="Changes are saved as you make them.">
+      <PageHeader
+        title="Settings"
+        lede="Changes are saved as you make them. Library rules and the decision model have their own Save button."
+      >
         <p
           role="status"
           className={cn(
@@ -351,7 +354,7 @@ export function SettingsPage() {
       <SettingGroup title="Schedule">
         <SettingRow
           error={errors.frequency}
-          label="Check for changes every"
+          label="Check downloads every"
           description="Shorter intervals notice changes sooner. They do not download more."
         >
           <SettingSelect
