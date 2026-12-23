@@ -97,7 +97,8 @@ storage.
   earlier build is not accepted.
 - **Wrong sign-ins are held.** After 10 wrong tokens or passwords, none is
   checked for 60 seconds, a correct one included (HTTP 429 with
-  `Retry-After`). A browser that is already signed in is not affected.
+  `Retry-After`). The count is cleared only after 10 minutes without a wrong one; until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. A
+  browser that is already signed in is not affected.
 
 ## Rolling back
 
@@ -121,5 +122,5 @@ recognises.
 go back, or your music server will show every playlist twice.
 
 Nothing else is destructive: v2 only adds files to `config/` (`logs/`,
-`control/`, `.tag-cache.json`, and the dotfiles that track migrations and
-heartbeats), and v1 ignores all of them.
+`control/`, `bridge/`, `mcp.json`, `.session-key`, `.tag-cache.json`, and the
+dotfiles that track migrations and heartbeats), and v1 ignores all of them.

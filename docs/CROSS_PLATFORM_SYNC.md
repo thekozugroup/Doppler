@@ -90,8 +90,8 @@ The kinds of recording, each with its own switch:
 
 Remasters, deluxe reissues, radio edits and single versions are not flagged:
 they are the same recording. When a service offers the same recording on its
-album and on compilations, the one that follows the rules is chosen, and the
-earliest release date breaks remaining ties. If two releases cannot be told
+album and on compilations, the one that follows the rules is chosen, and an
+earlier release year breaks remaining ties. If two releases cannot be told
 apart, you choose.
 
 The built-in checks read titles, album names and dates, so they can be wrong

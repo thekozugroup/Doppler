@@ -86,7 +86,7 @@ const playlistsIn = (musicFolder: string) => `${musicFolder.replace(/\/$/, '')}/
 const LEDE =
   'Changes are saved as you make them. Library rules and the decision model have their own Save button.'
 
-export function SettingsPage() {
+export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
   const [settings, setSettings] = React.useState<Settings | null>(null)
   // Read here, so the page is drawn once, when every group has its answer.
   const agents = useAgentSettings()
@@ -95,6 +95,13 @@ export function SettingsPage() {
   // Saves sent and not yet answered, and whether any has been answered.
   const [pending, setPending] = React.useState(0)
   const [savedOnce, setSavedOnce] = React.useState(false)
+  // The agents switch saves through its own route and reports here, so it shows in the same status.
+  const [agentsFailed, setAgentsFailed] = React.useState(false)
+  const agentsSave = React.useCallback((state: 'saving' | 'saved' | 'failed') => {
+    setPending((count) => count + (state === 'saving' ? 1 : -1))
+    setAgentsFailed(state === 'failed')
+    if (state === 'saved') setSavedOnce(true)
+  }, [])
   // Why a value was not saved, by setting. Shown under the control it belongs to.
   const [errors, setErrors] = React.useState<Partial<Record<keyof Settings, string>>>({})
   // What the server last confirmed. A failed save returns the form to this.
@@ -295,7 +302,7 @@ export function SettingsPage() {
   const saveState: SaveState =
     pending > 0
       ? 'saving'
-      : Object.keys(errors).length > 0
+      : Object.keys(errors).length > 0 || agentsFailed
         ? 'failed'
         : savedOnce
           ? 'saved'
@@ -330,7 +337,7 @@ export function SettingsPage() {
             Try again
           </Button>
         </div>
-        <StatusGroup />
+        <StatusGroup signedIn={signedIn} />
         <ServicesGroup />
         <AgentsGroup agents={agents} />
       </div>
@@ -359,25 +366,26 @@ export function SettingsPage() {
 
   return (
     <div className="page page-wide">
-      <PageHeader title="Settings" lede={LEDE}>
+      {/* Fixed in a corner of the screen, so it is in view from every control and nothing moves when it appears. */}
+      <div className="save-anchor">
         <p
           role="status"
           className={cn(
-            'status',
+            saveState === 'idle' ? 'sr-only' : 'status save-state',
             saveState === 'saving' && 'status-busy',
             saveState === 'failed' && 'status-bad',
             saveState === 'saved' && 'status-confirm',
-            saveState === 'idle' && 'sr-only',
           )}
         >
           {saveState === 'saved' ? <Check className="confirm-check" /> : null}
           {SAVE_LABEL[saveState]}
         </p>
-      </PageHeader>
+      </div>
+      <PageHeader title="Settings" lede={LEDE} />
 
-      <StatusGroup />
+      <StatusGroup signedIn={signedIn} />
       <ServicesGroup />
-      <AgentsGroup agents={agents} />
+      <AgentsGroup agents={agents} onSave={agentsSave} />
 
       <SettingGroup title="Schedule">
         <SettingRow

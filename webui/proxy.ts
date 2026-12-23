@@ -101,9 +101,14 @@ async function sessionKey(): Promise<string> {
       const fs = await import('node:fs/promises')
       const file = `${process.env.CONFIG_DIR || '/config'}/.session-key`
       const saved = (await fs.readFile(file, 'utf-8').catch(() => '')).trim()
+      if (!/^[0-9a-f]{64}$/.test(saved)) await fs.writeFile(file, fresh, { mode: 0o600 })
+      // Also for a file that was already there with a looser mode.
+      await fs.chmod(file, 0o600)
       if (/^[0-9a-f]{64}$/.test(saved)) return saved
-      await fs.writeFile(file, fresh, { mode: 0o600 })
-    } catch {
+    } catch (error) {
+      console.warn(
+        `The session key could not be kept in the config folder, so browsers sign in again after a restart: ${error instanceof Error ? error.message : error}`,
+      )
       // Nowhere to keep it: sessions then last until the next restart.
     }
     return fresh
@@ -177,6 +182,18 @@ export function noteFailure(client: string, now = Date.now()): void {
   failures.set(client, { count, until: count >= MAX_FAILURES ? now + LOCK_MS : now })
 }
 export const clearFailures = (client: string) => void failures.delete(client)
+/**
+ * Takes back the count of an attempt that turned out right. Every attempt is
+ * counted before it is checked, so that many sent at once cannot all be
+ * checked; the count is not cleared, or one right sign-in would give a
+ * guesser sharing the count a fresh start.
+ */
+export function forgive(client: string, now = Date.now()): void {
+  const entry = failures.get(client)
+  if (!entry) return
+  entry.count -= 1
+  if (entry.count < MAX_FAILURES && entry.until > now) entry.until = now
+}
 
 /**
  * Refuse state-changing requests that a third-party page initiated.
@@ -309,8 +326,14 @@ export async function proxy(request: NextRequest) {
         { error: `Too many failed sign-in attempts. Try again in ${wait} seconds.` },
         { status: 429, headers: { 'Retry-After': String(wait) } },
       )
-    if (token && (await tokenAllows(request, token))) return NextResponse.next()
+    // Counted before it is checked: see forgive().
+    noteFailure(client)
+    if (token && (await tokenAllows(request, token))) {
+      forgive(client)
+      return NextResponse.next()
+    }
     if (basicConfigured && (await basicAllows(request, username, password))) {
+      forgive(client)
       // A browser using the password prompt gets the cookie too, so it is not
       // made to wait later because of someone else's wrong guesses.
       const response = NextResponse.next()
@@ -321,7 +344,6 @@ export async function proxy(request: NextRequest) {
       )
       return response
     }
-    noteFailure(client)
   }
 
   // A browser asking for a page gets somewhere it can actually sign in. An API

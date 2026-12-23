@@ -42,7 +42,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 function Frame({ pathname, children }: { pathname: string; children: React.ReactNode }) {
   // Marked in the navigation, so any screen says whether a playlist needs a visit.
-  const toReview = playlistsWaiting(useBridge().snapshot, useStatus().data?.playlists)
+  const bridge = useBridge()
+  const status = useStatus()
+  const toReview = playlistsWaiting(bridge.snapshot, status.data?.playlists)
+  // Both lists have answered, or failed to: only then is it known whether there is a count.
+  const counted = Boolean(bridge.snapshot || bridge.error) && Boolean(status.data || status.error)
   const isActive = (item: (typeof NAV)[number]) =>
     [item.href, ...item.also].some((href) =>
       href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`),
@@ -84,7 +88,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                     )}
                   >
                     {item.label}
-                    {item.href === '/' ? <ReviewMark count={toReview} /> : null}
+                    {item.href === '/' ? <ReviewMark count={toReview} known={counted} /> : null}
                   </Link>
                 )
               })}
@@ -162,8 +166,10 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
   )
 }
 
-function ReviewMark({ count }: { count: number }) {
-  if (!count) return null
+function ReviewMark({ count, known }: { count: number; known: boolean }) {
+  // Until the count is known its place is held, so the links after this one
+  // do not move when it arrives. A count known to be zero takes no room.
+  if (!count) return known ? null : <span className="nav-count invisible" aria-hidden="true" />
   return (
     <span className="nav-count">
       {count}

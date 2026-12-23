@@ -439,6 +439,18 @@ export const ISSUE_TITLES = Object.fromEntries(
  * own list. Every row puts its decision in the same place with the same two
  * buttons: the action first, then the way to leave the track as it is.
  */
+/** How many rows a group has: a number beside its heading, and said as "3 tracks". */
+function GroupCount({ count }: { count: number }) {
+  return (
+    <>
+      <span className="tab-count" aria-hidden="true">
+        {count}
+      </span>
+      <span className="sr-only">, {formatCount(count, 'track')}</span>
+    </>
+  )
+}
+
 export function Review({
   plan,
   pair,
@@ -511,9 +523,6 @@ export function Review({
     : aged
       ? 'These changes are more than 30 minutes old. Select Check now before applying.'
       : ''
-  // The same words are beside the button at the bottom. On a short list both
-  // would be on screen at once, so they are said under the heading only on a long one.
-  const listed = changes + issues.length
   // Problems do not hold Apply back. Undecided additions do.
   const later = issues.length
   // An action can remove the control that was used, or its whole row, taking
@@ -574,9 +583,6 @@ export function Review({
             <span translate="no">{destination}</span>. <span translate="no">{source}</span> is not
             changed.
           </p>
-          {ready && stale && listed >= 4 ? (
-            <p className="section-note mt-1">{recheckNote}</p>
-          ) : null}
         </div>
       </div>
       {/* Always here, so a note that appears after an action is announced. */}
@@ -629,7 +635,7 @@ export function Review({
           <section aria-labelledby="add-title">
             <h3 id="add-title" className="review-heading">
               Add to <span translate="no">{destination}</span>
-              <span className="tab-count">{plan.additions.length}</span>
+              <GroupCount count={plan.additions.length} />
             </h3>
             <ul className="group-list">
               {plan.additions.map((match, index) => (
@@ -650,7 +656,7 @@ export function Review({
             <h3 id="remove-title" className="review-heading">
               {byHand ? 'Remove these yourself in ' : 'Remove from '}
               <span translate="no">{destination}</span>
-              <span className="tab-count">{plan.removals.length}</span>
+              <GroupCount count={plan.removals.length} />
             </h3>
             <p className="form-help pb-3">
               No longer on <span translate="no">{source}</span>.{' '}
@@ -686,7 +692,7 @@ export function Review({
             <section key={group.kind} aria-labelledby={`issues-${group.kind}`}>
               <h3 id={`issues-${group.kind}`} className="review-heading">
                 {group.title}
-                <span className="tab-count">{items.length}</span>
+                <GroupCount count={items.length} />
               </h3>
               <p className="form-help pb-3">
                 {group.help(sides.join(' and '), sides.length === 1)}

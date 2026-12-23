@@ -115,6 +115,11 @@ export const TOOLS: ToolDefinition[] = [
       'problems[].kind is `unavailable` (the service no longer offers the track), `changed` (the entry now plays a different recording than it did) or `not-original` (the entry is a recording the library rules flag). `was` is the track as it was, `now` the track as it is.',
       'problems[].position is the track’s place in the playlist, counted from 1.',
       'decisions lists the values decide accepts for that item; problems[].tools lists tools that can be called for it.',
+      'can_apply is true when apply_changes would be accepted now: state is `pending`, the check is at most 30 minutes old, no addition needs a decision, and there is at least one change apply_changes can make. When it is false, cannot_apply_because says why.',
+      'notes[] holds sentences about the whole plan: removals the person has to make by hand, removals held back, a decision model that could not be used, tracks not searched for because the daily search allowance is used up, and the error of the last apply.',
+      'problems[].searched is true once a search for replacements has run for that problem, by a check or by find_replacements. When it is false, candidates[] may be empty only because no search has run yet, so call find_replacements.',
+      'additions[].chosen_by_decision_model is true when the decision model, not the built-in checks, chose the matched recording, in place of one the library rules flag. A sync that applies changes automatically does not add such a recording on its own; point it out to the person before applying.',
+      'verdict.kept_by_person is true when the person decided to keep that recording although the library rules flag it; it then needs no further decision.',
     ].join(' '),
     inputSchema: obj({ pair_id: PAIR_ID }, ['pair_id']),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -151,13 +156,19 @@ export const TOOLS: ToolDefinition[] = [
           'The url of a downloaded playlist, from list_playlists. Omit to check every playlist.',
       },
     }),
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    // It asks the downloader, through a file. It reaches no outside service itself.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   {
     name: 'find_replacements',
     title: 'Search for replacements',
     description:
-      'Searches the service for other recordings that could replace a problem track, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead (for example the song with its original album) and keeps the earlier candidates. A search on YouTube Music costs 100 of the day’s units (get_status shows the allowance); a search on Apple Music costs none. A call counts as one of the agent’s searches for the hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or issue_id is not counted. Returns the plan with a new plan_id.',
+      'Searches the service for other recordings that could replace a problem track, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead (for example the song with its original album) and keeps the earlier candidates. A search on YouTube Music costs 100 of the day’s units (get_status shows the allowance); a search on Apple Music costs none. A call counts as one of the agent’s searches for the hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or issue_id is not counted. Returns the plan with a new plan_id; the plan_id given to this call is then void.',
     inputSchema: obj(
       {
         plan_id: PLAN_ID,
@@ -261,7 +272,8 @@ export const TOOLS: ToolDefinition[] = [
       },
       ['rules', 'approved_by_user'],
     ),
-    annotations: { readOnlyHint: false, destructiveHint: true },
+    // It changes a file of this installation, and reaches no outside service.
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
   {
     name: 'decide',
@@ -314,12 +326,17 @@ export const TOOLS: ToolDefinition[] = [
   },
 ]
 
-const text = (value: unknown): ToolResult => ({
-  content: [
-    // Compact: an agent pays for every space, and reads JSON without them.
-    { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) },
-  ],
-})
+const text = (value: unknown): ToolResult => {
+  // Compact: an agent pays for every space, and reads JSON without them.
+  const written = typeof value === 'string' ? value : JSON.stringify(value)
+  const result: ToolResult = { content: [{ type: 'text', text: written }] }
+  // An object is given a second time as structuredContent (MCP 2025-06-18 and
+  // later), read back from the text so both are the same. A list is not: the
+  // protocol allows only an object there.
+  if (value && typeof value === 'object' && !Array.isArray(value))
+    result.structuredContent = JSON.parse(written)
+  return result
+}
 const refused = (reason: string): ToolResult => ({ ...text(reason), isError: true })
 
 // Searches spend the YouTube allowance the person's own checks need, and they

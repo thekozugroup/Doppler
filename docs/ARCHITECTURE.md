@@ -29,7 +29,7 @@ v1 gave the web container the host's Docker socket so it could run
 equivalent to root on the host — an enormous amount of privilege for two
 features. It also meant "sync now" aborted whatever download was in flight.
 
-Both containers already share `./config`. So:
+The containers already share `./config`. So:
 
 - **Sync now** writes `config/control/sync-now`. The daemon polls that directory
   every second and deletes the file as it acts on it.
@@ -54,9 +54,10 @@ Reads are deliberately forgiving: a corrupt JSON file yields the default plus a
 warning. A daemon that refuses to start because one status file got truncated is
 an outage; a daemon that logs it and carries on is not.
 
-Files are written 0644 so both containers can read them, except the cookie jar
-and the name cache, which are 0600. Both containers run as the same user — root
-by default, or `PUID`/`PGID` if set — because they both need write access.
+Files are written 0644 so the containers can read them, except the cookie jar,
+the name cache, `.session-key` and every file under `bridge/`, which are 0600.
+The `bridge/` directory itself is 0700. The containers run as the same user —
+root by default, or `PUID`/`PGID` if set — because they all need write access.
 
 ## Downloader (`downloader/gamdl_sync/`)
 
@@ -181,7 +182,7 @@ Authentication is off by default and enabled by setting `WEBUI_AUTH_TOKEN` or
 | The `Host` is an IP address, a local name, the host of `WEBUI_BASE_URL`, or listed in `WEBUI_ALLOWED_HOSTS`. A trailing dot is accepted; a name with characters a browser cannot send is refused | No sign-in is set | 421 |
 | Every name in `X-Forwarded-Host`, and every `host=` in a `Forwarded` header, passes the same list (`hostsAllowed`) | No sign-in is set | 421 |
 | A valid session cookie. It is checked first and never waits | A sign-in is set | Continue to the next row |
-| The request offers a token or Basic credentials, and fewer than 10 wrong ones are counted or 60 seconds have passed since the tenth. During the wait no credential is checked | A sign-in is set | 429 with `Retry-After` and the body `{"error": …}` |
+| The request offers a token or Basic credentials, and no wait is running. A wait of 60 seconds starts with the tenth wrong credential, and again with each further wrong one, until the count is cleared. During a wait no credential is checked | A sign-in is set | 429 with `Retry-After` and the body `{"error": …}` |
 | The offered token or Basic credentials are right | A sign-in is set | Continue to the next row |
 | Anything else without a valid credential | A sign-in is set | 401, or a redirect to `/sign-in` for a page |
 
@@ -192,10 +193,10 @@ derived from a guess, and it stops working when the credentials change. A
 browser that passes Basic auth is given the cookie too.
 
 Wrong credentials are counted in memory, in one map shared by the proxy and the
-sign-in route. All senders share one count. With
+sign-in route (`noteFailure` and `lockedFor` in `proxy.ts`). The count is cleared only after 10 minutes without a wrong one; until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. A restart of the web UI clears it too. All senders share one count. With
 `WEBUI_TRUST_PROXY=1` the count is per client, taken from the last entry of
 `X-Forwarded-For`, which is the one the reverse proxy adds (`clientOf` in
-`proxy.ts`). The sign-in form posts to `app/sign-in/submit/route.ts`, which uses the same
+`proxy.ts`). The sign-in form posts to `app/sign-in/submit/route.ts` (its logic is in `lib/sign-in.ts`; `app/sign-in/out/route.ts` drops the cookie), which uses the same
 count and makes its own cross-site check, because `/sign-in` is outside the
 proxy's matcher. That check passes when `Sec-Fetch-Site` is `same-origin`;
 without the header, when the host of `Origin` equals `Host`, or equals the

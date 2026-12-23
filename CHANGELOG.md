@@ -4,6 +4,16 @@
 
 ### Changed
 
+- **MCP: round 4 corrections.**
+
+  | Before | Now |
+  | --- | --- |
+  | `find_replacements` said it returned a new `plan_id`, but the id stayed the same | It gives the plan a new `plan_id`, as `search_recordings` does. The id given to the call is then void. In the web UI, a search for replacements renews the id in the same way |
+  | Some refusals named controls of the web UI ("Select Search…", "Choose a replacement from the search results.") | They name tools and fields: call `find_replacements` with `query`; `target_id` is not among `candidates[].id`, call `get_decisions`. Refusals about a service that is not connected say to ask the person to connect it under Settings |
+  | `check_downloads` and `set_rules` had no `openWorldHint` | `openWorldHint` is `false` for both |
+  | `get_decisions` did not explain `can_apply`, `notes`, `searched`, `chosen_by_decision_model` and `kept_by_person` | Its description explains them |
+  | A tool result that is an object was given as JSON text only | It is also given as `structuredContent`, the same object. The text stays. A list or plain text is text only |
+  | A JSON-RPC response posted by a client (`result` or `error`, no `method`) was answered with error -32600 | HTTP 202 with no body, like a notification |
 - Activity no longer counts a waiting removal twice, and says once when an
   automatic run applied nothing ("Nothing applied: 2 to decide.").
 - When the decision model flags a recording, its reasons are shown together
@@ -252,11 +262,6 @@
 - Search results and matches are remembered per pair, so repeat checks use far
   less YouTube API quota.
 - Unavailable videos no longer abort a check.
-- Library: the summary tiles were removed in favour of one line above the
-  list; each playlist shows its state in words; a failed add is explained
-  under the link field and the link stays typed.
-- Playlist sync: pairs come first once both services are connected;
-  connections come first until then.
 - Settings: intervals are chosen from presets instead of typed in seconds.
   Each change is saved as it is made (a text field when focus leaves it), so
   there is no Save button and nothing is lost by moving to another page.
@@ -264,11 +269,11 @@
   action and the export steps are one column with no nested boxes; an upload
   error is shown under the button.
 - "Sync" now means playlist sync only. The downloader's actions and states say
-  download or check: "Check all now", "Downloading", "Last download failed".
+  download or check: "Check downloads now", "Downloading", "Last download failed".
 - A failed playlist links to its fix: the sign-in page when cookies are the
   cause, otherwise its lines in the activity log.
-- A new pair is checked as soon as it is created. The navigation marks
-  Playlist sync when a pair has changes waiting or a failed check.
+- A new sync is checked as soon as it is created. The navigation marks
+  Playlists with the number of playlists that need attention.
 - Messages from the server are written as sentences that say what to do next.
 - Replacing cookies starts a check of every playlist straight away. Failed
   playlists are listed first.
@@ -291,6 +296,17 @@
 - Don't/Dont and &/and in titles, Ty Dolla $ign, Joey Bada$$, With Confidence
   and Lyrics Born are matched correctly. A guest such as Mix Master Mike no
   longer makes a track read as a remix.
+- An automatic sync that holds back only removals says so in Activity, once,
+  with the reason: too large a share of the playlist, no track matched, the
+  sync leaves removals to you, or Apple Music cannot remove tracks. After a
+  sync whose playlist could not be read again, Activity no longer lists
+  counts of waiting changes.
+- More video notes are read as the plain title ("(Offizielles Musikvideo)",
+  "(Con Letra)", "(Official Animated Video)", "(Vertical Video)", "[HD
+  Upgrade]"); "(prod. X)" and "w/ Guest" are read as credits. "Lyrics" and
+  "Official Video" are dropped only as a trailing note or inside a bracket, so
+  "Lyrics to Go" keeps its name. An artist whose name starts with "And" is no
+  longer matched to the name without it.
 - A lock left by a stopped process is taken over at once, also when its
   process number was reused or an earlier takeover stopped midway.
 - The YouTube request estimate no longer counts requests answered with a rate
@@ -352,7 +368,7 @@
   proxy reports https.
 - Saving a pair's options without changing any no longer clears the changes
   waiting for review. The dialog says beforehand when a save will clear them.
-- A failure that comes without a reason says what did not happen ("The pair
+- A failure that comes without a reason says what did not happen ("The sync
   was not removed. Try again.") instead of "That did not work".
 - A notification no longer stays on top of a dialog that opens after it. An
   error comes back when the dialog closes. Escape puts notifications away.
@@ -435,7 +451,10 @@
   so everyone signs in once more after this update. All senders share one
   count. With the new
   `WEBUI_TRUST_PROXY=1`, the count is per client, taken from the last entry of
-  `X-Forwarded-For` (the one the reverse proxy adds).
+  `X-Forwarded-For` (the one the reverse proxy adds). An attempt is counted
+  before it is checked, so many sent at once are not all checked.
+- **Sign out.** A browser signed in with the token or password has a **Sign
+  out** button under **Settings → Status → This browser**.
 - **Sign-in form behind a reverse proxy.** The token sign-in form now posts to
   a plain route (`/sign-in/submit`). It makes no host check, so a token
   sign-in works under any host name. Its cross-site check passes when the
@@ -455,12 +474,19 @@
   answers. A recording the built-in checks flagged and the model cleared is
   shown as passing, but an automatic run does not add it; it waits for you.
 
-### Fixed in interim builds (screens since replaced)
+### Interim builds (screens since replaced)
 
-These fixes were made to screens that this release then replaced: the Library
-page, the Playlist sync page with its pair rows, and the Review, Compare and
-Create pair dialogs.
+These changes and fixes were made to screens that this release then replaced:
+the Library page, the Playlist sync page with its pair rows, and the Review,
+Compare and Create pair dialogs.
 
+- Library: the summary tiles were removed in favour of one line above the
+  list; each playlist shows its state in words; a failed add is explained
+  under the link field and the link stays typed.
+- Playlist sync: pairs come first once both services are connected;
+  connections come first until then.
+- The navigation marks Playlist sync when a pair has changes waiting or a
+  failed check.
 - While a check or another action runs, Create pair waits to load its
   playlist lists, and Save options and Remove pair are held with a sentence;
   before, they answered "Another check or change is still running".

@@ -55,7 +55,7 @@ function Row({
 }
 
 /** Whether the downloader is working and signed in. */
-export function StatusGroup() {
+export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
   const { data, error, unreachable } = useStatus()
   const running = data?.summary.running ?? 0
   return (
@@ -102,10 +102,32 @@ export function StatusGroup() {
                 variant={data.cookies.exists && !data.cookies.expired ? 'ghost' : 'secondary'}
                 size="sm"
               >
-                <Link href="/account">
+                <Link
+                  href="/account"
+                  aria-label={
+                    data.cookies.exists
+                      ? 'Replace sign-in for Apple Music downloads'
+                      : 'Set up sign-in for Apple Music downloads'
+                  }
+                >
                   {data.cookies.exists ? 'Replace sign-in' : 'Set up'}
-                  <span className="sr-only"> Apple Music sign-in</span>
                 </Link>
+              </Button>
+            </Row>
+          ) : null}
+          {signedIn ? (
+            <Row name="This browser" tone="status-ok" state="Signed in to the web UI">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  // The cookie is dropped by the answer; the sign-in page is next either way.
+                  void fetch('/sign-in/out', { method: 'POST' })
+                    .catch(() => undefined)
+                    .then(() => window.location.assign('/sign-in'))
+                }
+              >
+                Sign out
               </Button>
             </Row>
           ) : null}
@@ -313,7 +335,14 @@ export function useGroupsReady(agents: AgentStore): boolean {
 }
 
 /** The MCP endpoint agents connect to, and whether they may make changes. */
-export function AgentsGroup({ agents }: { agents: AgentStore }) {
+export function AgentsGroup({
+  agents,
+  onSave,
+}: {
+  agents: AgentStore
+  /** Told how a save of the switch is going, for the page's one "Saved" status. */
+  onSave?: (state: 'saving' | 'saved' | 'failed') => void
+}) {
   const { state, setState, loadError, load } = agents
   const [saveError, setSaveError] = React.useState('')
   // The address is this page's own origin. The group is drawn only after its
@@ -329,15 +358,18 @@ export function AgentsGroup({ agents }: { agents: AgentStore }) {
     setSaveError('')
     // Shown at once, and put back if the server does not accept it.
     setState({ ...state, writes })
+    onSave?.('saving')
     try {
       await request('/api/mcp/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ writes }),
       })
+      onSave?.('saved')
     } catch (err) {
       setState(before)
       setSaveError(actionError(err, 'The setting was not saved.'))
+      onSave?.('failed')
     }
   }
 
@@ -361,7 +393,14 @@ export function AgentsGroup({ agents }: { agents: AgentStore }) {
               : 'No token is set, so anything that can reach this address can connect. Set WEBUI_AUTH_TOKEN to require one.'}
           </p>
         </div>
-        <span role="status" className="text-footnote text-muted-foreground empty:hidden">
+        {/* Always there and as wide as the word, so the button does not move when it shows. */}
+        <span
+          aria-hidden="true"
+          className={cn('text-footnote text-muted-foreground', !copied && 'invisible')}
+        >
+          Copied
+        </span>
+        <span role="status" className="sr-only">
           {copied ? 'Copied' : ''}
         </span>
         <Button

@@ -1304,6 +1304,94 @@ test('an automatic run that applies nothing says what waits, once for the same c
   assert.deepEqual((await readState()).events, [])
 })
 
+test('an automatic run that holds back only removals says so, with the reason, once', async () => {
+  const messages = async () => (await readState()).events.map((event) => event.message)
+  const extras = (count: number) =>
+    Array.from({ length: count }, (_, n) => track(`x${n}`, `Extra ${n}`, { entryId: `x${n}` }))
+  // One track matches and eight would go: more than a quarter of the playlist.
+  await save({ auto: 'all' })
+  let destination = new Fake([track('ya', 'Alpha', { entryId: 'e1' }), ...extras(8)])
+  let factory = factoryFor(new Fake([track('a', 'Alpha')]), destination)
+  await engine.runScheduled(pair.id, factory)
+  await engine.runScheduled(pair.id, factory)
+  await engine.runScheduled(pair.id, factory)
+  assert.deepEqual(destination.removed, [])
+  assert.deepEqual(await messages(), [
+    'Nothing applied: 8 removals wait for you, because one check would remove more than a quarter of the playlist.',
+  ])
+  let state = await readState()
+  assert.equal(state.events[0].status, 'success')
+  assert.equal(state.plans[0].state, 'pending')
+  assert.equal(state.plans[0].removals.length, 8)
+  // The destination changes, so other removals wait: this is said again.
+  destination.records.pop()
+  await engine.runScheduled(pair.id, factory)
+  assert.equal(
+    (await messages())[0],
+    'Nothing applied: 7 removals wait for you, because one check would remove more than a quarter of the playlist.',
+  )
+  // A person can still apply them.
+  state = await readState()
+  assert.deepEqual(await engine.applyPlan(state.plans[0].id, factory), {
+    added: 0,
+    removed: 7,
+    left: 0,
+  })
+
+  // The source reads empty: nothing matched, so nothing is removed.
+  await fs.rm(bridge, { recursive: true, force: true })
+  await save({ auto: 'all' })
+  destination = new Fake([track('ya', 'Alpha', { entryId: 'e1' })])
+  factory = factoryFor(new Fake([]), destination)
+  await engine.runScheduled(pair.id, factory)
+  await engine.runScheduled(pair.id, factory)
+  assert.deepEqual(destination.removed, [])
+  assert.deepEqual(await messages(), [
+    'Nothing applied: 1 removal waits for you, because no track of the playlist matched.',
+  ])
+
+  // Additions are automatic, removals are not, and only removals wait.
+  await fs.rm(bridge, { recursive: true, force: true })
+  await save({ auto: 'additions' })
+  destination = new Fake([track('ya', 'Alpha', { entryId: 'e1' }), ...extras(3)])
+  factory = factoryFor(new Fake([track('a', 'Alpha')]), destination)
+  await engine.runScheduled(pair.id, factory)
+  await engine.runScheduled(pair.id, factory)
+  assert.deepEqual(destination.removed, [])
+  assert.deepEqual(await messages(), [
+    'Nothing applied: 3 removals wait for you. This sync adds tracks automatically, and leaves removals to you.',
+  ])
+
+  // A service that cannot remove tracks.
+  await fs.rm(bridge, { recursive: true, force: true })
+  await save({ auto: 'all' })
+  destination = new Fake([track('ya', 'Alpha', { entryId: 'e1' }), ...extras(1)])
+  destination.canRemove = false
+  factory = factoryFor(new Fake([track('a', 'Alpha')]), destination)
+  await engine.runScheduled(pair.id, factory)
+  assert.deepEqual(await messages(), [
+    'Nothing applied: 1 removal waits for you, because Apple Music does not let apps remove playlist tracks.',
+  ])
+})
+
+test('removals an automatic run may not make are named beside the tracks to decide', async () => {
+  await save({ auto: 'all' })
+  const destination = new Fake(
+    [
+      track('ya', 'Alpha', { entryId: 'e1' }),
+      ...Array.from({ length: 8 }, (_, n) => track(`x${n}`, `Extra ${n}`, { entryId: `x${n}` })),
+    ],
+    [track('g1', 'Gamma', { album: 'One' }), track('g2', 'Gamma', { album: 'Two' })],
+  )
+  const source = new Fake([track('a', 'Alpha'), track('g', 'Gamma')])
+  await engine.runScheduled(pair.id, factoryFor(source, destination))
+  assert.deepEqual(destination.removed, [])
+  assert.equal(
+    (await readState()).events[0].message,
+    'Nothing applied: 1 to decide, 8 removals wait for you, because one check would remove more than a quarter of the playlist.',
+  )
+})
+
 test('several removals that wait are counted in the plural', async () => {
   await save({ auto: 'all' })
   const source = new Fake([1, 2, 3, 4].map((n) => track(`s${n}`, `T${n}`)).concat(track('g', 'G')))
@@ -1350,8 +1438,11 @@ test('a part applied whose playlist cannot be read again is not called applied',
     state.plans[0].error,
     'Added 1 track and removed 0 tracks, but the playlist could not be read again afterwards. 1 change still waits. Select Check now.',
   )
-  assert.match(state.events[0].message, /^Automatically added 1 track, removed 0 tracks\./)
-  assert.match(state.events[0].message, /Select Check now\.$/)
+  // The counts of what waits are left out: they were not read again.
+  assert.equal(
+    state.events[0].message,
+    'Automatically added 1 track, removed 0 tracks. The playlist could not be read again afterwards. Select Check now.',
+  )
   assert.equal(state.events[0].status, 'error')
   // What is left cannot be applied from the old reading.
   await assert.rejects(engine.applyPlan(state.plans[0].id, factory), /out of date/)

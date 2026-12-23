@@ -146,7 +146,7 @@ check, because every request then has to sign in.
 
 **"Too many failed sign-in attempts" (HTTP 429).** After 10 wrong tokens or
 passwords, none is checked for 60 seconds, the right one included. The answer
-carries `Retry-After` and the body `{"error": …}`. Wait, then sign in. A browser that is already signed in keeps working. All senders share
+carries `Retry-After` and the body `{"error": …}`. Wait, then sign in. The count is cleared only after 10 minutes without a wrong one; until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. A browser that is already signed in keeps working. All senders share
 one count. Behind a reverse proxy that adds `X-Forwarded-For`, set
 `WEBUI_TRUST_PROXY=1` to count each client on its own; the last entry of the
 header is used.

@@ -1,7 +1,6 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
@@ -10,6 +9,7 @@ import { PageHeader } from '@/components/page-header'
 import { PlaylistCard } from '@/components/playlist-card'
 import { SetupNotice } from '@/components/setup-notice'
 import { PairForm } from '@/components/sync/pair-form'
+import { ServicesLink } from '@/components/sync/services-link'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -88,7 +88,13 @@ function AddDialog({
         if (!open && !adding) onClose()
       }}
     >
-      <DialogContent busy={adding} className="sm:max-w-lg">
+      <DialogContent
+        busy={adding}
+        className="sm:max-w-lg"
+        // With a mouse the link can be pasted at once. On a touch screen focus
+        // stays on the dialog, so the keyboard does not open over it.
+        openFocus={() => document.getElementById('playlist-url')}
+      >
         <DialogHeader>
           <DialogTitle>Add a playlist</DialogTitle>
           <DialogDescription>
@@ -139,18 +145,11 @@ function AddDialog({
             <div className="min-w-0 flex-1">
               <p className="text-subhead">Sync two playlists</p>
               <p className="form-help mt-0.5">
-                {canSync ? (
-                  'Choose a playlist on each service. They are checked every hour.'
-                ) : (
-                  <>
-                    Connect Apple Music and YouTube Music in{' '}
-                    <Link href="/settings#services" className="text-link text-foreground">
-                      Settings
-                    </Link>{' '}
-                    first.
-                  </>
-                )}
+                {canSync
+                  ? 'Choose a playlist on each service. They are checked every hour.'
+                  : 'Connect Apple Music and YouTube Music first.'}
               </p>
+              {canSync ? null : <ServicesLink className="mt-2" />}
             </div>
             {canSync ? (
               <Button variant="secondary" busy={adding} onClick={onSync}>
@@ -249,14 +248,21 @@ export function PlaylistsPage() {
       </PageHeader>
 
       {/* Only shown when something actually needs doing. */}
-      {data ? <SetupNotice snapshot={data} /> : null}
+      {/* Held until the list is ready, so the two arrive together: a notice put
+          above a placeholder that is already drawn would push it down. */}
+      {data && !pending ? <SetupNotice snapshot={data} /> : null}
 
-      <section aria-label="Playlists">
-        {/* Announce list changes without stealing focus. */}
-        <div aria-live="polite" className="sr-only">
-          {pending ? 'Loading playlists' : formatCount(entries.length, 'playlist')}
-        </div>
-
+      {/* Outside the list below, which is drawn anew when it arrives: this node stays, so the change is announced. */}
+      {/* Announce list changes without stealing focus. */}
+      <div aria-live="polite" className="sr-only">
+        {pending
+          ? 'Loading playlists'
+          : failed.length > 0 && !entries.length
+            ? // The alert below says the list could not be loaded; a count would be wrong.
+              ''
+            : formatCount(entries.length, 'playlist')}
+      </div>
+      <section key={pending ? 'placeholder' : 'list'} aria-label="Playlists">
         {/* The list stays, marked as possibly out of date, when a later read fails. */}
         {failed.length > 0 && entries.length > 0 ? (
           <p role="alert" className="row-error mb-3">
@@ -269,7 +275,7 @@ export function PlaylistsPage() {
             known whether a notice goes above the list, and downloads drawn first would be pushed
             down by the synced playlists listed above them. */}
         {pending ? (
-          <ul className="card-list" aria-hidden="true">
+          <ul key="placeholder" className="card-list" aria-hidden="true">
             {Array.from({ length: 3 }, (_, i) => (
               <li key={i}>
                 <Skeleton className="h-20 sm:h-[5.5rem]" />
@@ -295,7 +301,7 @@ export function PlaylistsPage() {
               file your music server can read, or sync two playlists between Apple Music and YouTube
               Music.
             </p>
-            <Button onClick={() => setPanel('add')}>
+            <Button variant="secondary" onClick={() => setPanel('add')}>
               <Plus />
               Add playlist
             </Button>

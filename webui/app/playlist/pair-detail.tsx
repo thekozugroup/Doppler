@@ -278,7 +278,7 @@ export function PairDetail({
         ? `checked ${formatRelativeInline(pair.checkedAt)}`
         : pair.error
           ? // The status line above already says the last check failed; this is when.
-            formatRelativeInline(pair.checkedAt).replace(/^on /, '')
+            `last tried ${formatRelativeInline(pair.checkedAt)}`
           : `checked ${formatRelativeInline(pair.checkedAt)}`
       : 'not checked yet',
   ]
