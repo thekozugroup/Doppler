@@ -55,6 +55,11 @@ export const forAgent = (message: string): string =>
     .replace(/Select Check now/g, 'Call check_sync')
     .replace(/select Check now/g, 'call check_sync')
     .replace(/Reload the page\./g, 'Call list_playlists.')
+    // Only the person can remove a track in the service's own app.
+    .replace(
+      /Remove the listed tracks in ([^,.]+), then call check_sync/g,
+      'Ask the person to remove the listed tracks in $1, then call check_sync',
+    )
     // No tool changes the options of a sync.
     .replace(
       /or change this sync to additions only\./g,

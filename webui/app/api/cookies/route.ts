@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { readBody } from '@/lib/body'
+import { BodyTooLarge, readBody } from '@/lib/body'
 import fsp from 'fs/promises'
 import { atomicWriteText } from '@/lib/fsx'
 import { APPLE_COOKIES_FILE, COOKIES_FILE } from '@/lib/paths'
@@ -83,10 +83,13 @@ export async function POST(request: Request) {
       content = await readBody(request, MAX_COOKIE_BYTES)
     }
   } catch (error) {
-    return NextResponse.json(
-      { error: 'The upload could not be read. Try again.', detail: errorDetail(error) },
-      { status: 400 },
-    )
+    // Too large: answered below, with the same words as a large file.
+    if (error instanceof BodyTooLarge) content = ' '.repeat(MAX_COOKIE_BYTES + 1)
+    else
+      return NextResponse.json(
+        { error: 'The upload could not be read. Try again.', detail: errorDetail(error) },
+        { status: 400 },
+      )
   }
 
   if (Buffer.byteLength(content, 'utf-8') > MAX_COOKIE_BYTES) {

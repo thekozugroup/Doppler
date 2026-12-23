@@ -63,6 +63,12 @@ export function VerifierPanel({
   // The saved key only applies while the endpoint is the one it was saved for.
   const keySaved = status.hasKey && baseUrl.trim().replace(/\/+$/, '') === status.baseUrl
   const form = { preset, baseUrl, model, apiKey }
+  // A hosted provider's address is fixed, so it is not shown. It is still saved.
+  const showUrl =
+    !current ||
+    preset === 'custom' ||
+    baseUrl !== current.baseUrl ||
+    /\/\/(localhost|127\.0\.0\.1)\b/.test(current.baseUrl)
   // Buttons stay enabled and say what is missing, under the field concerned.
   const [missing, setMissing] = React.useState<{ url?: string; model?: string }>({})
   const complete = (needsModel: boolean) => {
@@ -163,36 +169,38 @@ export function VerifierPanel({
                 </SelectContent>
               </Select>
             </Field>
-            <Field
-              label="Base URL"
-              htmlFor="ai-url"
-              error={missing.url}
-              help="Any OpenAI-compatible endpoint works. A small, fast model is enough."
-            >
-              <Input
-                id="ai-url"
-                type="url"
-                inputMode="url"
-                value={baseUrl}
-                onChange={(event) => {
-                  setBaseUrl(event.target.value)
-                  setPreset('custom')
-                  setMissing((current) => ({ ...current, url: undefined }))
-                }}
-                placeholder="https://api.example.com/v1"
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={missing.url ? true : undefined}
-                aria-describedby={describedBy('ai-url', {
-                  help: true,
-                  error: Boolean(missing.url),
-                })}
-              />
-            </Field>
+            {showUrl ? (
+              <Field
+                label="Base URL"
+                htmlFor="ai-url"
+                error={missing.url}
+                help="Any OpenAI-compatible endpoint works. A small, fast model is enough."
+              >
+                <Input
+                  id="ai-url"
+                  type="url"
+                  inputMode="url"
+                  value={baseUrl}
+                  onChange={(event) => {
+                    setBaseUrl(event.target.value)
+                    setPreset('custom')
+                    setMissing((current) => ({ ...current, url: undefined }))
+                  }}
+                  placeholder="https://api.example.com/v1"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={missing.url ? true : undefined}
+                  aria-describedby={describedBy('ai-url', {
+                    help: true,
+                    error: Boolean(missing.url),
+                  })}
+                />
+              </Field>
+            ) : null}
             <Field
               label={`API key${current?.keyless ? ' (optional)' : ''}`}
               htmlFor="ai-key"
-              help={`${keySaved ? 'A key is saved. Leave this blank to keep it. ' : ''}Stored in the config folder, readable only by its owner, and never sent back to the browser.${status.hasKey ? ' Changing the base URL discards the saved key.' : ''}`}
+              help={`${keySaved ? 'A key is saved. Leave this blank to keep it. ' : ''}Stored in the config folder, readable only by its owner, and never sent back to the browser.${status.hasKey ? ` Changing the ${showUrl ? 'base URL' : 'provider'} discards the saved key.` : ''}`}
             >
               <Input
                 id="ai-key"

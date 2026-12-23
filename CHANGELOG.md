@@ -4,6 +4,15 @@
 
 ### Changed
 
+- Activity no longer counts a waiting removal twice, and says once when an
+  automatic run applied nothing ("Nothing applied: 2 to decide.").
+- When the decision model flags a recording, its reasons are shown together
+  with blocked words and the built-in findings.
+- The YouTube daily-limit message says when the limit resets (midnight
+  Pacific time).
+- Wording: **Replace sign-in**, **Check download now**, "Log: live" in
+  Activity. The decision model's Base URL field is shown only for Custom
+  endpoint, Ollama and LM Studio.
 - **Additions are applied while removals wait.** When Apple Music is copied
   to, **Apply** adds the tracks to add and leaves the removals listed under
   "Remove these yourself in Apple Music". Before, any removal blocked the
@@ -41,6 +50,17 @@
   | The downloads sign-in was reported 14 days before expiry | Under 7 days, as in the web UI |
   | `search_service` was described as read-only | Described as changing nothing and spending search allowance |
   | A refusal told the agent to change the sync to additions only | It says to ask the person to do that in the web UI |
+  | A refusal told the agent to remove the listed tracks in Apple Music | It says to ask the person to remove them |
+  | `decide` with `replace_entry` returned only `replaced: true` | It also returns the plan of the check that follows, with its new `plan_id`. When that check fails, `plan_id` is `null` and `check_again` says the old `plan_id` is void and to call `check_sync` |
+  | `find_replacements` and `search_recordings` counted a search before the `plan_id` was looked up | A call counts only when it reaches the music service |
+  | `check_downloads` without `url` did not say when the downloader was stopped | It says the request was left for the downloader, which is not running |
+  | `set_rules` accepted lists of any length and cut them | `blocked` takes at most 50 entries of 60 characters, `custom` at most 20 of 300; more is refused |
+  | `check_sync` was marked idempotent | It is marked as reaching outside services (`openWorldHint`) and not idempotent |
+  | The server reported version 1.0.0 | 2.1.0, the version in `webui/package.json`; `/api/health` reports it too |
+
+  The server instructions say that HTTP 429 means sign-in attempts are being
+  held and to wait the `Retry-After` seconds. `list_playlists` says what its
+  counts hold.
 
   `get_decisions` explains the values of `state` and `problems[].kind`.
 - **Sign-in form wording.** The form says "Too many failed sign-in attempts.
@@ -88,10 +108,14 @@
   running by a stopped downloader no longer keeps the fast pace. The sync
   state (`GET /api/bridge`) is answered with an ETag, so an unchanged state
   costs a 304, and it is read again when you return to the tab. The body font
-  is preloaded. On the Playlists page the line under
+  and the heading font (Lexend Exa) are loaded with next/font and preloaded. A
+  link to a group of Settings (`/settings#services`) scrolls to it and puts
+  focus on its heading. On the Playlists page the line under
   the title and the Check downloads now button hold their place before the
-  first answer, and the list is drawn once it is known whether a notice goes
-  above it. The status in the top bar has a minimum width, so the first
+  first answer, and a placeholder of three rows is shown until the status and
+  the sync state have both answered. Settings reads the sync state once when
+  it opens, not twice, and a synced playlist's page asks for its track
+  comparison together with the sync state instead of after it. The status in the top bar has a minimum width, so the first
   answer does not resize it.
 - **Wider search.** Apple Music is searched by ISRC, by title and artist, and
   by the title without its version notes, and results carry Apple's own
@@ -151,7 +175,7 @@
 - **MCP for agents.** `POST /api/mcp` is a Model Context Protocol endpoint
   (Streamable HTTP, JSON answers, no session). An agent can read the system
   status and its open issues (downloader offline, cookies missing, expired or
-  expiring within 14 days, a service not connected, failed downloads and
+  expiring in under 7 days, a service not connected, failed downloads and
   checks, tracks waiting for a decision), list playlists, read the decisions
   of a playlist and the downloader log, and start a check, a download retry
   or a search for replacement recordings. Each issue says whether the agent
@@ -218,7 +242,13 @@
 
 - Matching accepts different artist credits ("A & B" and "A") and ignores
   featured-artist and remaster notes in titles. Live, remix and cover versions
-  still never match the studio recording.
+  still never match the studio recording. The credits must agree: every artist
+  on the shorter credit is on the longer one, and the first-named artist of
+  the longer credit is among them ("A" matches "A & B"; "B" alone does not). A
+  duo credited by surnames matches the full names ("Hall & Oates"). When the
+  credits only share one name ("Kanye West" and "JAY-Z & Kanye West"), the
+  tracks are the same only when both durations are known and within 8
+  seconds.
 - Search results and matches are remembered per pair, so repeat checks use far
   less YouTube API quota.
 - Unavailable videos no longer abort a check.
@@ -255,41 +285,30 @@
 
 ### Fixed
 
-- While a check or another action runs, Create pair waits to load its
-  playlist lists, and Save options and Remove pair are held with a sentence;
-  before, they answered "Another check or change is still running".
-- Compare says when its pair is being checked, and shows the result afterwards.
-- A failed apply whose reason is stored only with the saved changes is
-  labelled "last apply failed" on the row.
-- Two status lines in a pair row no longer run together on one line.
-- Opening a row menu puts toasts away, so one cannot cover the menu.
+- Videos with non-English or compound notes ((Video Oficial), (Clip
+  Officiel), (Audio Only), [Remastered in 4K]) were listed as missing although
+  already in the playlist.
+- Don't/Dont and &/and in titles, Ty Dolla $ign, Joey Bada$$, With Confidence
+  and Lyrics Born are matched correctly. A guest such as Mix Master Mike no
+  longer makes a track read as a remix.
+- A lock left by a stopped process is taken over at once, also when its
+  process number was reused or an earlier takeover stopped midway.
+- The YouTube request estimate no longer counts requests answered with a rate
+  limit or a server error.
+- After a successful **Apply**, keyboard focus stays on the Tracks heading.
 
-- Every pair created while another action runs gets its first check, in turn,
-  also when the read at the end of that action fails. A waiting row says so.
-- A pair row whose changes failed to apply no longer says its last check failed.
-- Row status lines ("Checking…", "Pausing hourly checks…") are announced by
-  screen readers.
 - Forced colours: the selected tab, toasts, the progress bar and the focus
   ring on the current page are visible.
-- Library rows start at the edge of their rule, like every other list.
 
 - Toasts are readable in the light theme (their text was black on the dark
   panel), and their focus ring shows.
 - Windows High Contrast (forced colours): switches, fields, selected options,
   the menu highlight and the current page are visible again.
-- A check or pause started from a pair's menu shows on that pair's row, and a
-  pair created while another action runs is checked when it ends.
 - The Recording list in Review is as wide as its field.
 
-- Playlist sync runs one action at a time, so a check started from Compare or
-  after creating a pair can no longer clear another check's "Checking…" state.
-- Compare no longer says a pair "has not been checked yet" when its checks
-  ran and failed; it shows the reason.
 - Activity keeps the "no lines contain …" state while the log is not updating.
 
 - Emptying "Playlists at a time" in Settings no longer saves 1.
-- A check that finishes on one pair no longer replaces a dialog that is open
-  for another pair.
 - Uploading a cookies.txt whose cookies have already expired is reported as
   such instead of "Signed in".
 - The top bar no longer keeps showing the last status after the web UI stops
@@ -300,12 +319,6 @@
   so a long reason no longer squeezes the label or widens the page on a phone.
 - "Playlists at a time" is sent again when its field is left after a failed
   save, and Enter in a Settings field saves without moving focus away.
-- A "Check now" that fails inside the Review dialog closes it and reports on
-  the page. The Playlist sync page no longer ignores later errors after that.
-- A failure that arrives while another Playlist sync dialog is open is shown
-  once that dialog closes.
-- The Remove pair confirmation can be cancelled while another pair is checked.
-- The Playlist sync page says when it has stopped updating.
 - Choosing a recording in Review keeps keyboard focus on its list.
 - On narrow screens of middling height, sync dialogs scroll as a whole, so
   their lists are no longer reduced to a few lines above the buttons.
@@ -316,11 +329,6 @@
   twice.
 - Settings rejects a music or playlist folder that is not a full path, and a
   folder or file pattern with an unclosed brace, in the page and on the server.
-- Playlist sync messages are no longer placed behind an open dialog, where
-  they were neither seen nor read out. They appear when the dialog closes and
-  are scrolled into view.
-- A failed check is shown once, on the pair's row, instead of also in a banner
-  above it.
 - Connecting Apple Music shows the actual reason when Apple's sign-in script
   is blocked or the authorization is cancelled.
 - Activity keeps the log lines that arrive while it is paused, and loads the
@@ -329,10 +337,6 @@
   says when its changes are out of date after a failed apply.
 - When a dialog scrolls as a whole, its Close button stays in view.
 - Being sent to Sign in because the session ended now says so.
-- Playlist sync reports the outcome of an action in a notification at the
-  corner of the screen, as Library does, so it is seen wherever the page is
-  scrolled. An error stays for 10 seconds and names the pair. One raised while
-  a dialog is open appears when the dialog closes.
 - The Sign in page only returns to a path on this site. A crafted link such as
   `/\example.com` no longer sends a signed-in browser to another site.
 - Activity no longer shows a log line as two when it was read while still
@@ -341,7 +345,6 @@
 - In Settings, a switch changed twice in quick succession no longer shows the
   first choice again for a moment when the first save is answered.
 - A failed action says what did not happen before it says why.
-- "Reload playlists" in Create pair keeps focus and shows that it is working.
 - Signing in with the access token works over plain HTTP. The session cookie
   was marked Secure in every production build, so a browser reaching the web
   UI as `http://host:3000` dropped it and was sent back to Sign in without a
@@ -373,17 +376,13 @@
   reported instead of showing empty pages.
 - In Review on a small screen, the result of an action is scrolled into view.
   How to undo a skip or a keep is said after one has gone through.
-- Create pair and Compare give their own reason when their data cannot be read.
 - After a playlist is added, its row shows the download starting within seconds.
 - The dialog Close button is dimmed while a request keeps the dialog open.
-- A check of one pair no longer holds Review, Manage and Create pair.
 - The interval settings are selects. Arrow keys in a segmented setting save
   once, where they stop.
 - Buttons at work all say what they are doing ("Saving…", "Adding…").
 - An unknown address shows a "Page not found" page with a way back.
 - On a phone, the Add playlist error sits under the field, above the button.
-- Review can be closed while another pair is being checked, and says that
-  its actions wait for that check.
 - A notification shown as a dialog closes with Escape can be put away again
   and is no longer shown twice.
 - Review no longer moves focus or scrolls its list when the page refreshes.
@@ -392,8 +391,6 @@
 - An action answered by something other than the web UI keeps the advice to
   check the address and any proxy.
 - Intervals read "1 hour" and "1.5 days", never "60 minutes" or "1.0 days".
-- On narrow phones a pair's button and menu share one line, with the problem
-  count under them. The decision model's Model field takes the full width.
 - The browser's status bar colour follows the theme chosen in the app.
 - "Keep tools updated" says what it installs.
 - Activity no longer shows the end of the log twice: the live stream is the
@@ -424,19 +421,28 @@
   website from reaching the UI through the browser by DNS rebinding. If you
   open the UI under a public domain without a sign-in, set `WEBUI_BASE_URL`
   or `WEBUI_ALLOWED_HOSTS`.
-- **The host check also covers `X-Forwarded-Host`.** When the header is
-  present, every name in it must pass the same list, so a proxy that replaces
-  `Host` does not let an unlisted name through. A name with characters a
+- **The host check also covers `X-Forwarded-Host` and `Forwarded`.** Every
+  name in `X-Forwarded-Host`, and every `host=` in a `Forwarded` header, must
+  pass the same list, so a proxy that replaces `Host` does not let an unlisted
+  name through. With a sign-in set, the host check is not made. A name with characters a
   browser cannot send is refused. A trailing dot on an allowed name is
   accepted.
-- **Failed sign-ins are slowed.** After 10 wrong tokens or passwords, further
-  wrong ones get HTTP 429 for 60 seconds. A correct token or password is
-  always accepted. All senders share one count. With the new
+- **Failed sign-ins are slowed.** After 10 wrong tokens or passwords, none is
+  checked for 60 seconds, a correct one included: HTTP 429 with `Retry-After`
+  and the body `{"error": …}`. A browser that is already signed in is
+  not affected: its session cookie is checked first. The cookie is now a
+  signature made with a key kept in the config folder, not the token itself,
+  so everyone signs in once more after this update. All senders share one
+  count. With the new
   `WEBUI_TRUST_PROXY=1`, the count is per client, taken from the last entry of
   `X-Forwarded-For` (the one the reverse proxy adds).
 - **Sign-in form behind a reverse proxy.** The token sign-in form now posts to
-  a plain route. With `WEBUI_BASE_URL` set to the address you open, it works
-  when the proxy replaces `Host`. Before, the form failed there.
+  a plain route (`/sign-in/submit`). It makes no host check, so a token
+  sign-in works under any host name. Its cross-site check passes when the
+  browser sends `Sec-Fetch-Site: same-origin`; without that header, when the
+  host of `Origin` equals `Host` or the first name in `X-Forwarded-Host`, or
+  `Origin` is the address in `WEBUI_BASE_URL`. So the form works when the
+  proxy replaces `Host`. Before, it failed there.
 - **Request bodies are capped.** At most 100 KB, and 1 MiB for a `cookies.txt`
   upload. A larger body is refused; an upload is refused before it is read.
 - **Agents get 12 searches an hour.** `find_replacements`, `search_recordings`
@@ -448,6 +454,57 @@
   artist or album contains a blocked word stays flagged whatever the model
   answers. A recording the built-in checks flagged and the model cleared is
   shown as passing, but an automatic run does not add it; it waits for you.
+
+### Fixed in interim builds (screens since replaced)
+
+These fixes were made to screens that this release then replaced: the Library
+page, the Playlist sync page with its pair rows, and the Review, Compare and
+Create pair dialogs.
+
+- While a check or another action runs, Create pair waits to load its
+  playlist lists, and Save options and Remove pair are held with a sentence;
+  before, they answered "Another check or change is still running".
+- Compare says when its pair is being checked, and shows the result afterwards.
+- A failed apply whose reason is stored only with the saved changes is
+  labelled "last apply failed" on the row.
+- Two status lines in a pair row no longer run together on one line.
+- Opening a row menu puts toasts away, so one cannot cover the menu.
+- Every pair created while another action runs gets its first check, in turn,
+  also when the read at the end of that action fails. A waiting row says so.
+- A pair row whose changes failed to apply no longer says its last check failed.
+- Row status lines ("Checking…", "Pausing hourly checks…") are announced by
+  screen readers.
+- Library rows start at the edge of their rule, like every other list.
+- A check or pause started from a pair's menu shows on that pair's row, and a
+  pair created while another action runs is checked when it ends.
+- Playlist sync runs one action at a time, so a check started from Compare or
+  after creating a pair can no longer clear another check's "Checking…" state.
+- Compare no longer says a pair "has not been checked yet" when its checks
+  ran and failed; it shows the reason.
+- A check that finishes on one pair no longer replaces a dialog that is open
+  for another pair.
+- A "Check now" that fails inside the Review dialog closes it and reports on
+  the page. The Playlist sync page no longer ignores later errors after that.
+- A failure that arrives while another Playlist sync dialog is open is shown
+  once that dialog closes.
+- The Remove pair confirmation can be cancelled while another pair is checked.
+- The Playlist sync page says when it has stopped updating.
+- Playlist sync messages are no longer placed behind an open dialog, where
+  they were neither seen nor read out. They appear when the dialog closes and
+  are scrolled into view.
+- A failed check is shown once, on the pair's row, instead of also in a banner
+  above it.
+- Playlist sync reports the outcome of an action in a notification at the
+  corner of the screen, as Library does, so it is seen wherever the page is
+  scrolled. An error stays for 10 seconds and names the pair. One raised while
+  a dialog is open appears when the dialog closes.
+- "Reload playlists" in Create pair keeps focus and shows that it is working.
+- Create pair and Compare give their own reason when their data cannot be read.
+- A check of one pair no longer holds Review, Manage and Create pair.
+- Review can be closed while another pair is being checked, and says that
+  its actions wait for that check.
+- On narrow phones a pair's button and menu share one line, with the problem
+  count under them. The decision model's Model field takes the full width.
 
 ## 2.0.0
 

@@ -31,21 +31,29 @@ import { TrackText, VerdictNote } from './track'
 const candidateLabel = (track: Track) =>
   [track.title, track.artist, releaseLine(track)].filter(Boolean).join(' · ')
 
-const ISSUE_GROUPS: Array<{ kind: Issue['kind']; title: string; help: string }> = [
+/** `service` is the name of the service the tracks are on, or both names; `one` says it is a single name. */
+const ISSUE_GROUPS: Array<{
+  kind: Issue['kind']
+  title: string
+  help(service: string, one: boolean): string
+}> = [
   {
     kind: 'unavailable',
     title: 'No longer available',
-    help: 'The service still lists these tracks but can no longer play them. They are not removed from the other playlist. Replace one, or select Stop listing this.',
+    help: (service, one) =>
+      `${service} still ${one ? 'lists' : 'list'} these tracks but can no longer play them. They are not removed from the other playlist. Replace one, or select Stop listing this.`,
   },
   {
     kind: 'changed',
     title: 'Changed by the service',
-    help: 'The service swapped these tracks for a different recording since the last check.',
+    help: (service) =>
+      `${service} swapped these tracks for a different recording since the last check.`,
   },
   {
     kind: 'not-original',
     title: 'Flagged by your rules',
-    help: 'Already in a playlist, but flagged by your library rules. Where a recording that follows the rules was found, it is suggested as the replacement. Edit the rules in Settings.',
+    help: () =>
+      'Already in a playlist, but flagged by your library rules. Where a recording that follows the rules was found, it is suggested as the replacement. Edit the rules in Settings.',
   },
 ]
 
@@ -467,24 +475,24 @@ export function Review({
   // A track skipped or kept is remembered and not offered again. How to undo
   // that is said once such a decision has gone through here, not before, and
   // not when it failed.
-  const [remembered, setRemembered] = React.useState(false)
-  const deciding = React.useRef<true | null>(null)
+  const [remembered, setRemembered] = React.useState<'' | 'listed' | 'gone'>('')
+  const deciding = React.useRef<'listed' | 'gone' | null>(null)
   const decide =
-    <A extends unknown[]>(handler: (...args: A) => void) =>
+    <A extends unknown[]>(handler: (...args: A) => void, after: 'listed' | 'gone' = 'gone') =>
     (...args: A) => {
-      deciding.current = true
+      deciding.current = after
       handler(...args)
     }
   const rowHandlers: ReviewHandlers = {
     ...handlers,
     onSkip: decide(handlers.onSkip),
-    onAccept: decide(handlers.onAccept),
+    onAccept: decide(handlers.onAccept, 'listed'),
     onKeep: decide(handlers.onKeep),
   }
   React.useEffect(() => {
     if (busy || deciding.current === null) return
     // A kept recording stays in the list, so success is the action ending without an error.
-    if (!error) setRemembered(true)
+    if (!error) setRemembered(deciding.current)
     deciding.current = null
   }, [busy, error])
   // After an apply that failed, the saved changes no longer match the
@@ -566,7 +574,7 @@ export function Review({
             <span translate="no">{destination}</span>. <span translate="no">{source}</span> is not
             changed.
           </p>
-          {ready && recheckNote && listed >= 4 ? (
+          {ready && stale && listed >= 4 ? (
             <p className="section-note mt-1">{recheckNote}</p>
           ) : null}
         </div>
@@ -599,8 +607,9 @@ export function Review({
         {note ? <p className="inline-note">{note}</p> : null}
         {remembered ? (
           <p className="form-help">
-            Your decision is remembered, so the track is not listed again. To undo that, open Sync
-            options and turn on the Forget switch.
+            {remembered === 'listed'
+              ? 'Your decision is remembered. To undo it, open Sync options and turn on the Forget switch.'
+              : 'Your decision is remembered, so the track is not listed again. To undo that, open Sync options and turn on the Forget switch.'}
           </p>
         ) : null}
       </div>
@@ -670,13 +679,18 @@ export function Review({
         {ISSUE_GROUPS.map((group) => {
           const items = issues.filter((issue) => issue.kind === group.kind)
           if (!items.length) return null
+          const sides = [source, destination].filter((_, index) =>
+            items.some((issue) => (issue.side === 'source') === (index === 0)),
+          )
           return (
             <section key={group.kind} aria-labelledby={`issues-${group.kind}`}>
               <h3 id={`issues-${group.kind}`} className="review-heading">
                 {group.title}
                 <span className="tab-count">{items.length}</span>
               </h3>
-              <p className="form-help pb-3">{group.help}</p>
+              <p className="form-help pb-3">
+                {group.help(sides.join(' and '), sides.length === 1)}
+              </p>
               <ul className="group-list">
                 {items.map((issue) => (
                   <Problem
@@ -698,20 +712,21 @@ export function Review({
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" role="status" className="track-meta tnum">
             {!ready
-              ? `Reconnect ${reconnect} in Settings to check or apply.`
+              ? `Reconnect ${reconnect} to check or apply.`
               : recheckNote
                 ? recheckNote
                 : undecided > 0
                   ? `Decide on the ${undecided === 1 ? 'track' : `${undecided} tracks`} under “Add to ${destination}” before applying.`
                   : byHand
-                    ? applying.additions
-                      ? `Remove the listed tracks yourself in ${destination}.`
+                    ? // With additions to apply, the heading above already says the removals are made by hand.
+                      applying.additions
+                      ? ''
                       : `Remove the listed tracks in ${destination}, then select Check now.`
                     : plan.blocked
                       ? plan.blocked
                       : later > 0
                         ? `${formatCount(later, 'track')} above can be decided later.`
-                        : `${formatCount(plan.unchanged, 'track')} already the same on both.`}
+                        : ''}
           </p>
           {/* One button, so keyboard focus stays on it when Apply becomes Check now. */}
           <Button

@@ -89,6 +89,30 @@ function trackItem(row: SongRow, index: number, pair: Pair, byHand: boolean): Tr
   }
 }
 
+const readComparison = (pairId: string) =>
+  readBridge<Comparison>(
+    `?compare=${encodeURIComponent(pairId)}`,
+    'The tracks could not be loaded. Try again.',
+  )
+
+// A comparison asked for before this component is drawn, so it does not wait
+// for the sync state to answer first. Used once, and only while it is recent.
+let early: { pairId: string; at: number; read: Promise<Comparison> } | null = null
+/** Starts reading the comparison of the pair named in the address, when the page opens. */
+export function startComparison(pairId: string) {
+  const read = readComparison(pairId)
+  // A failure is reported by the component that takes the read over.
+  read.catch(() => {})
+  early = { pairId, at: Date.now(), read }
+}
+function takeEarly(pairId: string): Promise<Comparison> | null {
+  const started = early
+  early = null
+  return started && started.pairId === pairId && Date.now() - started.at < 15_000
+    ? started.read
+    : null
+}
+
 /** Both playlists as they were at the last check that finished. Read again when `stamp` changes. */
 function useComparison(pairId: string, stamp: string) {
   const [data, setData] = React.useState<Comparison | null>(null)
@@ -100,10 +124,7 @@ function useComparison(pairId: string, stamp: string) {
     const mine = ++request.current
     setLoading(true)
     try {
-      const result = await readBridge<Comparison>(
-        `?compare=${encodeURIComponent(pairId)}`,
-        'The tracks could not be loaded. Try again.',
-      )
+      const result = await (takeEarly(pairId) ?? readComparison(pairId))
       if (mine === request.current) {
         setData(result)
         setError('')
@@ -139,6 +160,8 @@ export function PairDetail({
   const [busy, setBusy] = React.useState('')
   // One action at a time: the server does one thing at a time too.
   const running = React.useRef(false)
+  // Set by a successful Apply: focus goes to the track list when it is drawn.
+  const focusTracks = React.useRef(false)
   // What the last action failed with, and where on the page it is said.
   const [failure, setFailure] = React.useState<{ text: string; at: 'head' | 'review' } | null>(null)
   const [note, setNote] = React.useState('')
@@ -253,7 +276,10 @@ export function PairDetail({
     pair.checkedAt
       ? applyFailed(pair, plan)
         ? `checked ${formatRelativeInline(pair.checkedAt)}`
-        : `${pair.error ? 'last check failed' : 'checked'} ${formatRelativeInline(pair.checkedAt)}`
+        : pair.error
+          ? // The status line above already says the last check failed; this is when.
+            formatRelativeInline(pair.checkedAt).replace(/^on /, '')
+          : `checked ${formatRelativeInline(pair.checkedAt)}`
       : 'not checked yet',
   ]
   const exceptions = [
@@ -264,6 +290,11 @@ export function PairDetail({
 
   // What is waiting for the person comes first; the full track list follows it.
   const reviewing = Boolean(plan && (waiting > 0 || plan.state !== 'pending'))
+  React.useEffect(() => {
+    if (reviewing || !focusTracks.current) return
+    focusTracks.current = false
+    document.getElementById('tracks-title')?.focus()
+  }, [reviewing])
   const tracks = (
     <section aria-labelledby="tracks-title">
       <h2 id="tracks-title" tabIndex={-1} className="section-title">
@@ -427,9 +458,10 @@ export function PairDetail({
                   })
                   // The lists this was pressed in are gone when it has worked, so
                   // focus goes to the heading of what is left: the track list.
-                  const heading = document.getElementById('tracks-title')
-                  if (heading) heading.focus()
-                  else focusContent()
+                  // The list is drawn again below once the changes are gone, so
+                  // the focus is given after that (see the effect above).
+                  focusTracks.current = true
+                  focusContent()
                   notifySuccess(
                     `Added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
                   )

@@ -4,15 +4,46 @@ import { DEFAULT_RULES, type Rules } from './rules.ts'
 import type { Match, Track } from './types.ts'
 
 // What an uploader adds to say which kind of video it is: "(Official Lyric
-// Video)", "[4K]", "(Audio)". None of it says which recording is playing.
-const NOTE_WORD = 'official|music|lyrics?|video|audio|visuali[sz]er|hd|hq|4k|mv|explicit|clean'
+// Video)", "[4K]", "(Audio)", "(Video Oficial)", "(Clip Officiel)",
+// "(Lyrics/Testo)". None of it says which recording is playing.
+const NOTE_WORD =
+  'official|oficial|officiel(?:le)?|offiziell(?:es)?|ufficiale|music|lyrics?|letra|testo|paroles|video(?:clipe?)?|clipe?|audio|visuali[sz]er|hd|hq|4k|mv|explicit|clean'
 const NOTE_WORDS = new RegExp(`\\b(${NOTE_WORD})\\b`, 'gi')
 const NOTE_BRACKET = new RegExp(`[(\\[]\\s*(?:(?:${NOTE_WORD})\\b[\\s|/-]*)+[)\\]]`, 'gi')
-/** Whether `text` holds nothing but video notes. Text with no words at all does not count. */
-const onlyNotes = (text: string) =>
-  /[\p{L}\p{N}]/u.test(text) && !/[\p{L}\p{N}]/u.test(text.replace(NOTE_WORDS, ' '))
+// Words that are a video note only beside one: "(Audio Only)", "(Full
+// Audio)", "(Remastered in 4K)". Without a note word they are kept, because
+// "(Full Version)" and "(Full Length)" can be another edit of the song.
+const NOTE_COMPANIONS = /\b(only|full|in)\b/gi
+const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(text)
+/**
+ * Whether `text` holds nothing but video notes. It needs at least one note
+ * word: text with no words at all, or with only "full" or "only", does not count.
+ */
+const onlyNotes = (text: string) => {
+  const rest = text.replace(NOTE_WORDS, ' ')
+  return rest !== text && !hasWords(rest.replace(NOTE_COMPANIONS, ' '))
+}
+// "M/V" is written with its slash only as a video note, wherever it stands.
+const MV = /(?<![\p{L}\p{N}])m\/v(?![\p{L}\p{N}])/giu
+// "Don't" and "Dont" are one word. An apostrophe that is not inside a word
+// ("Rock 'n' Roll", "Believin'") becomes a space like other punctuation.
+const INNER_APOSTROPHE = /(?<=\p{L})['’‘`ʼ](?=\p{L})/gu
+/** Lower case, no accents, no punctuation. Every word is kept. */
+const fold = (value: string) =>
+  value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(INNER_APOSTROPHE, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+/**
+ * A title in the form two services can be compared by. Video notes are taken
+ * out, so this is for titles only: an artist's name is folded with `fold`,
+ * which keeps the "Lyrics" of "Lyrics Born".
+ */
 export function normalize(value: string): string {
-  return (
+  return fold(
     value
       .normalize('NFKD')
       .replace(/\p{M}/gu, '')
@@ -24,8 +55,8 @@ export function normalize(value: string): string {
         /\b(official\s*(music\s*)?(video|audio)|lyrics?|provided to youtube by[^\n]*)\b/g,
         '',
       )
-      .replace(/[^\p{L}\p{N}]+/gu, ' ')
-      .trim()
+      // "Rock & Roll" and "Rock and Roll" are one title.
+      .replace(/\s*&\s*/g, ' and '),
   )
 }
 // Notes that say which pressing a recording is, not which recording.
@@ -44,18 +75,35 @@ const pressingOnly = (part: string) =>
   /\b(mono|stereo)\b/i.test(part) &&
   !/[\p{L}\p{N}]/u.test(part.replace(DASH_PRESSING, ' ').replace(NOTE_WORDS, ' '))
 const CREDIT = /\b(feat\.?|ft\.?|featuring)\b/i
-// Words that name another recording. A credit ends where one of them begins,
-// so "(feat. Guest Remix)" loses the guest and keeps "Remix".
+// Words that name another recording.
 const VERSION_WORD =
   'live|remix(?:ed|es)?|rmx|rework(?:ed)?|re-?edit|edit|bootleg|mash-?up|unplugged|acoustic|stripped|instrumental|karaoke|cover|demo|version|mix|dub|extended|sessions?|a cappella|acapella|reprise|sped up|slowed|nightcore|orchestral|symphonic'
+// A credit ends at a version word only when version words are all that
+// follows: "(feat. Guest Remix)" loses the guest and keeps "Remix", and
+// "(feat. Guest Extended Mix)" keeps "Extended Mix". A guest whose name holds
+// such a word keeps it: "(feat. Mix Master Mike)", "(feat. Live Aid Choir)",
+// "(feat. Cover Drive)". "Live at Wembley" also ends a credit, as it names a
+// performance.
+//
+// A name that ENDS in a version word cannot be told from a version note:
+// "(feat. DJ Mix)" reads the same as "(feat. Guest Remix)". The word is then
+// kept, so the title stays different from the plain one and a person decides.
+// Calling two recordings the same by mistake is the worse error. Well-known
+// acts with such a name are listed in KNOWN_GUEST and are read as a name.
+const VERSION_TAIL = `(?:(?:${VERSION_WORD})(?:\\s+(?:${VERSION_WORD}))*|live\\s+(?:at|in|from|on)\\s[^()\\[\\]]*?)`
+// Each entry: the words before the version word, then the version word.
+const KNOWN_GUEST = '(?<=\\blittle)\\s+mix\\b'
+// The first word after "feat." is always part of the name: "(feat. Live)".
+const CREDIT_START = '(?:feat\\.?|ft\\.?|featuring)\\s+\\S+?'
 const BRACKET_CREDIT = new RegExp(
-  `\\b(?:feat|ft|featuring)\\b.*?(?=\\s+(?:${VERSION_WORD})\\b|$)`,
+  `\\b${CREDIT_START}.*?(?=(?!${KNOWN_GUEST})\\s+${VERSION_TAIL}\\s*$|$)`,
   'i',
 )
 // Outside brackets the credit also ends at the next bracket or dash, so the
 // "(Live)" in "Song feat. Guest (Live)" is kept.
+const BARE_END = '\\s[-–—]\\s|[(\\[]|$'
 const BARE_CREDIT = new RegExp(
-  `\\s(?:feat\\.?|ft\\.?|featuring)\\s.*?(?=\\s+(?:${VERSION_WORD})\\b|\\s[-–—]\\s|[(\\[]|$)`,
+  `\\s${CREDIT_START}.*?(?=(?!${KNOWN_GUEST})\\s+${VERSION_TAIL}\\s*(?:${BARE_END})|${BARE_END})`,
   'i',
 )
 // "(with Justin Bieber)" is a credit. "(with Strings)" is another arrangement.
@@ -67,8 +115,11 @@ const ARRANGEMENT =
  * for "2011 Remaster"; "live" for "Remastered Live Version", which is still a
  * different recording from the studio one.
  */
-const withoutStamps = (note: string) =>
-  note.replace(STAMP_PHRASES, ' ').replace(STAMP_WORDS, ' ').replace(STAMP_FILLER, ' ')
+const withoutStamps = (note: string) => {
+  const rest = note.replace(STAMP_PHRASES, ' ').replace(STAMP_WORDS, ' ').replace(STAMP_FILLER, ' ')
+  // "Remastered in 4K" and "Remastered in 2011" leave nothing that names a recording.
+  return onlyNotes(rest) || !hasWords(rest.replace(/\bin\b/gi, ' ')) ? '' : rest
+}
 /**
  * A title with the notes that do not change which recording it is removed:
  * featured artists and remaster/edition stamps. "Live", "Remix" and the like
@@ -77,6 +128,10 @@ const withoutStamps = (note: string) =>
 export function titleKey(title: string): string {
   const key = normalize(
     title
+      // Accents go first, so "(Vídeo Oficial)" is read like "(Video Oficial)".
+      .normalize('NFKD')
+      .replace(/\p{M}/gu, '')
+      .replace(MV, ' ')
       .replace(/[([]([^)\]]*)[)\]]/g, (whole, inside: string) => {
         // Only the credit is taken out of a bracket. What stands beside it,
         // as in "(Live feat. Guest)", still says which recording this is.
@@ -84,10 +139,7 @@ export function titleKey(title: string): string {
         const note = credited ? inside.replace(BRACKET_CREDIT, ' ') : inside
         if (credited && !note.trim()) return ' '
         if (WITH_CREDIT.test(note)) return ARRANGEMENT.test(note) ? whole : ' '
-        if (HAS_STAMP.test(note)) {
-          const rest = withoutStamps(note)
-          return onlyNotes(rest) ? ' ' : ` ${rest} `
-        }
+        if (HAS_STAMP.test(note)) return ` ${withoutStamps(note)} `
         if (onlyNotes(note)) return ' '
         return credited ? ` (${note}) ` : whole
       })
@@ -97,10 +149,7 @@ export function titleKey(title: string): string {
       .split(/\s[-–—]\s/)
       .map((part, index) => {
         if (!index) return part
-        if (HAS_DASH_STAMP.test(part)) {
-          const rest = withoutStamps(part)
-          return onlyNotes(rest) ? '' : rest
-        }
+        if (HAS_DASH_STAMP.test(part)) return withoutStamps(part)
         return onlyNotes(part) || pressingOnly(part) ? '' : part
       })
       .join(' - '),
@@ -111,20 +160,26 @@ export function titleKey(title: string): string {
 }
 // A channel name is the artist's name with the service's own suffix.
 const CHANNEL_SUFFIX = /(?<=\S)(\s+-\s+Topic|\s+Official|\s*VEVO)$/i
-/** The credit as the artist would write it: no channel suffix, "P!nk" and "Ke$ha" spelled out. */
+/**
+ * The credit as the artist would write it: no channel suffix, and "P!nk",
+ * "Ke$ha", "Ty Dolla $ign" and "Joey Bada$$" spelled out.
+ */
 const credit = (artist: string) =>
   artist
     .trim()
     .replace(CHANNEL_SUFFIX, '')
     .replace(/(?<=\p{L})!(?=\p{L})/gu, 'i')
-    .replace(/(?<=\p{L})\$(?=\p{L})/gu, 's')
+    // A "$" that touches a letter, or follows another such "$", stands for an "s".
+    .replace(/\$(?=\p{L})|(?<=[\p{L}$])\$/gu, 's')
 /** Every credited artist, so "A & B" matches "A" and "A, B". "The Beatles" is listed as "beatles". */
 export function artistSet(artist: string): string[] {
   return credit(artist)
     .split(
-      /\s*(?:,|&|\+|·|;|\s\bx\b\s|\bfeat\.?(?=\s)|\bft\.?(?=\s)|\bfeaturing\b|\bwith\b|\band\b)\s*/i,
+      // "with" and "and" separate two names only when a name stands on both
+      // sides: "With Confidence" and "And One" are each one name.
+      /\s*(?:,|&|\+|·|;|\s\bx\b\s|\bfeat\.?(?=\s)|\bft\.?(?=\s)|\bfeaturing\b|(?<=\S\s+)(?:with|and)\b(?=\s+\S))\s*/i,
     )
-    .map((name) => normalize(name).replace(/^the\s+(?=\S)/, ''))
+    .map((name) => fold(name).replace(/^the\s+(?=\S)/, ''))
     .filter(Boolean)
 }
 // "AC/DC" and "ACDC" are one name.
@@ -135,7 +190,7 @@ const compact = (name: string) => name.replace(/\s+/g, '')
  * is what still makes "Earth, Wind & Fire" equal "Earth Wind and Fire".
  */
 const wholeCredit = (artist: string) =>
-  normalize(credit(artist))
+  fold(credit(artist))
     .split(' ')
     .filter((word) => word !== 'the' && word !== 'and')
     .join('')

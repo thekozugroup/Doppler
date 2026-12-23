@@ -153,11 +153,12 @@ export function PairForm({
     if (!pair && !held) void load()
   }, [load, pair, held])
   const destination = otherProvider(source)
-  const appleRemoval = destination === 'apple' && mode === 'mirror'
+  // Apple Music does not let apps remove playlist tracks.
+  const canRemove = destination !== 'apple'
   const kept = (pair?.skipped?.length || 0) + (pair?.accepted?.length || 0)
   // Removing automatically is only offered where removals can be made, so a
   // choice of it does not outlive the option.
-  const canAutoRemove = mode === 'mirror' && !appleRemoval
+  const canAutoRemove = mode === 'mirror' && canRemove
   const applying: Auto = auto === 'all' && !canAutoRemove ? 'additions' : auto
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -219,8 +220,17 @@ export function PairForm({
           onChange={setMode}
           title="Additions and removals"
         >
-          <span translate="no">{to}</span> ends up with the same tracks as{' '}
-          <span translate="no">{from}</span>.
+          {canRemove ? (
+            <>
+              <span translate="no">{to}</span> ends up with the same tracks as{' '}
+              <span translate="no">{from}</span>.
+            </>
+          ) : (
+            <>
+              New tracks are copied over. Removals are listed for you to make in{' '}
+              <span translate="no">{to}</span>.
+            </>
+          )}
         </Choice>
         <Choice<'add' | 'mirror'>
           name="mode"
@@ -231,12 +241,6 @@ export function PairForm({
         >
           New tracks are copied over. Nothing is ever removed.
         </Choice>
-        {appleRemoval ? (
-          <p className="form-help">
-            Apple Music does not let apps remove playlist tracks. Removals are listed for you to
-            make in Apple Music.
-          </p>
-        ) : null}
       </fieldset>
       <fieldset className="space-y-2">
         <legend className="form-legend">Applying changes</legend>

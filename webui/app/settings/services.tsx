@@ -103,7 +103,7 @@ export function StatusGroup() {
                 size="sm"
               >
                 <Link href="/account">
-                  {data.cookies.exists ? 'Replace' : 'Set up'}
+                  {data.cookies.exists ? 'Replace sign-in' : 'Set up'}
                   <span className="sr-only"> Apple Music sign-in</span>
                 </Link>
               </Button>
@@ -361,6 +361,9 @@ export function AgentsGroup({ agents }: { agents: AgentStore }) {
               : 'No token is set, so anything that can reach this address can connect. Set WEBUI_AUTH_TOKEN to require one.'}
           </p>
         </div>
+        <span role="status" className="text-footnote text-muted-foreground empty:hidden">
+          {copied ? 'Copied' : ''}
+        </span>
         <Button
           variant="ghost"
           size="sm"
@@ -375,9 +378,6 @@ export function AgentsGroup({ agents }: { agents: AgentStore }) {
         >
           Copy
         </Button>
-        <span role="status" className="text-footnote text-muted-foreground empty:hidden">
-          {copied ? 'Copied' : ''}
-        </span>
       </div>
       {loadError ? (
         <div role="alert" className="py-3.5">

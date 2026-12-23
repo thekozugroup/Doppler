@@ -14,7 +14,7 @@ const RUNTIME_IMPORT = "import { NextResponse } from 'next/server'"
 const TYPE_IMPORT = "import type { NextRequest } from 'next/server'"
 
 const STUB = `const NextResponse = {
-  next: () => ({ status: 200, body: null, headers: {}, cookies: { set: () => {} } }),
+  next: () => { const set = {}; return { status: 200, body: null, headers: {}, set, cookies: { set: (name, value) => { set[name] = value } } } },
   json: (body, init = {}) => ({ status: init.status ?? 200, body, headers: init.headers ?? {} }),
   redirect: (url) => ({ status: 307, body: null, location: String(url), headers: {}, cookies: { set: (name, value) => { (globalThis).__setCookie = { name, value } } } }),
 }
@@ -33,6 +33,8 @@ assert.ok(
 )
 
 const sandbox = await fsp.mkdtemp(path.join(os.tmpdir(), 'gamdl-middleware-'))
+// The key that signs session cookies is kept here.
+process.env.CONFIG_DIR = sandbox
 await fsp.writeFile(path.join(sandbox, 'package.json'), '{"type":"module"}', 'utf-8')
 const patched = path.join(sandbox, 'proxy.ts')
 await fsp.writeFile(patched, source.replace(RUNTIME_IMPORT, STUB).replace(TYPE_IMPORT, ''), 'utf-8')
@@ -43,6 +45,7 @@ const {
   hostAllowed,
   clearFailures,
   clientOf,
+  sessionValue,
 } = await import(pathToFileURL(patched).href)
 // Wrong credentials in one test must not lock out the next.
 beforeEach(() => clearFailures('direct'))
@@ -206,9 +209,40 @@ test('the matcher leaves /api/health public for the container healthcheck', asyn
 test('a valid session cookie is accepted', async () => {
   process.env.WEBUI_AUTH_TOKEN = 'sekret'
   const response = await middleware(
-    requestFor('http://host/api/status', {}, { gamdl_session: 'sekret' }),
+    requestFor('http://host/api/status', {}, { gamdl_session: await sessionValue() }),
   )
   assert.equal(response.status, 200)
+})
+
+test('the session cookie is not the token, and stops working when the token changes', async () => {
+  process.env.WEBUI_AUTH_TOKEN = 'sekret'
+  const value = await sessionValue()
+  assert.match(value, /^[0-9a-f]{64}$/)
+  const raw = await middleware(
+    requestFor('http://host/api/status', {}, { gamdl_session: 'sekret' }),
+  )
+  assert.equal(raw.status, 401)
+  process.env.WEBUI_AUTH_TOKEN = 'changed'
+  assert.notEqual(await sessionValue(), value)
+  const stale = await middleware(requestFor('http://host/api/status', {}, { gamdl_session: value }))
+  assert.equal(stale.status, 401)
+  // The key is kept beside the settings, readable by the owner only.
+  const stat = await fsp.stat(path.join(sandbox, '.session-key'))
+  assert.equal(stat.mode & 0o077, 0)
+})
+
+test('a stale cookie on a page request leads to sign-in and is dropped, however often', async () => {
+  process.env.WEBUI_AUTH_TOKEN = 'sekret'
+  for (let visit = 0; visit < 15; visit++) {
+    const response = await middleware(
+      requestFor('http://host/settings', { accept: 'text/html' }, { gamdl_session: 'old' }),
+    )
+    assert.equal(response.status, 307)
+  }
+  assert.deepEqual((globalThis as { __setCookie?: unknown }).__setCookie, {
+    name: 'gamdl_session',
+    value: '',
+  })
 })
 
 test('a wrong session cookie is rejected', async () => {
@@ -337,7 +371,7 @@ test('hosts the owner names are served, and a sign-in makes the check unnecessar
     assert.equal((await middleware(request)).status, 200)
   })
 })
-test('wrong credentials are made to wait, and the right one always passes', async () => {
+test('after a run of wrong credentials none is checked, and a signed-in browser is not kept out', async () => {
   await withAuth({ WEBUI_AUTH_TOKEN: 'secret' }, async () => {
     const wrong = (extra: Record<string, string> = {}) =>
       middleware(requestFor('http://x/api/bridge', { authorization: 'Bearer nope', ...extra }))
@@ -347,10 +381,15 @@ test('wrong credentials are made to wait, and the right one always passes', asyn
     assert.ok(Number(locked.headers['Retry-After']) > 0)
     // A header anyone can write does not open a fresh count.
     assert.equal((await wrong({ 'x-forwarded-for': '203.0.113.9' })).status, 429)
-    // The owner is never kept out by someone else's guesses.
+    // During the wait even the right token is not looked at: otherwise a
+    // guesser would ignore the refusals and watch for the one that works.
     const right = requestFor('http://x/api/bridge', { authorization: 'Bearer secret' })
-    assert.equal((await middleware(right)).status, 200)
+    assert.equal((await middleware(right)).status, 429)
+    // The owner's browser is signed in by cookie, and is never kept out.
+    const signedIn = requestFor('http://x/api/bridge', {}, { gamdl_session: await sessionValue() })
+    assert.equal((await middleware(signedIn)).status, 200)
     clearFailures('direct')
+    assert.equal((await middleware(right)).status, 200)
     // A first visit without a credential is not an attempt.
     for (let visit = 0; visit < 15; visit++)
       assert.equal((await middleware(requestFor('http://x/api/bridge'))).status, 401)

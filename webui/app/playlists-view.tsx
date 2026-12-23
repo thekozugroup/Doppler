@@ -215,7 +215,7 @@ export function PlaylistsPage() {
         title="Playlists"
         lede={
           entries.length > 0 && data && !pending ? (
-            <span className="tnum">
+            <span className="tnum max-sm:block max-sm:min-h-[2lh]">
               {formatCount(entries.length, 'playlist')}
               {attention > 0
                 ? ` · ${attention} ${attention === 1 ? 'needs' : 'need'} attention, listed first`
@@ -224,8 +224,11 @@ export function PlaylistsPage() {
             </span>
           ) : (
             // Holds the line before the first answer, so the text does not push the page down
-            // when it arrives.
-            <span aria-hidden="true">{'\u00a0'}</span>
+            // when it arrives. On a phone the text can take two lines, so two are held there,
+            // before and after: the buttons under it then stay where they are.
+            <span aria-hidden="true" className="max-sm:block max-sm:min-h-[2lh]">
+              {'\u00a0'}
+            </span>
           )
         }
       >
@@ -261,11 +264,11 @@ export function PlaylistsPage() {
           </p>
         ) : null}
 
-        {/* Nothing is drawn here before the first status answer: only then is it known
-            whether a notice goes above the list, and a list drawn earlier would be pushed down.
-            The placeholder then stays until the sync answer (or its error) is in as well:
-            downloads drawn first would be pushed down by the synced playlists listed above them. */}
-        {loading ? null : pending ? (
+        {/* The placeholder is drawn from the start, so the area is not blank, and it stays
+            until the status and the sync answer (or their errors) are both in: only then is it
+            known whether a notice goes above the list, and downloads drawn first would be pushed
+            down by the synced playlists listed above them. */}
+        {pending ? (
           <ul className="card-list" aria-hidden="true">
             {Array.from({ length: 3 }, (_, i) => (
               <li key={i}>

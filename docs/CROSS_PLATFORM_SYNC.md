@@ -142,8 +142,8 @@ in your own words, and picks the replacement for a flagged recording. Under
 | Field | Notes |
 | --- | --- |
 | Provider | Presets: OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, Together AI, Mistral, xAI, DeepSeek, Ollama, LM Studio. **Custom endpoint** takes any URL that implements `/chat/completions`. |
-| Base URL | Usually ends in `/v1`. For a model on the Docker host, use the host's address, not `localhost`. |
-| API key | Stored in `CONFIG_DIR/bridge/ai.json` (mode 0600). Never returned to the browser. Changing the base URL discards it. |
+| Base URL | Shown for **Custom endpoint**, Ollama and LM Studio; the other presets fill it in. Usually ends in `/v1`. For a model on the Docker host, use the host's address, not `localhost`. |
+| API key | Stored in `CONFIG_DIR/bridge/ai.json` (mode 0600). Never returned to the browser. Changing the provider or the base URL discards it. |
 | Model | A small, fast model is enough. **List models** fills suggestions from the endpoint. The preset values are starting points; model names change, so check your provider's list. |
 
 **Test connection** sends one known compilation track and reports whether the
@@ -243,7 +243,9 @@ workflow. Some YouTube playlists may not appear in YouTube Music. Use owned,
 editable music playlists on the same channel. No Spotify or Soundiiz credentials
 are required. Search calls consume YouTube API quota (typically 100 units each).
 When a check reaches the API quota, pause the hourly checks of the synced
-playlist or wait for the quota to reset before checking again. Reconnecting the account does not reset it.
+playlist or wait for it to reset at midnight Pacific time, then select
+**Check now**. Reconnecting the account does not reset it. Requests answered
+with a rate limit or a server error are not counted against the estimate.
 
 ## Supported changes and limits
 
@@ -266,11 +268,33 @@ order of the playlist that is copied from. Create both playlists in their
 services before syncing them. A playlist cannot take part in two syncs that
 conflict; this prevents feedback loops.
 
-Matching: an exact ISRC match takes priority. Otherwise the title must match
-(ignoring featured-artist and remaster notes) and the lead artist of one side
-must be credited on the other, with no known duration conflict. Live, remix and
-cover versions never match the studio recording. Uncertain results need your
-choice. A track with no result can be skipped.
+Matching: when both tracks carry an ISRC, the ISRCs decide. Otherwise the
+title must match (ignoring featured-artist, remaster and video notes) and the
+credits must agree: every artist on the shorter credit is on the longer one,
+and the first-named artist of the longer credit is among them ("A" matches
+"A & B"; "B" alone does not). A duo credited by surnames matches the full
+names ("Hall & Oates" and "Daryl Hall & John Oates"). When the credits only
+share one name ("Kanye West" and "JAY-Z & Kanye West"), the tracks are the
+same only when both durations are known and within 8 seconds. A search result
+whose title and credit agree but whose known duration differs by more than 8
+seconds is listed for you to choose. Live, remix and cover versions never
+match the studio recording. Uncertain results need your choice. A track with
+no result can be marked **Never add**.
+
+Video notes are ignored when titles are compared, in English, Spanish, French,
+German and Italian: (Official Video), (Video Oficial), (Clip Officiel),
+(Offizielles Video), (Letra), (Lyrics/Testo), and also (Audio Only), (Full
+Audio), M/V and [Remastered in 4K]. (Full Version) and (Full Length) are not
+ignored: they can be another edit. A featured artist whose name contains a
+version word, such as Mix Master Mike or Cover Drive, is read as a guest. A
+guest name that ends in such a word, such as (feat. DJ Mix), cannot be told
+from a version note, so the track is listed for you to decide.
+
+When an automatic run applies nothing because every track to add waits for
+you, Activity says so once, for example "Nothing applied: 2 to decide, 1
+removal waits until they are decided." If the playlist cannot be read again
+after part of the changes were applied, the changes are shown as failed with
+what is still waiting; select **Check now**.
 
 Unavailable tracks (deleted or private videos, withdrawn Apple tracks) stay in
 the snapshot and are listed as problem tracks on the playlist's page. If the

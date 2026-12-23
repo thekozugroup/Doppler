@@ -81,6 +81,11 @@ export interface Pair {
   checkedAt?: string
   syncedAt?: string
   error?: string
+  /**
+   * The waiting changes an automatic run last reported as "Nothing applied",
+   * so the same line is not written to Activity on every run.
+   */
+  nothingApplied?: string
 }
 export interface Match {
   source: Track

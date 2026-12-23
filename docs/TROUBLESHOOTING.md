@@ -50,8 +50,8 @@ it needs no device file and is what Apple's own web player serves.
 ## The playlist file looks wrong
 
 **Fewer tracks than Apple shows.** Some tracks are not available in your
-storefront, or failed to download. The playlist's page shows the count as
-"missing"; the log names each one. Missing tracks are deliberately left out of
+storefront, or failed to download. The playlist's page shows "N not available from
+Apple"; the log names each one. Missing tracks are deliberately left out of
 the `.m3u8` so players do not show dead entries — turn that off with
 `prunePlaylistEntries: false` if you would rather keep them.
 
@@ -137,27 +137,36 @@ WEBUI_ALLOWED_HOSTS=music.example.com
 ```
 
 Behind a reverse proxy, also forward the original host (nginx:
-`proxy_set_header Host $host;`). When the proxy sends `X-Forwarded-Host`,
-every name in it must be an allowed host too. A name with characters a browser
+`proxy_set_header Host $host;`). When the proxy sends `X-Forwarded-Host`, or
+a `Forwarded` header with `host=`, every name in them must be an allowed host
+too. A name with characters a browser
 cannot send is refused; a trailing dot on an allowed name is accepted. Setting
 `WEBUI_AUTH_TOKEN` or `WEBUI_USERNAME`/`WEBUI_PASSWORD` removes the host
 check, because every request then has to sign in.
 
 **"Too many failed sign-in attempts" (HTTP 429).** After 10 wrong tokens or
-passwords, further wrong ones are refused for 60 seconds. A correct token or
-password is accepted at once, so use the right one. All senders share one
-count. Behind a reverse proxy that adds `X-Forwarded-For`, set
+passwords, none is checked for 60 seconds, the right one included. The answer
+carries `Retry-After` and the body `{"error": …}`. Wait, then sign in. A browser that is already signed in keeps working. All senders share
+one count. Behind a reverse proxy that adds `X-Forwarded-For`, set
 `WEBUI_TRUST_PROXY=1` to count each client on its own; the last entry of the
 header is used.
 
 **The token sign-in form answers "This request came from another site" behind
-a reverse proxy.** The proxy replaces `Host`. Forward the original host (nginx:
-`proxy_set_header Host $host;`), or set `WEBUI_BASE_URL` to the address you
-open and restart the web UI.
+a reverse proxy.** The proxy replaces `Host` and sends no `X-Forwarded-Host`,
+and the browser sent no `Sec-Fetch-Site` header (browsers send it over HTTPS
+and on localhost). Do one of these, then restart the web UI if you changed
+`.env`: forward the original host (nginx: `proxy_set_header Host $host;`),
+have the proxy send `X-Forwarded-Host`, or set `WEBUI_BASE_URL` to the address
+you open. The form makes no host check, so `WEBUI_ALLOWED_HOSTS` does not
+matter here.
 
-**"This request came from another site, so it was refused" (HTTP 403).** A
-request that changes something must come from the UI's own address. Behind a
-reverse proxy that rewrites `Host`, set `WEBUI_BASE_URL` to the public address.
+**"This request came from another site, so it was refused" (HTTP 403) on
+another action.** A request that changes something must come from the UI's own
+address. When the browser sends `Sec-Fetch-Site`, that header decides.
+Otherwise the host of `Origin` must equal `Host`, or `Origin` must be the
+address in `WEBUI_BASE_URL`; `X-Forwarded-Host` is not read here. Behind a
+reverse proxy that rewrites `Host`, set `WEBUI_BASE_URL` to the public
+address.
 
 ### Builds behind a restricted network
 

@@ -115,9 +115,11 @@ function interval() {
 }
 
 async function tick() {
+  // Nothing is read while the tab is hidden: nobody is looking at it. The
+  // visibilitychange listener calls this again when the tab is shown.
+  if (document.hidden) return
   clearTimeout(timer)
   await refreshStatus()
-  // Nothing is read while the tab is hidden: nobody is looking at it.
   if (listeners.size > 0 && !document.hidden) timer = setTimeout(tick, interval())
 }
 
