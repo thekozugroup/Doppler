@@ -338,39 +338,24 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .card-status { @apply col-start-2 sm:col-start-3 sm:row-start-1; }
   .card-arrow { @apply col-start-3 row-span-2 row-start-1 size-4 text-muted-foreground sm:col-start-4 sm:row-span-1; }
 
-  /* On a phone the cover and the line picture share the first row, and the text follows. */
-  .playlist-head { @apply grid grid-cols-[auto_minmax(0,1fr)] items-start gap-5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-8; }
+  /* On a phone the cover has the first row, and the text follows. */
+  .playlist-head { @apply grid grid-cols-[auto_minmax(0,1fr)] items-start gap-5 sm:gap-8; }
   .playlist-head > .artwork { @apply col-start-1 row-start-1; }
   .playlist-head-text { @apply col-span-2 col-start-1 row-start-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1; }
-  .playlist-head > .song-lines { @apply col-start-2 row-start-1 self-end justify-self-end sm:col-start-3 sm:self-start; }
   .playlist-actions { @apply mt-4 flex flex-wrap items-center gap-2; }
   .add-sync { @apply mt-6 flex flex-wrap items-center gap-3 border-t pt-5; }
 
-  /*
-   * Both playlists as two small squares of thin lines, one line per track,
-   * beside the playlist's name. A line's colour is its state; the same colour
-   * marks the track's row in the list below.
-   */
-  :where(.song-lines i, .lines-legend i, .song-row) { --line: color-mix(in srgb, var(--foreground) 20%, transparent); }
+  /* A track's state is a colour: on the mark at the start of its row, and in the legend above the list. */
+  :where(.track-legend i, .song-row) { --line: color-mix(in srgb, var(--foreground) 20%, transparent); }
   [data-state='moved'] { --line: color-mix(in srgb, var(--foreground) 60%, transparent); }
   [data-state='add'] { --line: var(--success); }
   [data-state='remove'] { --line: var(--destructive); }
   [data-state='conflict'] { --line: var(--caution); }
-  [data-state='absent'] { --line: transparent; }
-  .song-lines { @apply flex shrink-0 gap-4; }
-  .song-lines > div { @apply flex w-16 flex-col items-center sm:w-20; }
-  .lines-tile { @apply size-16 rounded-sm bg-muted p-1.5 sm:size-20; }
-  /* The lines are wiped in from the top, the second square a moment after the first. */
-  .lines { @apply flex size-full flex-col; animation: wipe-down 500ms var(--ease-standard) both; }
-  .song-lines > div + div .lines { animation-delay: 90ms; }
-  .lines > i { flex: 1 1 0; max-height: 4px; background: linear-gradient(var(--line), var(--line)) top / 100% 60% no-repeat; }
-  .song-lines[data-dense] .lines > i { background-size: 100% 100%; }
-  .lines-label { @apply mt-1.5 text-caption2 whitespace-nowrap text-muted-foreground; }
-  .lines-legend { @apply mb-3 flex flex-wrap gap-x-5 gap-y-1.5 text-footnote text-muted-foreground; }
-  .lines-legend li { @apply flex items-center gap-2; }
-  .lines-legend i { @apply h-[3px] w-4 shrink-0; background: linear-gradient(var(--line), var(--line)); }
+  .track-legend { @apply mb-3 flex flex-wrap gap-x-5 gap-y-1.5 text-footnote text-muted-foreground; }
+  .track-legend li { @apply flex items-center gap-2; }
+  .track-legend i { @apply h-[3px] w-4 shrink-0; background: linear-gradient(var(--line), var(--line)); }
   /* On one service only: a broken line, so it differs from "the same" by more than its place. */
-  .lines > i[data-state='only'], .lines-legend i[data-state='only'] { background-image: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 7px); }
+  .track-legend i[data-state='only'] { background-image: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 7px); }
 
   .song-row { @apply relative flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2.5 pl-3 outline-none; }
   .song-row::before { content: ""; @apply absolute top-2.5 bottom-2.5 left-0 w-[3px]; background: var(--line); }
@@ -445,6 +430,11 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .dialog-footer { @apply flex shrink-0 flex-wrap items-center justify-end gap-2 border-t pt-4; }
   .dialog-footer > p { @apply mr-auto basis-full sm:basis-auto; }
   .review-label { @apply basis-full text-caption text-muted-foreground; }
+  .review-search { @apply mt-2 flex basis-full flex-wrap items-center gap-2; }
+  .review-search > input { @apply h-9 min-w-0 flex-1 basis-48 text-footnote; }
+  /* Your own rules, one field per rule with its Remove button beside it. */
+  .rule-list { @apply space-y-2; }
+  .rule-list > li { @apply flex items-center gap-2; }
 
 }
 
@@ -517,11 +507,6 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
 
 @keyframes strip-rule {
   to { border-bottom-color: var(--border); }
-}
-
-@keyframes wipe-down {
-  from { clip-path: inset(0 0 100% 0); }
-  to { clip-path: inset(0); }
 }
 
 /* An icon that replaces another arrives small and blurred, so the swap reads as one shape changing. */
@@ -605,7 +590,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   nav ul [aria-current='page']:focus-visible { outline-color: HighlightText; }
   [role='progressbar'] { border: 1px solid CanvasText; }
   [role='progressbar'] > * { background: Highlight; forced-color-adjust: none; }
-  .panel, .dialog, .notice, .empty-state, .playlist-card, .lines-tile, .apply-bar, .artwork, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
+  .panel, .dialog, .notice, .empty-state, .playlist-card, .apply-bar, .artwork, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
   button[data-variant]:not([data-variant='link']), .field-rule { border: 1px solid ButtonText; }
   [role='switch'] { border: 1px solid ButtonText; }
   [role='switch'] > span { background: ButtonText; forced-color-adjust: none; }
@@ -614,5 +599,5 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .choice input:checked::before { background: Highlight; forced-color-adjust: none; }
   [role='radio'][aria-checked='true'], nav [aria-current='page'], [data-highlighted] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .status::before { background: CanvasText; forced-color-adjust: none; }
-  .lines > i, .lines-legend i, .song-row::before { forced-color-adjust: none; }
+  .track-legend i, .song-row::before { forced-color-adjust: none; }
 }

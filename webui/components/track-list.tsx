@@ -4,7 +4,7 @@ import * as React from 'react'
 
 import { Artwork } from '@/components/artwork'
 import { Button } from '@/components/ui/button'
-import type { SongState } from '@/lib/lines'
+import { countStates, SONG_STATES, type SongRow, type SongState } from '@/lib/lines'
 import { formatCount } from '@/lib/format'
 
 export interface TrackItem {
@@ -15,10 +15,35 @@ export interface TrackItem {
   title: string
   /** Artist and release, on the quieter line. */
   meta: string
-  /** Colours the mark at the start of the row, as in the line view. */
+  /** Colours the mark at the start of the row. The legend says what each colour means. */
   state?: SongState
   /** What will happen to the track, in words. Empty when nothing will. */
   note?: string
+}
+
+/** What each colour means, in the words used by the lists further down. */
+const STATE_LABEL: Record<SongState, string> = {
+  conflict: 'to decide',
+  add: 'to add',
+  remove: 'to remove',
+  moved: 'in a different position',
+  only: 'on one service only',
+  same: 'the same on both',
+}
+
+/** What the marks on the rows mean, with how many tracks each applies to. */
+export function TrackLegend({ rows }: { rows: SongRow[] }) {
+  const counts = countStates(rows)
+  return (
+    <ul className="track-legend">
+      {SONG_STATES.filter((state) => counts[state] > 0).map((state) => (
+        <li key={state}>
+          <i data-state={state} aria-hidden="true" />
+          <span className="tnum">{counts[state]}</span> {STATE_LABEL[state]}
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /** Rows shown before "Show all": enough to recognise the playlist by. */

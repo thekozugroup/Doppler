@@ -5,9 +5,18 @@ import { readAi, verifyTracks, type AiConfig } from './ai.ts'
 import { ruleVerdict } from './era.ts'
 import { formatCount } from '../format.ts'
 import { explain } from './errors.ts'
-import { chooseMatch, fingerprint, sameTrack } from './matching.ts'
-import { providerFor, type MusicProvider } from './providers.ts'
-import { locked, readMemory, readState, saveMemory, saveState, type Memory } from './storage.ts'
+import { chooseMatch, fingerprint, sameTrack, scoreMatch } from './matching.ts'
+import { providerFor, QuotaError, type MusicProvider } from './providers.ts'
+import { DEFAULT_RULES, rulesEmpty, rulesKey, type Rules } from './rules.ts'
+import {
+  locked,
+  readMemory,
+  readRules,
+  readState,
+  saveMemory,
+  saveState,
+  type Memory,
+} from './storage.ts'
 import {
   additionReady,
   otherProvider,
@@ -26,9 +35,11 @@ import {
 export type ProviderFactory = (provider: Provider) => Promise<MusicProvider>
 export interface AnalyseOptions {
   memory?: Memory
-  /** The verifier model. Omitted or disabled: the built-in rules run alone. */
+  /** The decision model. Omitted or disabled: the built-in checks run alone. */
   ai?: AiConfig
   verify?: typeof verifyTracks
+  /** The library rules. Omitted: original releases only. */
+  rules?: Rules
 }
 const emptyMemory = (): Memory => ({
   source: [],
@@ -42,6 +53,10 @@ const MODEL_BUDGET = 60
 // Automatic removals stop for review past this share of the destination.
 const AUTO_REMOVAL_SHARE = 0.25
 const SEARCH_TTL = 7 * 24 * 3600_000
+// Flagged entries looked up for a replacement in one check, where searching is free.
+const SUGGEST_BUDGET = 15
+// Candidates kept for one track, counting those a person searched for.
+const MAX_CANDIDATES = 12
 
 /** Indexes of `values` that are NOT part of its longest increasing run. */
 export function outOfSequence(values: number[]): Set<number> {
@@ -144,6 +159,7 @@ export async function analyse(
   options: AnalyseOptions = {},
 ): Promise<{ plan: Plan; memory: Memory; verifierError?: string }> {
   const old = options.memory || emptyMemory()
+  const rules = options.rules || DEFAULT_RULES
   const [sourceRaw, destinationRaw] = await Promise.all([
     source.tracks(pair.sourceId),
     destination.tracks(pair.destinationId),
@@ -203,6 +219,9 @@ export async function analyse(
   const remaining = [...destinationTracks]
   const additions: Plan['additions'] = []
   let unchanged = 0
+  // Once the service's daily allowance is spent, the remaining tracks are
+  // listed without candidates and searched for by a later check.
+  let searchLimited = 0
   const take = (index: number) => {
     remaining.splice(index, 1)
     unchanged++
@@ -221,11 +240,27 @@ export async function analyse(
     // Search results are kept for a week. A track still waiting for a
     // decision would otherwise cost a search on every scheduled check.
     const cached = old.searches?.[track.id]
-    const candidates =
-      cached && Date.now() - Date.parse(cached.at) < SEARCH_TTL
-        ? cached.candidates
-        : await destination.search(track)
-    const match = chooseMatch(track, candidates)
+    let candidates: Track[] = []
+    let limited = false
+    if (cached && Date.now() - Date.parse(cached.at) < SEARCH_TTL) candidates = cached.candidates
+    else if (searchLimited) limited = true
+    else
+      try {
+        candidates = await destination.search(track)
+      } catch (error) {
+        if (!(error instanceof QuotaError)) throw error
+        limited = true
+      }
+    if (limited) {
+      searchLimited++
+      additions.push({
+        source: track,
+        candidates: [],
+        reason: 'Not searched yet: today’s search allowance is used up',
+      })
+      continue
+    }
+    const match = chooseMatch(track, candidates, rules, MAX_CANDIDATES)
     // A recording the user chose on an earlier check stays chosen.
     const chosen = match.candidates.find((candidate) => candidate.id === links[track.id])
     if (chosen) {
@@ -247,14 +282,16 @@ export async function analyse(
     }
   }
 
-  // --- Original-release checks -------------------------------------------
-  const verdicts = { ...old.verdicts }
+  // --- Library rules -----------------------------------------------------
+  // Verdicts given under other rules say nothing about these.
+  const key = rulesKey(rules)
+  const verdicts = old.rulesKey === key ? { ...old.verdicts } : {}
   let verifierError: string | undefined
-  if (pair.eraCheck !== false) {
+  if (pair.eraCheck !== false && !rulesEmpty(rules)) {
     const accepted = new Set(pair.accepted || [])
     for (const match of additions)
       if (match.target) {
-        match.verdict = ruleVerdict(match.target)
+        match.verdict = ruleVerdict(match.target, rules)
         if (accepted.has(match.target.id)) match.verdict.accepted = true
       }
     const flagged = new Set(
@@ -290,6 +327,7 @@ export async function analyse(
             ...asked.map((item) => ({ track: item.track, candidates: [] })),
           ],
           options.ai,
+          rules,
         )
         pending.slice(0, MODEL_BUDGET).forEach((match, index) => {
           const result = results[index]
@@ -302,9 +340,10 @@ export async function analyse(
             verdict.status === 'suspect' &&
             better &&
             better.id !== match.target!.id &&
-            ruleVerdict(better).status === 'clean'
+            ruleVerdict(better, rules).status === 'clean'
           ) {
             match.target = better
+            match.pickedByModel = true
             match.verdict = { ...verdict, status: 'verified', issues: [] }
           } else
             match.verdict = { ...verdict, accepted: accepted.has(match.target!.id) || undefined }
@@ -317,11 +356,12 @@ export async function analyse(
         })
       } catch (error) {
         verifierError =
-          error instanceof Error ? error.message : 'The verifier model could not be reached.'
+          error instanceof Error ? error.message : 'The decision model could not be reached.'
       }
     }
     for (const item of audit) {
-      const verdict: Verdict = verdicts[`${item.side}:${item.track.id}`] || ruleVerdict(item.track)
+      const verdict: Verdict =
+        verdicts[`${item.side}:${item.track.id}`] || ruleVerdict(item.track, rules)
       if (verdict.status === 'suspect')
         issues.push({
           id: randomUUID(),
@@ -334,6 +374,36 @@ export async function analyse(
           candidates: [],
         })
     }
+    // Where searching costs nothing, flagged entries arrive with a
+    // replacement already looked up, so a person only has to approve it.
+    const lookups = issues
+      .filter((issue) => issue.kind === 'not-original' && issue.now)
+      .filter((issue) => (issue.side === 'source' ? source : destination).freeSearch)
+      .slice(0, SUGGEST_BUDGET)
+    for (const issue of lookups) {
+      const cacheKey = `issue:${issue.side}:${issue.now!.id}`
+      const cached = old.searches?.[cacheKey]
+      try {
+        const fresh = !cached || Date.now() - Date.parse(cached.at) >= SEARCH_TTL
+        const found = fresh
+          ? await (issue.side === 'source' ? source : destination).search(issue.now!, {
+              album: issue.verdict?.originalAlbum,
+            })
+          : cached.candidates
+        searches[cacheKey] = fresh ? { at: new Date().toISOString(), candidates: found } : cached
+        rankReplacements(issue, found, rules)
+      } catch {
+        // A suggestion is a convenience. The entry is still listed, and Find
+        // replacements searches again on request.
+      }
+    }
+    if (options.ai?.enabled && !verifierError)
+      await modelSuggest(
+        lookups.filter((issue) => issue.candidates.length),
+        options.ai,
+        rules,
+        options.verify,
+      )
   }
 
   // An unidentified dead source entry may be the counterpart of a
@@ -358,6 +428,7 @@ export async function analyse(
     outOfOrder: outOfSequence(order).size,
     removalsHeld: removalsHeld || undefined,
     verifierError,
+    searchLimited: searchLimited || undefined,
     state: 'pending',
     blocked:
       removals.length && !destination.canRemove
@@ -373,8 +444,64 @@ export async function analyse(
       destination: destinationTracks,
       links,
       verdicts,
+      rulesKey: key,
       searches,
     },
+  }
+}
+/** Order the recordings found for a flagged entry, and name the one the checks would use. */
+function rankReplacements(issue: Issue, found: Track[], rules: Rules, keep: Track[] = []): void {
+  const wanted = issue.was || issue.now
+  if (!wanted) return
+  const current = issue.now?.id
+  const pool = [...new Map([...keep, ...found].map((track) => [track.id, track])).values()].filter(
+    (track) => track.id !== current,
+  )
+  const match = chooseMatch(wanted, pool, rules, MAX_CANDIDATES)
+  // What a person searched for stays listed, even where it ranks low.
+  const kept = keep.filter((track) => track.id !== current)
+  issue.candidates = [
+    ...new Map([...kept, ...match.candidates].map((track) => [track.id, track])).values(),
+  ].slice(0, MAX_CANDIDATES)
+  issue.searched = true
+  const suggested =
+    match.target ||
+    // Several recordings pass: the first is the earliest release that the
+    // checks do not object to.
+    match.candidates.find(
+      (track) => scoreMatch(wanted, track) >= 0.9 && ruleVerdict(track, rules).status === 'clean',
+    )
+  issue.suggestedId =
+    suggested && ruleVerdict(suggested, rules).status === 'clean' ? suggested.id : undefined
+}
+/**
+ * Ask the decision model which candidate should replace each entry. It can
+ * only point at a recording the service returned and the checks accept, and
+ * its answer is a suggestion: nothing is replaced until a person approves.
+ */
+async function modelSuggest(
+  issues: Issue[],
+  ai: AiConfig,
+  rules: Rules,
+  verify: typeof verifyTracks = verifyTracks,
+): Promise<void> {
+  if (!issues.length) return
+  try {
+    const results = await verify(
+      issues.map((issue) => ({ track: (issue.now || issue.was)!, candidates: issue.candidates })),
+      ai,
+      rules,
+    )
+    issues.forEach((issue, index) => {
+      const pick = results[index]?.pick
+      const chosen = pick === undefined ? undefined : issue.candidates[pick]
+      if (chosen && ruleVerdict(chosen, rules).status === 'clean') {
+        issue.suggestedId = chosen.id
+        issue.candidates = [chosen, ...issue.candidates.filter((track) => track !== chosen)]
+      }
+    })
+  } catch {
+    // The suggestion from the built-in checks stands.
   }
 }
 export async function buildPlan(
@@ -415,7 +542,7 @@ async function check(state: BridgeState, pair: Pair, factory: ProviderFactory): 
       pair,
       await factory(pair.source),
       await factory(otherProvider(pair.source)),
-      { memory, ai: await readAi() },
+      { memory, ai: await readAi(), rules: await readRules() },
     )
     state.plans = [...state.plans.filter((p) => p.pairId !== pair.id), result.plan]
     pair.checkedAt = result.plan.createdAt
@@ -492,7 +619,8 @@ export async function resolveMatch(
     delete match.reason
     // A person's choice replaces any earlier verdict; the rules still apply
     // to the new recording, and choosing it does not accept a flagged one.
-    match.verdict = pair.eraCheck === false ? undefined : ruleVerdict(target)
+    match.verdict = pair.eraCheck === false ? undefined : ruleVerdict(target, await readRules())
+    delete match.pickedByModel
     const existing = plan.unmatchedDestination.findIndex((track) => track.id === targetId)
     if (existing >= 0) {
       const [track] = plan.unmatchedDestination.splice(existing, 1)
@@ -551,27 +679,113 @@ const sideOf = (pair: Pair, side: Issue['side']) =>
     ? { provider: pair.source, playlistId: pair.sourceId }
     : { provider: otherProvider(pair.source), playlistId: pair.destinationId }
 
-/** Search the affected service for recordings that could replace an entry. */
+const cleanQuery = (query: string | undefined) =>
+  (query || '').replace(/\s+/g, ' ').trim().slice(0, 200)
+
+/**
+ * Search the affected service for recordings that could replace an entry.
+ * With `query`, the search is for those words; what was found before stays
+ * listed. Without, it is the widest search for the entry itself.
+ */
 export async function findReplacements(
   planId: string,
   issueId: string,
   factory: ProviderFactory = providerFor,
+  query?: string,
 ): Promise<Plan> {
   return locked(async () => {
     const state = await readState()
     const { plan, pair } = pending(state, planId)
     const issue = issueOf(plan, issueId)
     const wanted = issue.was || issue.now
-    if (!wanted)
+    const words = cleanQuery(query)
+    if (!wanted && !words)
       throw new Error(
-        'This entry was already unavailable when the pair was first checked, so its title is unknown. Replace it yourself in the service’s own app.',
+        'This entry was already unavailable when the pair was first checked, so its title is unknown. Search for it by name, or replace it in the service’s own app.',
       )
     const provider = await factory(sideOf(pair, issue.side).provider)
-    const current = issue.now?.id
-    issue.candidates = chooseMatch(wanted, await provider.search(wanted)).candidates.filter(
-      (candidate) => candidate.id !== current,
-    )
-    issue.searched = true
+    const rules = await readRules()
+    const found = words
+      ? await provider.searchText(words)
+      : await provider.search(wanted!, { album: issue.verdict?.originalAlbum, deep: true })
+    if (wanted)
+      rankReplacements(
+        issue,
+        words ? [] : found,
+        rules,
+        words ? [...found, ...issue.candidates] : [],
+      )
+    else {
+      issue.candidates = found.slice(0, MAX_CANDIDATES)
+      issue.searched = true
+    }
+    const ai = await readAi()
+    if (ai.enabled && wanted && issue.candidates.length) await modelSuggest([issue], ai, rules)
+    await saveState(state)
+    return plan
+  })
+}
+/**
+ * Search again for the recording an addition should use: for words a person
+ * typed, or with the wider search when there are none. The results join the
+ * ones already listed, and the chosen recording is left as it is.
+ */
+export async function searchMatch(
+  planId: string,
+  sourceId: string,
+  index: number | undefined,
+  query: string | undefined,
+  factory: ProviderFactory = providerFor,
+): Promise<Plan> {
+  return locked(async () => {
+    const state = await readState()
+    const { plan, pair } = pending(state, planId)
+    const match = plan.additions[addition(plan, sourceId, index)]
+    const provider = await factory(otherProvider(pair.source))
+    const rules = await readRules()
+    const words = cleanQuery(query)
+    const found = words
+      ? await provider.searchText(words)
+      : await provider.search(match.source, {
+          album: match.verdict?.originalAlbum,
+          deep: true,
+        })
+    const ranked = chooseMatch(match.source, found, rules, MAX_CANDIDATES)
+    const merged = [
+      ...new Map(
+        // Typed words say what the person wants, so those results lead. A
+        // wider search of the same track is ranked with what was there.
+        (words
+          ? [...found, ...match.candidates]
+          : chooseMatch(match.source, [...match.candidates, ...found], rules, MAX_CANDIDATES)
+              .candidates
+        ).map((track) => [track.id, track]),
+      ).values(),
+    ]
+    // The chosen recording is never searched out of the list.
+    const kept = match.target && !merged.slice(0, MAX_CANDIDATES).includes(match.target)
+    match.candidates = kept
+      ? [match.target!, ...merged.filter((track) => track.id !== match.target!.id)].slice(
+          0,
+          MAX_CANDIDATES,
+        )
+      : merged.slice(0, MAX_CANDIDATES)
+    if (!match.target && ranked.target && pair.eraCheck !== false) {
+      match.target = ranked.target
+      match.verdict = ruleVerdict(ranked.target, rules)
+      delete match.reason
+    } else if (!match.target && ranked.target) {
+      match.target = ranked.target
+      delete match.reason
+    } else if (!match.target)
+      match.reason = match.candidates.length ? 'Choose the correct recording' : 'No recording found'
+    const memory = await readMemory(pair.id)
+    memory.searches = {
+      ...memory.searches,
+      [match.source.id]: { at: new Date().toISOString(), candidates: match.candidates },
+    }
+    await saveMemory(pair.id, memory)
+    plan.id = randomUUID()
     await saveState(state)
     return plan
   })
@@ -660,7 +874,7 @@ export async function applyPlan(
         throw new Error('Choose a recording for every unmatched track before applying.')
       if (plan.additions.some((match) => !additionReady(match)))
         throw new Error(
-          'Some recordings are flagged as not the original release. Choose another recording, keep it, or skip it before applying.',
+          'Some recordings are flagged by your library rules. Choose another recording, keep it, or skip it before applying.',
         )
     }
     const additions = options.auto ? plan.additions.filter(additionReady) : plan.additions

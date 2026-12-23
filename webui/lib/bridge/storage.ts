@@ -2,6 +2,7 @@ import path from 'node:path'
 import fs from 'node:fs/promises'
 import { CONFIG_DIR } from '../paths.ts'
 import { atomicWriteJson } from '../fsx.ts'
+import { cleanRules, DEFAULT_RULES, type Rules } from './rules.ts'
 import type { BridgeState, Provider, Track, Verdict } from './types.ts'
 
 export const BRIDGE_DIR = path.join(CONFIG_DIR, 'bridge')
@@ -46,9 +47,12 @@ export interface Memory {
   destination: Track[]
   /** Source recording id → the destination recording it was matched to. */
   links: Record<string, string>
-  /** Verifier-model verdicts by `<side>:<recording id>`, so each is asked once. */
+  /** Decision-model verdicts by `<side>:<recording id>`, so each is asked once. */
   verdicts: Record<string, Verdict>
-  /** Search results for tracks still waiting to be added, by source id. */
+  /** The rules those verdicts were given under. Other rules: the verdicts are dropped. */
+  rulesKey?: string
+  /** Search results by source id for tracks waiting to be added, and by
+   *  `issue:<side>:<recording id>` for flagged entries. */
   searches?: Record<string, { at: string; candidates: Track[] }>
 }
 const memoryFile = (pairId: string) => {
@@ -74,6 +78,65 @@ export async function saveMemory(pairId: string, memory: Memory): Promise<void> 
 export async function removeMemory(pairId: string): Promise<void> {
   await fs.rm(memoryFile(pairId), { force: true })
 }
+const RULES_FILE = path.join(BRIDGE_DIR, 'rules.json')
+/** The library rules. A missing or unreadable file means the defaults. */
+export async function readRules(): Promise<Rules> {
+  try {
+    return cleanRules(JSON.parse(await fs.readFile(RULES_FILE, 'utf8')))
+  } catch {
+    return DEFAULT_RULES
+  }
+}
+export async function saveRules(input: unknown): Promise<Rules> {
+  const rules = cleanRules(input)
+  await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
+  await atomicWriteJson(RULES_FILE, rules, 0o600)
+  return rules
+}
+
+// --- YouTube request budget ------------------------------------------------
+// Google gives each project a daily allowance (10,000 units unless raised) and
+// one search costs 100 of them. The count kept here is an estimate: it only
+// knows the requests this app made.
+const QUOTA_FILE = path.join(BRIDGE_DIR, 'quota.json')
+export interface Quota {
+  /** The Pacific-time day the count belongs to; Google resets at its midnight. */
+  day: string
+  used: number
+  limit: number
+}
+const quotaDay = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date())
+export const quotaLimit = () => {
+  const set = Number(process.env.YOUTUBE_DAILY_QUOTA)
+  return Number.isFinite(set) && set >= 100 ? Math.floor(set) : 10_000
+}
+export async function readQuota(): Promise<Quota> {
+  const day = quotaDay()
+  const limit = quotaLimit()
+  try {
+    const saved = JSON.parse(await fs.readFile(QUOTA_FILE, 'utf8')) as Partial<Quota>
+    if (saved.day === day && Number.isFinite(saved.used))
+      return { day, used: Math.max(0, Number(saved.used)), limit }
+  } catch {
+    // No count yet today.
+  }
+  return { day, used: 0, limit }
+}
+let quotaWrites: Promise<unknown> = Promise.resolve()
+/** Count `units` against today. `full` marks the allowance as spent, when Google says so. */
+export function spendQuota(units: number, full = false): Promise<void> {
+  const next = quotaWrites.then(async () => {
+    const quota = await readQuota()
+    quota.used = full ? Math.max(quota.limit, quota.used) : quota.used + units
+    await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
+    await atomicWriteJson(QUOTA_FILE, { day: quota.day, used: quota.used }, 0o600)
+  })
+  // The count is a convenience: failing to save it must not fail a request.
+  quotaWrites = next.catch(() => undefined)
+  return quotaWrites as Promise<void>
+}
+
 export async function readCredentials(): Promise<Credentials> {
   return readStrict(CREDENTIALS_FILE, {})
 }

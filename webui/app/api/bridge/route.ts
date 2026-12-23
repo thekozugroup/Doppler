@@ -9,6 +9,7 @@ import {
   previewPair,
   repairIssue,
   resolveMatch,
+  searchMatch,
   skipMatch,
 } from '@/lib/bridge/engine'
 import {
@@ -30,9 +31,12 @@ import {
   locked,
   readCredentials,
   readMemory,
+  readQuota,
+  readRules,
   readState,
   removeMemory,
   saveCredentials,
+  saveRules,
   saveState,
 } from '@/lib/bridge/storage'
 import { otherProvider, type Pair, type Provider } from '@/lib/bridge/types'
@@ -67,10 +71,18 @@ export async function GET(request: Request) {
     }
     const compared = query.get('compare')
     if (compared) return json(compare(await readMemory(compared)))
-    const [state, credentials, ai] = await Promise.all([readState(), readCredentials(), readAi()])
+    const [state, credentials, ai, rules, quota] = await Promise.all([
+      readState(),
+      readCredentials(),
+      readAi(),
+      readRules(),
+      readQuota(),
+    ])
     return json({
       ...state,
       ai: aiStatus(ai),
+      rules,
+      youtubeQuota: quota,
       presets: AI_PRESETS,
       connections: {
         apple: Boolean(credentials.apple),
@@ -257,7 +269,39 @@ export async function POST(request: Request) {
       case 'find-replacements':
       case 'keep': {
         if (typeof body.issueId !== 'string') throw new Error('Choose an entry.')
-        return json(await (body.action === 'keep' ? keepIssue : findReplacements)(id, body.issueId))
+        return json(
+          body.action === 'keep'
+            ? await keepIssue(id, body.issueId)
+            : await findReplacements(
+                id,
+                body.issueId,
+                undefined,
+                typeof body.query === 'string' ? body.query : undefined,
+              ),
+        )
+      }
+      case 'search': {
+        if (typeof body.sourceId !== 'string') throw new Error('Choose a track.')
+        return json(
+          await searchMatch(
+            id,
+            body.sourceId,
+            Number.isInteger(body.index) ? (body.index as number) : undefined,
+            typeof body.query === 'string' ? body.query : undefined,
+          ),
+        )
+      }
+      case 'rules-save': {
+        // Rules change what every check decides, so no check may be running.
+        const rules = await locked(async () => {
+          const saved = await saveRules(body.rules)
+          const state = await readState()
+          // A preview made under the old rules must not stay actionable.
+          state.plans = state.plans.filter((plan) => plan.state !== 'pending')
+          await saveState(state)
+          return saved
+        })
+        return json({ rules })
       }
       case 'repair': {
         if (typeof body.issueId !== 'string' || typeof body.targetId !== 'string')

@@ -1,6 +1,7 @@
 // Browser-side helpers for the sync screens.
 import { request } from '@/lib/api'
 import type { AiPreset, AiStatus } from '@/lib/bridge/ai'
+import type { Rules } from '@/lib/bridge/rules'
 import type { BridgeState, Plan, Provider } from '@/lib/bridge/types'
 
 export interface Snapshot extends BridgeState {
@@ -8,6 +9,9 @@ export interface Snapshot extends BridgeState {
   youtubeConfigured: boolean
   ai: AiStatus
   presets: AiPreset[]
+  rules: Rules
+  /** An estimate of today's YouTube Data API use, counted by this app. */
+  youtubeQuota: { day: string; used: number; limit: number }
 }
 
 /** `fallback` is said when the read fails without a reason of its own; without one, the general sentence for the status is. */

@@ -12,6 +12,8 @@ export interface Track {
   /** YYYY or YYYY-MM-DD, as the service reports it. */
   releaseDate?: string
   compilation?: boolean
+  /** The service marks this as the clean (censored) edit. */
+  clean?: boolean
   /** The service still lists the entry but can no longer play it. */
   unavailable?: boolean
   /** Address of a small square cover image, on the service's own image host. */
@@ -80,6 +82,8 @@ export interface Match {
   candidates: Track[]
   reason?: string
   verdict?: Verdict
+  /** The decision model moved the choice to this recording from the first match. */
+  pickedByModel?: boolean
 }
 /** A playlist entry the service changed or withdrew since the last check. */
 export interface Issue {
@@ -96,6 +100,8 @@ export interface Issue {
   /** Possible replacements, filled in on request to spare API quota. */
   candidates: Track[]
   searched?: boolean
+  /** The candidate the checks or the decision model would pick. Never applied without a person. */
+  suggestedId?: string
 }
 /** How old the changes of a check may be when they are applied. Older ones need a new check. */
 export const PLAN_MAX_AGE_MS = 30 * 60_000
@@ -117,6 +123,8 @@ export interface Plan {
   removalsHeld?: boolean
   /** Why the verifier model was not consulted for this check, if it failed. */
   verifierError?: string
+  /** Tracks not searched for because the service's daily request limit was reached. */
+  searchLimited?: number
   blocked?: string
   state: 'pending' | 'applying' | 'applied' | 'failed'
   error?: string

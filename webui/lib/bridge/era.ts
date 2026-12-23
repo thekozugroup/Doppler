@@ -1,10 +1,17 @@
-// Rules for "is this the original release?". Pure functions with no Node
-// imports, so the review screen can run the same checks the server does.
+// The built-in checks behind the library rules: what kind of recording a
+// track is, read from its title, album and release date. Pure functions with
+// no Node imports, so the browser can run the same checks the server does.
 //
-// The rules only ever raise doubt. They cannot prove a recording is the
-// original — that takes either a person or the verifier model — so the best a
+// The checks only ever raise doubt. They cannot prove a recording follows the
+// rules — that takes either a person or the decision model — so the best a
 // rule-only verdict can say is `clean`.
+import { DEFAULT_RULES, RULE_INFO, type RuleId, type Rules } from './rules.ts'
 import type { Track, Verdict } from './types.ts'
+
+const NAME = Object.fromEntries(RULE_INFO.map((rule) => [rule.id, rule.name])) as Record<
+  RuleId,
+  string
+>
 
 const fold = (value: string) =>
   value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[’‘`]/g, "'")
@@ -22,65 +29,87 @@ export function qualifiers(title: string): string[] {
 // Mixes that are the original release rather than a later rework.
 const ORIGINAL_MIX = /^(original|album|single|radio|stereo|mono|7"|7 inch|lp)$/
 
-const TITLE_RULES: Array<[RegExp, string]> = [
-  [/\b(remix(ed|es)?|rmx|rework(ed)?|re-?edit|bootleg|mash-?up|flip)\b/, 'Remix'],
-  [/\b(live|unplugged|in concert|session|sessions)\b/, 'Live recording'],
-  [/\b(acoustic|stripped|piano version|orchestral|symphonic)\b/, 'Alternate arrangement'],
+const TITLE_RULES: Array<[RegExp, RuleId]> = [
+  [/\b(remix(ed|es)?|rmx|rework(ed)?|re-?edit|bootleg|mash-?up|flip)\b/, 'remix'],
+  [/\b(live|unplugged|in concert|session|sessions)\b/, 'live'],
+  [/\b(acoustic|stripped|piano version|orchestral|symphonic)\b/, 'arrangement'],
   [
     /\b(karaoke|tribute|cover(ed)?( by| version)?|made famous by|originally performed by|in the style of|as made popular by)\b/,
-    'Cover or karaoke',
+    'cover',
   ],
-  [/\b(instrumental|a cappella|acapella|backing track)\b/, 'Instrumental or a cappella'],
+  [/\b(instrumental|a cappella|acapella|backing track)\b/, 'instrumental'],
   [
     /\b(re-?record(ed|ing)?|taylor's version|new version|\d{4} version|redux|revisited|reimagined)\b/,
-    'Re-recording',
+    'rerecording',
   ],
-  [
-    /\b(demo|alternate take|alt\.? take|outtake|rehearsal|early version|rough mix)\b/,
-    'Demo or outtake',
-  ],
-  [
-    /\b(sped up|slowed|reverb|nightcore|8d( audio)?|bass boosted|tiktok version)\b/,
-    'Altered audio',
-  ],
+  [/\b(demo|alternate take|alt\.? take|outtake|rehearsal|early version|rough mix)\b/, 'demo'],
+  [/\b(sped up|slowed|reverb|nightcore|8d( audio)?|bass boosted|tiktok version)\b/, 'altered'],
 ]
 
-const ALBUM_RULES: Array<[RegExp, string]> = [
+const ALBUM_RULES: Array<[RegExp, RuleId]> = [
   [
     /\b(greatest hits|best of|very best|essentials?|anthology|collection|collected|ultimate|definitive|retrospective|number ones|no\.? ?1'?s|#1'?s|playlist:|super hits|all[- ]time|hits)\b/,
-    'Compilation album',
+    'compilation',
   ],
   [
     /\b(now that's what i call|ministry of sound|top \d+|\d+ hits|hits of the|best .* (songs|hits)|(19|20)?\d0'?s (hits|rock|pop|classics|anthems|dance)|power ballads|driving songs|party (hits|mix)|workout|various artists)\b/,
-    'Compilation album',
+    'compilation',
   ],
-  [/\b(karaoke|tribute|covers?|lullaby renditions)\b/, 'Cover or karaoke'],
-  [/\b(live|unplugged|in concert)\b/, 'Live recording'],
-  [/\b(remix(es|ed)?|the remixes|mixtape|dj mix|mixed by|continuous mix)\b/, 'Remix'],
+  [/\b(karaoke|tribute|covers?|lullaby renditions)\b/, 'cover'],
+  [/\b(live|unplugged|in concert)\b/, 'live'],
+  [/\b(remix(es|ed)?|the remixes|mixtape|dj mix|mixed by|continuous mix)\b/, 'remix'],
 ]
 
-/** Why this recording may not be the original release. Empty when nothing trips. */
-export function eraIssues(track: Track): string[] {
-  const found = new Set<string>()
+/** The kinds of recording this track looks like, whatever the rules say about them. */
+export function kindsOf(track: Track): RuleId[] {
+  const found = new Set<RuleId>()
   const title = fold(track.title)
   for (const part of qualifiers(track.title)) {
     for (const [pattern, issue] of TITLE_RULES) if (pattern.test(part)) found.add(issue)
     const mix = part.match(/^(.*?)\s*\bmix\b/)
-    if (mix && !/remix/.test(part) && !ORIGINAL_MIX.test(mix[1].trim())) found.add('Remix')
+    if (mix && !/remix/.test(part) && !ORIGINAL_MIX.test(mix[1].trim())) found.add('remix')
   }
   // Video titles often carry no brackets: "Artist - Song live at Wembley".
-  if (/\blive (at|in|from|on)\b/.test(title)) found.add('Live recording')
+  if (/\blive (at|in|from|on)\b/.test(title)) found.add('live')
   if (/\b(cover by|karaoke|sped up|slowed|nightcore|8d audio)\b/.test(title))
-    found.add(/cover|karaoke/.test(title) ? 'Cover or karaoke' : 'Altered audio')
+    found.add(/cover|karaoke/.test(title) ? 'cover' : 'altered')
   const album = fold(track.album || '')
   if (album) for (const [pattern, issue] of ALBUM_RULES) if (pattern.test(album)) found.add(issue)
-  if (track.compilation) found.add('Compilation album')
-  if (/^various( artists)?$/.test(fold(track.artist).trim())) found.add('Compilation album')
+  if (track.compilation) found.add('compilation')
+  if (/^various( artists)?$/.test(fold(track.artist).trim())) found.add('compilation')
+  if (
+    track.clean ||
+    qualifiers(track.title).some((part) => /^(clean|edited|censored)( version| edit)?$/.test(part))
+  )
+    found.add('clean')
   return [...found]
 }
 
-export function ruleVerdict(track: Track): Verdict {
-  const issues = eraIssues(track)
+const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Why this recording breaks the rules. Empty when the built-in checks find nothing. */
+export function eraIssues(track: Track, rules: Rules = DEFAULT_RULES): string[] {
+  const issues = kindsOf(track)
+    .filter((kind) => rules.flag[kind])
+    .map((kind) => NAME[kind])
+  // The date is that of this release. A reissue can carry a later date than
+  // the song, which the decision model, or the person, can then clear.
+  const year = releaseYear(track)
+  if (year !== undefined && rules.yearFrom !== undefined && year < rules.yearFrom)
+    issues.push(`Released in ${year}, before ${rules.yearFrom}`)
+  if (year !== undefined && rules.yearTo !== undefined && year > rules.yearTo)
+    issues.push(`Released in ${year}, after ${rules.yearTo}`)
+  if (rules.blocked.length) {
+    const text = fold([track.title, track.artist, track.album || ''].join(' \n '))
+    for (const word of rules.blocked)
+      if (new RegExp(`(?<![\\p{L}\\p{N}])${escape(fold(word))}(?![\\p{L}\\p{N}])`, 'u').test(text))
+        issues.push(`Contains “${word}”`)
+  }
+  return issues
+}
+
+export function ruleVerdict(track: Track, rules: Rules = DEFAULT_RULES): Verdict {
+  const issues = eraIssues(track, rules)
   return { status: issues.length ? 'suspect' : 'clean', by: 'rules', issues }
 }
 
@@ -90,15 +119,15 @@ export const releaseYear = (track: Track): number | undefined => {
 }
 
 /**
- * Order equally good matches so the original release comes first: recordings
+ * Order equally good matches so the best one comes first: recordings
  * no rule objects to, then the earliest release date. Stable otherwise.
  */
-export function rankByEra<T extends Track>(tracks: T[]): T[] {
+export function rankByEra<T extends Track>(tracks: T[], rules: Rules = DEFAULT_RULES): T[] {
   return tracks
     .map((track, index) => ({
       track,
       index,
-      suspect: eraIssues(track).length ? 1 : 0,
+      suspect: eraIssues(track, rules).length ? 1 : 0,
       date: track.releaseDate || '9999',
     }))
     .sort((a, b) => a.suspect - b.suspect || a.date.localeCompare(b.date) || a.index - b.index)

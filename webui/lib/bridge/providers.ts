@@ -1,13 +1,29 @@
 import { artworkUrl } from './artwork.ts'
 import { unreachable } from './errors.ts'
+import { qualifiers } from './era.ts'
 import type { Credentials } from './storage.ts'
-import { readCredentials, saveCredentials } from './storage.ts'
+import { readCredentials, readQuota, saveCredentials, spendQuota } from './storage.ts'
 import type { Playlist, Provider, Track } from './types.ts'
+
+/** What is already known about the recording being looked for. */
+export interface SearchHint {
+  /** The album it should be on, when the decision model named one. */
+  album?: string
+  /** A person or an agent asked for this search, so it may cost more requests. */
+  deep?: boolean
+}
+/** The service's daily request allowance is spent. Nothing is wrong with the connection. */
+export class QuotaError extends Error {}
 
 export interface MusicProvider {
   listPlaylists(): Promise<Playlist[]>
   tracks(id: string): Promise<Track[]>
-  search(track: Track): Promise<Track[]>
+  /** Recordings that could be `track`, widest net first: exact code, then words. */
+  search(track: Track, hint?: SearchHint): Promise<Track[]>
+  /** Recordings for words a person typed. */
+  searchText(query: string): Promise<Track[]>
+  /** False where every search counts against a small daily allowance. */
+  readonly freeSearch: boolean
   /** `position` is honoured where the service allows it; otherwise the track is appended. */
   add(playlistId: string, track: Track, position?: number): Promise<void>
   remove(playlistId: string, track: Track): Promise<void>
@@ -25,24 +41,37 @@ type AppleItem = {
     trackCount?: number
     albumName?: string
     releaseDate?: string
+    contentRating?: string
+    isCompilation?: boolean
     artwork?: { url?: string }
     playParams?: { globalId?: string }
   }
-  relationships?: { catalog?: { data?: AppleItem[] } }
+  relationships?: { catalog?: { data?: AppleItem[] }; albums?: { data?: AppleItem[] } }
 }
 type ApplePage = { data?: AppleItem[]; next?: string }
+const RETRY_MS = process.env.NODE_ENV === 'test' ? 0 : 800
 /** `service` is the name used in messages, so an error says which side failed. */
 async function requestJson<T>(service: string, url: string, init: RequestInit): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(url, {
-      ...init,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(30_000),
-    })
-  } catch (error) {
-    throw unreachable(error, service)
+  // A read is safe to repeat, so one that fails in transit or on the
+  // service's side is tried once more. A write is never repeated: it may
+  // have gone through.
+  const reading = !init.method || init.method === 'GET'
+  let response: Response | undefined
+  for (let attempt = 0; attempt < (reading ? 2 : 1); attempt++) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
+    try {
+      response = await fetch(url, {
+        ...init,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(30_000),
+      })
+    } catch (error) {
+      if (attempt === (reading ? 1 : 0)) throw unreachable(error, service)
+      continue
+    }
+    if (response.status < 500) break
   }
+  if (!response) throw unreachable(undefined, service)
   if (!response.ok) {
     // Provider responses can echo access tokens or account data; do not relay them.
     if (response.status === 403) {
@@ -62,7 +91,7 @@ async function requestJson<T>(service: string, url: string, init: RequestInit): 
           ].includes(reason || ''),
         )
       ) {
-        throw new Error(
+        throw new QuotaError(
           `${service}’s daily request limit was reached. Wait for it to reset, then select Check now. Reconnecting does not reset the limit.`,
         )
       }
@@ -70,6 +99,10 @@ async function requestJson<T>(service: string, url: string, init: RequestInit): 
     if (response.status === 401 || response.status === 403)
       throw new Error(
         `${service} refused access. Disconnect and reconnect it in Settings, and allow the playlist permissions it asks for.`,
+      )
+    if (response.status === 404)
+      throw new Error(
+        `${service} could not find that playlist or track. It may have been deleted. Select Check now to see the current list.`,
       )
     if (response.status === 429)
       throw new Error(
@@ -104,6 +137,9 @@ function appleTrack(item: AppleItem, entry = false): Track {
     releaseDate: attributes.releaseDate,
     artwork: artworkUrl(attributes.artwork?.url),
   }
+  if (attributes.contentRating === 'clean') track.clean = true
+  if ((catalog || item).relationships?.albums?.data?.[0]?.attributes?.isCompilation)
+    track.compilation = true
   if (entry) track.entryId = item.id
   return track
 }
@@ -120,6 +156,7 @@ export class AppleProvider implements MusicProvider {
   }
   private credentials: NonNullable<Credentials['apple']>
   readonly canRemove = false
+  readonly freeSearch = true
   private async call<T>(route: string, init: RequestInit = {}): Promise<T> {
     if (!route.startsWith('/v1/')) throw new Error('That Apple Music request is not allowed.')
     return requestJson('Apple Music', `https://api.music.apple.com${route}`, {
@@ -195,18 +232,58 @@ export class AppleProvider implements MusicProvider {
       ...(item.attributes?.name ? {} : { unavailable: true }),
     }))
   }
-  async search(track: Track): Promise<Track[]> {
+  private async songs(term: string, limit = 25): Promise<AppleItem[]> {
     const store = encodeURIComponent(this.credentials.storefront)
-    if (track.isrc) {
+    const page = await this.call<{ results?: { songs?: ApplePage } }>(
+      `/v1/catalog/${store}/search?types=songs&limit=${limit}&term=${encodeURIComponent(term.slice(0, 200))}`,
+    )
+    return page.results?.songs?.data || []
+  }
+  /**
+   * The search answers do not say whether a song's album is a compilation.
+   * One more request for the same songs, with their albums, does.
+   */
+  private async withAlbums(items: AppleItem[]): Promise<Track[]> {
+    const unique = [...new Map(items.map((item) => [item.id, item])).values()].slice(0, 100)
+    const albums = new Map<string, AppleItem>()
+    try {
+      const store = encodeURIComponent(this.credentials.storefront)
+      const ids = unique.map((item) => item.id).filter((id) => /^\d+$/.test(id))
+      if (ids.length) {
+        const page = await this.call<ApplePage>(
+          `/v1/catalog/${store}/songs?ids=${ids.join(',')}&include=albums`,
+        )
+        for (const item of page.data || []) albums.set(item.id, item)
+      }
+    } catch (error) {
+      // The search itself worked. Without the album facts the name-based checks still run.
+      if (error instanceof QuotaError) throw error
+    }
+    return unique.map((item) => appleTrack(albums.get(item.id) || item))
+  }
+  async search(track: Track, hint: SearchHint = {}): Promise<Track[]> {
+    const store = encodeURIComponent(this.credentials.storefront)
+    const found: AppleItem[] = []
+    if (track.isrc && /^[A-Za-z0-9]{12}$/.test(track.isrc)) {
+      // Every release of this exact recording: its album, and any compilation that reuses it.
       const exact = await this.call<ApplePage>(
         `/v1/catalog/${store}/songs?filter[isrc]=${encodeURIComponent(track.isrc)}`,
       )
-      if (exact.data?.length) return exact.data.map((item) => appleTrack(item))
+      found.push(...(exact.data || []))
     }
-    const page = await this.call<{ results?: { songs?: ApplePage } }>(
-      `/v1/catalog/${store}/search?types=songs&limit=10&term=${encodeURIComponent(`${track.title} ${track.artist}`)}`,
-    )
-    return (page.results?.songs?.data || []).map((item) => appleTrack(item))
+    // The title without its version notes finds the plain recording when the
+    // one being looked for is "(Live)" or "- 2011 Remaster".
+    const plain = plainTitle(track.title)
+    const terms = new Set([
+      `${track.title} ${track.artist}`,
+      `${plain} ${track.artist}`,
+      ...(hint.album ? [`${plain} ${track.artist} ${hint.album}`] : []),
+    ])
+    for (const term of terms) found.push(...(await this.songs(term.trim())))
+    return this.withAlbums(found)
+  }
+  async searchText(query: string): Promise<Track[]> {
+    return this.withAlbums(await this.songs(query))
   }
   async add(playlistId: string, track: Track): Promise<void> {
     await this.call(`/v1/me/library/playlists/${encodeURIComponent(playlistId)}/tracks`, {
@@ -263,6 +340,23 @@ export function parseArtTrack(
     releaseDate: released || published,
   }
 }
+/** A title without its bracketed or dashed version notes. */
+export function plainTitle(title: string): string {
+  if (!qualifiers(title).length) return title.trim()
+  return (
+    title
+      .replace(/[([{][^)\]}]*[)\]}]/g, ' ')
+      .split(/\s[-–—]\s/)[0]
+      .replace(/\s+/g, ' ')
+      .trim() || title.trim()
+  )
+}
+/** What a request costs of the daily allowance, as Google documents it. */
+const youtubeCost = (resource: string, method = 'GET') =>
+  resource === 'search' ? 100 : method === 'GET' ? 1 : 50
+// Searches stop this far short of the allowance, so the changes a person
+// approved can still be written the same day.
+const WRITE_RESERVE = 500
 function isoSeconds(value?: string): number | undefined {
   const match = value?.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/)
   if (!match) return undefined
@@ -334,6 +428,7 @@ export class YoutubeProvider implements MusicProvider {
   }
   private accessToken: string
   readonly canRemove = true
+  readonly freeSearch = false
   /** Fill in duration, album and release date. One quota unit per 50 videos. */
   private async enrich(tracks: Track[]): Promise<Track[]> {
     const ids = [...new Set(tracks.filter((t) => !t.unavailable).map((t) => t.id))]
@@ -357,22 +452,38 @@ export class YoutubeProvider implements MusicProvider {
       }
     })
   }
-  private call<T>(
+  private async call<T>(
     resource: string,
     params: Record<string, string>,
     init: RequestInit = {},
   ): Promise<T> {
-    return requestJson(
-      'YouTube Music',
-      `https://www.googleapis.com/youtube/v3/${resource}?${new URLSearchParams(params)}`,
-      {
-        ...init,
-        headers: {
-          Authorization: `Bearer ${this.accessToken}`,
-          'Content-Type': 'application/json',
+    const cost = youtubeCost(resource, init.method)
+    if (resource === 'search') {
+      const quota = await readQuota()
+      if (quota.used + cost > quota.limit - WRITE_RESERVE)
+        throw new QuotaError(
+          'YouTube Music’s daily search allowance is used up. Searches start again after midnight Pacific time. Tracks already matched are not affected.',
+        )
+    }
+    try {
+      const result = await requestJson<T>(
+        'YouTube Music',
+        `https://www.googleapis.com/youtube/v3/${resource}?${new URLSearchParams(params)}`,
+        {
+          ...init,
+          headers: {
+            Authorization: `Bearer ${this.accessToken}`,
+            'Content-Type': 'application/json',
+          },
         },
-      },
-    )
+      )
+      await spendQuota(cost)
+      return result
+    } catch (error) {
+      // Google said the allowance is spent, so the estimate is brought up to it.
+      await spendQuota(cost, error instanceof QuotaError)
+      throw error
+    }
   }
   private async all(resource: string, params: Record<string, string>): Promise<YouTubeItem[]> {
     const items: YouTubeItem[] = []
@@ -430,7 +541,7 @@ export class YoutubeProvider implements MusicProvider {
       })),
     )
   }
-  async search(track: Track): Promise<Track[]> {
+  private async videos(q: string): Promise<Track[]> {
     const page = await this.call<{
       items?: Array<{
         id: { videoId?: string }
@@ -440,14 +551,30 @@ export class YoutubeProvider implements MusicProvider {
       part: 'snippet',
       type: 'video',
       videoCategoryId: '10',
-      maxResults: '5',
-      q: `${track.artist} ${track.title}`,
+      // Ten results cost the same as five.
+      maxResults: '10',
+      q: q.slice(0, 200),
     })
-    return this.enrich(
-      (page.items || [])
-        .filter((p) => p.id.videoId)
-        .map((p) => youtubeTrack({ id: p.id.videoId!, snippet: p.snippet })),
-    )
+    return (page.items || [])
+      .filter((p) => p.id.videoId)
+      .map((p) => youtubeTrack({ id: p.id.videoId!, snippet: p.snippet }))
+  }
+  async search(track: Track, hint: SearchHint = {}): Promise<Track[]> {
+    const plain = plainTitle(track.title)
+    const found = await this.videos(`${track.artist} ${track.title}`)
+    // A second search costs as much as the first, so it is only made when a
+    // person or an agent asked: for the label's own upload of the plain title,
+    // which is the one that carries an album and a release date.
+    if (hint.deep)
+      found.push(
+        ...(await this.videos(
+          `${track.artist} ${plain}${hint.album ? ` ${hint.album}` : ''} topic`,
+        )),
+      )
+    return this.enrich([...new Map(found.map((item) => [item.id, item])).values()])
+  }
+  async searchText(query: string): Promise<Track[]> {
+    return this.enrich(await this.videos(query))
   }
   async add(playlistId: string, track: Track, position?: number): Promise<void> {
     await this.call(

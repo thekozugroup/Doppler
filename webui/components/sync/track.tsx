@@ -18,7 +18,7 @@ export function TrackText({ track, fallback }: { track?: Track; fallback?: strin
   )
 }
 
-/** The original-release verdict, always as icon plus words. */
+/** What the library rules say about a recording, always as icon plus words. */
 export function VerdictNote({ verdict }: { verdict?: Verdict }) {
   if (!verdict) return null
   const original = [verdict.originalAlbum, verdict.originalYear].filter(Boolean).join(', ')
@@ -27,10 +27,10 @@ export function VerdictNote({ verdict }: { verdict?: Verdict }) {
       <p className={cn('verdict', verdict.accepted ? 'verdict-kept' : 'verdict-suspect')}>
         <WarningTriangle />
         <span>
-          {verdict.accepted ? 'Kept anyway: ' : 'Not the original release: '}
+          {verdict.accepted ? 'Kept anyway: ' : 'Flagged by your rules: '}
           {verdict.issues.join(', ').toLowerCase() || 'flagged'}
           {original ? `. Original: ${original}` : null}
-          {verdict.by === 'model' ? ' (verifier model)' : null}
+          {verdict.by === 'model' ? ' (decision model)' : null}
         </span>
       </p>
     )
@@ -39,8 +39,8 @@ export function VerdictNote({ verdict }: { verdict?: Verdict }) {
       {verdict.status === 'verified' ? <BadgeCheck /> : <Check />}
       <span>
         {verdict.status === 'verified'
-          ? `Original release confirmed by the verifier model${original ? ` (${original})` : ''}`
-          : 'Passed the original-release rules'}
+          ? `Follows your rules, says the decision model${original ? ` (${original})` : ''}`
+          : 'Passed the built-in checks'}
       </span>
     </p>
   )

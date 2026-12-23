@@ -6,12 +6,14 @@ import { toast } from 'sonner'
 
 import { SettingGroup, SettingSwitch } from '@/components/setting-row'
 import { ConnectionPanel } from '@/components/sync/connection-panel'
+import { RulesPanel } from '@/components/sync/rules-panel'
 import { VerifierPanel } from '@/components/sync/verifier-panel'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
 import { actionError, errorMessage, request, whileRetrying } from '@/lib/api'
+import { describeRules } from '@/lib/bridge/rules'
 import { providerName, type Provider } from '@/lib/bridge/types'
 import { restoreLostFocus } from '@/lib/focus'
 import { formatCount } from '@/lib/format'
@@ -115,9 +117,9 @@ export function StatusGroup() {
   )
 }
 
-type Panel = { kind: 'connect'; provider: Provider } | { kind: 'verifier' }
+type Panel = { kind: 'connect'; provider: Provider } | { kind: 'verifier' } | { kind: 'rules' }
 
-/** The connections playlist sync works through, and the verifier model. */
+/** The connections playlist sync works through, the library rules and the decision model. */
 export function ServicesGroup() {
   const { snapshot, error } = useBridge(true)
   const [panel, setPanel] = React.useState<Panel | null>(null)
@@ -141,7 +143,7 @@ export function ServicesGroup() {
     <SettingGroup
       id="services"
       title="Sync services"
-      description="Playlist sync reads and changes playlists through these connections. The verifier model is optional: it checks that each track is the original release."
+      description="Playlist sync reads and changes playlists through these connections. The library rules say which recordings belong; the decision model is optional and applies them where the built-in checks cannot."
     >
       {!snapshot && error ? (
         <div role="alert" className="py-3.5">
@@ -171,7 +173,14 @@ export function ServicesGroup() {
                 key={provider}
                 name={providerName(provider)}
                 tone={connected ? 'status-ok' : ''}
-                state={connected ? 'Connected' : 'Not connected'}
+                state={
+                  !connected
+                    ? 'Not connected'
+                    : provider === 'youtube' && snapshot.youtubeQuota.used > 0
+                      ? // One search costs 100 of Google's daily units, so the count says how many are left.
+                        `Connected · about ${Math.max(0, Math.floor((snapshot.youtubeQuota.limit - snapshot.youtubeQuota.used) / 100))} searches left today`
+                      : 'Connected'
+                }
               >
                 <Button
                   variant={connected ? 'ghost' : 'secondary'}
@@ -184,15 +193,25 @@ export function ServicesGroup() {
               </Row>
             )
           })}
+          <Row name="Library rules" tone="" state={describeRules(snapshot.rules)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Edit library rules"
+              onClick={() => setPanel({ kind: 'rules' })}
+            >
+              Edit
+            </Button>
+          </Row>
           <Row
-            name="Verifier model"
+            name="Decision model"
             tone={snapshot.ai.enabled ? 'status-ok' : ''}
-            state={snapshot.ai.enabled ? snapshot.ai.model : 'Off. Built-in rules only'}
+            state={snapshot.ai.enabled ? snapshot.ai.model : 'Off. Built-in checks only'}
           >
             <Button
               variant={snapshot.ai.baseUrl ? 'ghost' : 'secondary'}
               size="sm"
-              aria-label={`${snapshot.ai.baseUrl ? 'Manage' : 'Set up'} verifier model`}
+              aria-label={`${snapshot.ai.baseUrl ? 'Manage' : 'Set up'} decision model`}
               onClick={() => setPanel({ kind: 'verifier' })}
             >
               {snapshot.ai.baseUrl ? 'Manage' : 'Set up'}
@@ -218,10 +237,18 @@ export function ServicesGroup() {
           onSaved={(enabled) =>
             saved(
               enabled
-                ? 'Verifier model saved. It is used from the next check.'
-                : 'Verifier model saved. It is off, so checks use the built-in rules only.',
+                ? 'Decision model saved. It is used from the next check.'
+                : 'Decision model saved. It is off, so checks use the built-in checks only.',
             )
           }
+        />
+      ) : null}
+      {panel?.kind === 'rules' && snapshot ? (
+        <RulesPanel
+          rules={snapshot.rules}
+          modelOn={snapshot.ai.enabled}
+          onClose={() => setPanel(null)}
+          onSaved={() => saved('Rules saved. They apply from the next check of each playlist.')}
         />
       ) : null}
     </SettingGroup>

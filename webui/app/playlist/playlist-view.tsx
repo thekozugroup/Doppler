@@ -40,15 +40,12 @@ export function PlaylistHead({
   artwork,
   children,
   actions,
-  aside,
 }: {
   name: string
   artwork?: string
   /** The lines under the name. */
   children: React.ReactNode
   actions: React.ReactNode
-  /** A small picture beside the name. */
-  aside?: React.ReactNode
 }) {
   return (
     <header className="playlist-head">
@@ -58,7 +55,6 @@ export function PlaylistHead({
         {children}
         <div className="playlist-actions">{actions}</div>
       </div>
-      {aside}
     </header>
   )
 }

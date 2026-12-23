@@ -43,6 +43,12 @@ class Fake implements MusicProvider {
   removed: string[] = []
   searches = 0
   canRemove = true
+  freeSearch = false
+  texts: string[] = []
+  async searchText(query: string) {
+    this.texts.push(query)
+    return this.catalog.filter((t) => query.toLowerCase().includes(t.title.toLowerCase()))
+  }
   constructor(records: Track[], catalog: Track[] = []) {
     this.records = records
     this.catalog = catalog
@@ -158,7 +164,7 @@ test('a flagged addition waits for a decision; keeping or skipping it is remembe
   let plan = await engine.previewPair(pair.id, factory)
   assert.equal(plan.additions[0].verdict?.status, 'suspect')
   assert.equal(plan.additions[1].verdict?.status, 'clean')
-  await assert.rejects(engine.applyPlan(plan.id, factory), /not the original release/)
+  await assert.rejects(engine.applyPlan(plan.id, factory), /flagged by your library rules/)
   plan = await engine.acceptMatch(plan.id, 'one', 0)
   plan = await engine.skipMatch(plan.id, 'two', 1)
   assert.equal(plan.additions.length, 1)

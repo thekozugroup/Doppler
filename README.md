@@ -15,10 +15,13 @@ disk keeps matching the playlist in Apple Music. Built on
   which one leads, and review additions and removals, or let verified tracks
   flow automatically. See
   [cross-platform sync setup and API limits](docs/CROSS_PLATFORM_SYNC.md).
-- **Original releases only.** Each track is checked to be the original
-  recording on its original album, not a compilation, remix, live version or
-  cover. An optional verifier model on any OpenAI-compatible endpoint
-  (OpenRouter and others) catches what the rules miss.
+- **Your rules for what belongs.** Each track is checked against library
+  rules you set with switches: by default the original recording on its
+  original album, not a compilation, remix, live version or cover. Add a year
+  range, blocked words, or rules in your own words. An optional decision model
+  on any OpenAI-compatible endpoint (OpenRouter, OpenAI and others) applies
+  them where the built-in checks cannot, and suggests the replacement when a
+  recording breaks one.
 - **Navidrome stays current.** Paired playlists can be downloaded as they
   change, and Navidrome is asked to rescan when a playlist file does.
 - **Names survive.** Emoji, CJK, accents, `+`, `/`, `:` — the filename looks like
@@ -162,10 +165,12 @@ Example client entry (the header is needed only when `WEBUI_AUTH_TOKEN` is set):
 | `list_playlists` | Every playlist with its status | no |
 | `get_decisions` | Additions, removals and problems waiting on one synced playlist | no |
 | `read_log` | Last lines of the downloader log | no |
-| `check_sync`, `check_downloads`, `find_replacements` | Start a check, retry downloads, search for other recordings | no |
-| `decide`, `apply_changes` | Record a decision, apply the changes to the following service | yes |
+| `check_sync`, `check_downloads` | Start a check, retry downloads | no |
+| `find_replacements`, `search_recordings`, `search_service` | Search Apple Music or YouTube Music: for a flagged entry, for a track to add, or for any words | no |
+| `get_rules` | The library rules | no |
+| `decide`, `apply_changes`, `set_rules` | Record a decision, apply the changes to the following service, change the library rules | yes |
 
-`decide` and `apply_changes` are refused until you turn on "Let agents make
+`decide`, `apply_changes` and `set_rules` are refused until you turn on "Let agents make
 changes you approved" under Settings, Agents, and the agent must pass
 `approved_by_user: true`. The server cannot check that you approved; the
 switch is the control. An agent cannot renew a sign-in: expired cookies or a
