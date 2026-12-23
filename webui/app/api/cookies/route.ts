@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { readBody } from '@/lib/body'
 import fsp from 'fs/promises'
 import { atomicWriteText } from '@/lib/fsx'
 import { APPLE_COOKIES_FILE, COOKIES_FILE } from '@/lib/paths'
@@ -46,6 +47,16 @@ export async function POST(request: Request) {
   let content: string
   try {
     const type = request.headers.get('content-type') || ''
+    // Refuse an oversized upload before reading it. A form adds a little
+    // around the file, hence the allowance.
+    if (Number(request.headers.get('content-length')) > MAX_COOKIE_BYTES + 4096)
+      return NextResponse.json(
+        {
+          error:
+            'That file is too large to be a cookies.txt export. Export the cookies for music.apple.com only.',
+        },
+        { status: 413 },
+      )
     if (type.includes('multipart/form-data')) {
       const file = (await request.formData()).get('file')
       if (!(file instanceof File)) {
@@ -69,7 +80,7 @@ export async function POST(request: Request) {
       }
       content = await file.text()
     } else {
-      content = await request.text()
+      content = await readBody(request, MAX_COOKIE_BYTES)
     }
   } catch (error) {
     return NextResponse.json(

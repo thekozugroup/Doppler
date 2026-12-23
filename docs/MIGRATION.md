@@ -87,6 +87,11 @@ storage.
   its current step, writes its state and exits. v1 ignored the signal and was
   killed after the 10-second timeout.
 
+- **Without a sign-in, the UI answers only under local addresses.** If you
+  open the UI under a public host name and have no sign-in set, add that name
+  to `WEBUI_ALLOWED_HOSTS` (or set `WEBUI_BASE_URL`) before upgrading;
+  otherwise the UI answers HTTP 421.
+
 ## Rolling back
 
 Checking out a v1 tag and rebuilding works, with two things to put back by hand.

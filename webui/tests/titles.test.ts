@@ -150,6 +150,8 @@ test('the rule switches decide which kinds become issues', () => {
   )
 })
 
+const by = (title: string): Track => ({ id: title, title, artist: 'A' })
+
 test('a title keeps every word that names another recording', () => {
   // Pressing stamps and credits go.
   for (const title of [
@@ -200,7 +202,6 @@ test('a title keeps every word that names another recording', () => {
 test('titles that normalise to nothing are not equal for being empty', () => {
   assert.equal(titleKey('Lyrics'), 'lyrics')
   assert.equal(titleKey('!!!'), '!!!')
-  const by = (title: string): Track => ({ id: title, title, artist: 'A' })
   assert.equal(sameTrack(by('Lyrics'), by('')), false)
   assert.equal(sameTrack(by('!!!'), by('???')), false)
   assert.equal(sameTrack(by(''), by('')), false)
@@ -232,4 +233,148 @@ test('artists match by credit, not by a shared word', () => {
     assert.equal(sameArtist(a, b), same, `${a} / ${b}`)
     assert.equal(sameArtist(b, a), same, `${b} / ${a}`)
   }
+})
+
+test('what an uploader adds about the video is not part of the title', () => {
+  for (const title of [
+    'Song (Official Video)',
+    'Song (Official Music Video)',
+    'Song (Official Lyric Video)',
+    'Song (Official 4K Video)',
+    'Song (Official Audio)',
+    'Song (Lyric Video)',
+    'Song (Lyrics)',
+    'Song (Audio)',
+    'Song (Video)',
+    'Song (Visualizer)',
+    'Song [Official Visualiser]',
+    'Song (HD)',
+    'Song [HQ]',
+    'Song [4K]',
+    'Song (MV)',
+    'Song [Official HD Video]',
+    'Song (Official Video) [4K Remaster]',
+    'Song (Official Video) [Explicit]',
+    'Song - Official Video',
+    'Song - Lyric Video',
+    'Song (feat. Guest) (Official Video)',
+  ]) {
+    assert.equal(titleKey(title), 'song', title)
+    assert.equal(sameTrack(by(title), by('Song')), true, title)
+  }
+  // A video note beside a version word does not hide the version.
+  for (const [title, key] of [
+    ['Song (Live) [Official Video]', 'song live'],
+    ['Song (Official Live Video)', 'song official live video'],
+    ['Song (Acoustic Video)', 'song acoustic video'],
+    ['Song (Remix) (Audio)', 'song remix'],
+    ['Song - Live - Official Video', 'song live'],
+  ]) {
+    assert.equal(titleKey(title), key, title)
+    assert.equal(sameTrack(by(title), by('Song')), false, title)
+  }
+  // The same words as a name are kept.
+  assert.equal(titleKey('Video Games'), 'video games')
+  assert.equal(titleKey('Clean'), 'clean')
+  assert.equal(titleKey('Audio'), 'audio')
+  assert.notEqual(titleKey('Explicit'), titleKey('Clean'))
+})
+
+test('a credit beside a version word leaves the version word', () => {
+  for (const [title, key] of [
+    ['Song (Live feat. Guest)', 'song live'],
+    ['Song (Remix feat. Guest)', 'song remix'],
+    ['Song (feat. Guest Remix)', 'song remix'],
+    ['Song [feat. Guest] (Remix)', 'song remix'],
+    ['Song feat. Guest Remix', 'song remix'],
+    ['Song ft. Guest Live at Wembley', 'song live at wembley'],
+    ['Song (Acoustic) ft. Guest', 'song acoustic'],
+    ['Song (with Guest) [Live]', 'song live'],
+    ['Song (feat. Guest) - Live', 'song live'],
+    ['Song (Remastered feat. Guest)', 'song'],
+    ['Song (feat. Guest & Other)', 'song'],
+    ['Song featuring Guest', 'song'],
+  ]) {
+    assert.equal(titleKey(title), key, title)
+    assert.equal(sameTrack(by(title), by('Song')), key === 'song', title)
+  }
+  assert.equal(sameTrack(by('Song (Live feat. Guest)'), by('Song (Live)')), true)
+  assert.equal(sameTrack(by('Song feat. Guest Remix'), by('Song (Remix)')), true)
+})
+
+test('a pressing stamp after a dash goes wherever it stands', () => {
+  for (const title of ['Song - Mono', 'Song - Stereo', 'Song - Mono Version', 'Song - Explicit'])
+    assert.equal(titleKey(title), titleKey('Song (Mono)'), title)
+  assert.equal(titleKey('Song - Remastered 2011 - Live'), titleKey('Song - Live'))
+  assert.equal(titleKey('Song - Live - Remastered 2011'), titleKey('Song - Live'))
+  assert.notEqual(titleKey('Song - Remastered 2011 - Live'), titleKey('Song'))
+  // After a dash, "Stereo" beside other words is part of a name.
+  assert.equal(titleKey('Artist - Stereo Hearts'), 'artist stereo hearts')
+  assert.equal(titleKey('Song - 1999'), 'song 1999')
+  assert.equal(titleKey('Song - Mix'), 'song mix')
+})
+
+test('one artist written in several ways is one artist', () => {
+  const pairs: Array<[string, string, boolean]> = [
+    ['!!!', '!!!', true],
+    ['!!!', '???', false],
+    ['', '', false],
+    ['The Beatles', 'Beatles', true],
+    ['The Weeknd', 'Weeknd', true],
+    ['Earth, Wind & Fire', 'Earth Wind and Fire', true],
+    ['Tyler, The Creator', 'Tyler the Creator', true],
+    ['Queen Official', 'Queen', true],
+    ['QueenVEVO', 'Queen', true],
+    ['Queen - Topic', 'Queen', true],
+    ['P!nk', 'Pink', true],
+    ['Ke$ha', 'Kesha', true],
+    ['Wham!', 'Wham', true],
+    // A shared name is not the same artist.
+    ['Wind', 'Earth, Wind & Fire', false],
+    ['Wind', 'Earth Wind and Fire', false],
+    ['Kanye West', 'JAY-Z & Kanye West', false],
+    ['Sting', 'The Police', false],
+    ['Andrew Bird', 'Bird', false],
+    ['The Wailers', 'Bob Marley & The Wailers', false],
+  ]
+  for (const [a, b, same] of pairs) {
+    assert.equal(sameArtist(a, b), same, `${a} / ${b}`)
+    assert.equal(sameArtist(b, a), same, `${b} / ${a}`)
+  }
+})
+
+test('a shared credited name counts only for one title of one length', () => {
+  const otis = (artist: string, duration?: number, title = 'Otis'): Track => ({
+    id: artist,
+    title,
+    artist,
+    duration,
+  })
+  const joint = 'JAY-Z & Kanye West'
+  assert.equal(sameTrack(otis(joint, 178), otis('Kanye West', 181)), true)
+  assert.equal(
+    sameTrack(otis('Rihanna', 200), otis('Rihanna, Kanye West & Paul McCartney', 203)),
+    true,
+  )
+  // A shared name is weak evidence, so it needs both lengths.
+  assert.equal(sameTrack(otis('Kanye West'), otis(joint)), false)
+  assert.equal(sameTrack(otis('Kanye West', 178), otis(joint)), false)
+  assert.equal(sameTrack(otis('Wind'), otis('Earth, Wind & Fire')), false)
+  // Another length is another recording.
+  assert.equal(sameTrack(otis('Kanye West', 178), otis(joint, 240)), false)
+  // Another title, or a version of it.
+  assert.equal(sameTrack(otis('Kanye West'), otis(joint, undefined, 'Otis (Live)')), false)
+  assert.equal(sameTrack(otis('Kanye West'), otis(joint, undefined, 'Gotta Have It')), false)
+  // No full name in common: a word of a name is not a name.
+  assert.equal(sameTrack(otis('West'), otis(joint)), false)
+  assert.equal(sameTrack(otis('Kanye'), otis(joint)), false)
+  assert.equal(sameTrack(otis('Someone Else'), otis(joint)), false)
+  // Recording codes, where both sides have one, still decide alone.
+  assert.equal(
+    sameTrack(
+      { ...otis('Kanye West'), isrc: 'USAAA1100001' },
+      { ...otis(joint), isrc: 'USBBB1100002' },
+    ),
+    false,
+  )
 })

@@ -224,6 +224,74 @@ test('an automatic mirror never empties the destination', async () => {
   assert.deepEqual(destination.removed, ['e2', 'e3', 'e4', 'e5'])
 })
 
+test('an automatic mirror removes nothing while a track to add is still to decide', async () => {
+  await save({ auto: 'all' })
+  // "Perfect" has no certain recording, and the acoustic one already on the
+  // destination is listed as a removal. It may be the one the person picks.
+  const records = () => [
+    track('yk', 'Keep', { entryId: 'e-keep' }),
+    track('yp', 'Perfect (Acoustic)', { entryId: 'e-perfect' }),
+  ]
+  const source = () => new Fake([track('k', 'Keep'), track('n', 'New'), track('p', 'Perfect')])
+  let destination = new Fake(records(), [track('yn', 'New', { album: 'Album' })])
+  await engine.runScheduled(pair.id, factoryFor(source(), destination))
+  assert.deepEqual(
+    destination.added.map((item) => item.id),
+    ['yn'],
+  )
+  assert.deepEqual(destination.removed, [])
+  let state = await readState()
+  assert.equal(state.plans[0].state, 'pending')
+  assert.deepEqual(
+    state.plans[0].removals.map((item) => item.entryId),
+    ['e-perfect'],
+  )
+  // To decide: the recording for "Perfect", and the acoustic entry the
+  // library rules flag.
+  assert.equal(
+    state.events[0].message,
+    'Automatically added 1 track, removed 0 tracks. 1 removal waits until every track to add is decided, because a track to remove may be the recording one of them needs. 2 to decide, 1 ready to apply.',
+  )
+  // Nothing to add and one addition waiting: the removal is still not made.
+  await save({ auto: 'all' })
+  destination = new Fake([...records(), track('yn', 'New', { entryId: 'e-new' })])
+  await engine.runScheduled(pair.id, factoryFor(source(), destination))
+  assert.deepEqual(destination.removed, [])
+  // Once every addition of the check is made, the removal is made with them.
+  // The searches saved by the runs above are dropped, so "Perfect" is searched for again.
+  await fs.rm(bridge, { recursive: true, force: true })
+  await save({ auto: 'all' })
+  destination = new Fake(records(), [
+    track('yn', 'New', { album: 'Album' }),
+    track('ys', 'Perfect', { album: 'Album' }),
+  ])
+  await engine.runScheduled(pair.id, factoryFor(source(), destination))
+  assert.deepEqual(
+    destination.added.map((item) => item.id),
+    ['yn', 'ys'],
+  )
+  assert.deepEqual(destination.removed, ['e-perfect'])
+  state = await readState()
+  assert.equal(state.events[0].message, 'Automatically added 2 tracks, removed 1 track.')
+})
+
+test('a track already on the destination under a video title or a shorter credit is not a change', async () => {
+  const source = new Fake([
+    track('a', 'Otis', { artist: 'JAY-Z & Kanye West', duration: 178 }),
+    track('d', 'Perfect', { artist: 'Ed Sheeran' }),
+    track('b', 'Must Be the Moon', { artist: '!!!' }),
+  ])
+  const destination = new Fake([
+    track('ya', 'Otis', { artist: 'Kanye West', entryId: 'e1', duration: 180 }),
+    track('yd', 'Perfect (Official Lyric Video)', { artist: 'Ed Sheeran', entryId: 'e2' }),
+    track('yb', 'Must Be the Moon', { artist: '!!!', entryId: 'e3' }),
+  ])
+  const plan = await engine.previewPair(pair.id, factoryFor(source, destination))
+  assert.equal(plan.unchanged, 3)
+  assert.deepEqual(plan.additions, [])
+  assert.deepEqual(plan.removals, [])
+})
+
 test('a check that fails midway keeps the searches it made', async () => {
   const source = new Fake([track('a'), track('b'), track('c')])
   const destination = new Fake([], [track('ya', 'a'), track('yb', 'b'), track('yc', 'c')])
@@ -479,6 +547,145 @@ test('a lock whose owner is running is never taken over before ten minutes', asy
   await assert.rejects(fs.stat(lock), /ENOENT/)
 })
 
+test('a running owner keeps the lock past ten minutes while it refreshes it', async () => {
+  const timing = storage.lockTiming
+  const real = { ...timing }
+  let now = Date.now()
+  let beat: () => Promise<void> = async () => undefined
+  let stopped = 0
+  timing.now = () => now
+  timing.every = (refresh) => {
+    beat = refresh
+    return () => void stopped++
+  }
+  const ownerAt = async () =>
+    JSON.parse(await fs.readFile(path.join(lock, 'owner.json'), 'utf8')).at as number
+  try {
+    await locked(async () => {
+      const refresh = beat
+      // Nine minutes in, the minute timer fires; two minutes later the lock
+      // is eleven minutes old and its time two.
+      now += 9 * 60_000
+      await refresh()
+      assert.equal(await ownerAt(), now)
+      now += 2 * 60_000
+      await assert.rejects(
+        locked(async () => 'ran'),
+        /still running/,
+      )
+      assert.deepEqual(await fs.readdir(lock), ['owner.json'])
+      // The owner stops refreshing. Ten minutes after its last time the lock
+      // is taken over, although the process is still there.
+      now += 9 * 60_000
+      assert.equal(await locked(async () => 'ran'), 'ran')
+      // A refresh that comes too late does not put the lock back.
+      await refresh()
+      await assert.rejects(fs.stat(lock), /ENOENT/)
+    })
+    // Each of the two holders stopped its timer.
+    assert.equal(stopped, 2)
+  } finally {
+    Object.assign(timing, real)
+  }
+})
+
+test('the refresh timer does not keep the process running and stops with the lock', async () => {
+  const realSet = globalThis.setInterval
+  const realClear = globalThis.clearInterval
+  const timers: Array<{ ms: number; unref: number; cleared: boolean }> = []
+  globalThis.setInterval = ((_fn: () => void, ms: number) => {
+    const timer = { ms, unref: 0, cleared: false }
+    timers.push(timer)
+    return { unref: () => void timer.unref++, timer }
+  }) as unknown as typeof setInterval
+  globalThis.clearInterval = ((handle: { timer: { cleared: boolean } }) => {
+    handle.timer.cleared = true
+  }) as unknown as typeof clearInterval
+  try {
+    await locked(async () => {
+      assert.deepEqual(timers, [{ ms: 60_000, unref: 1, cleared: false }])
+    })
+    await assert.rejects(
+      locked(async () => {
+        throw new Error('stopped midway')
+      }),
+      /stopped midway/,
+    )
+    assert.deepEqual(
+      timers.map((timer) => timer.cleared),
+      [true, true],
+    )
+  } finally {
+    globalThis.setInterval = realSet
+    globalThis.clearInterval = realClear
+  }
+})
+
+test('releasing never removes a lock that is no longer the caller’s own', async () => {
+  // Taken over while the first caller was still working.
+  await locked(async () => {
+    await writeOwner({ pid: process.ppid, at: Date.now() })
+  })
+  assert.equal(JSON.parse(await fs.readFile(path.join(lock, 'owner.json'), 'utf8')).token, 'other')
+  await fs.rm(lock, { recursive: true })
+  // The owner file is gone: whose directory this is cannot be told.
+  await locked(async () => {
+    await fs.rm(path.join(lock, 'owner.json'))
+  })
+  await fs.stat(lock)
+  await fs.rm(lock, { recursive: true })
+})
+
+test('many callers taking over one abandoned lock run one at a time', async () => {
+  await fs.mkdir(lock, { recursive: true })
+  await writeOwner({ pid: deadPid(), at: Date.now() })
+  let inside = 0
+  let most = 0
+  const results = await Promise.allSettled(
+    Array.from({ length: 20 }, () =>
+      locked(async () => {
+        most = Math.max(most, ++inside)
+        await fs.readdir(bridge)
+        inside--
+      }),
+    ),
+  )
+  assert.equal(most, 1)
+  assert.ok(results.some((result) => result.status === 'fulfilled'))
+  for (const result of results)
+    if (result.status === 'rejected') assert.match(String(result.reason), /still running/)
+  assert.deepEqual(
+    (await fs.readdir(bridge)).filter((name) => name.startsWith('.operation-lock')),
+    [],
+  )
+})
+
+test('one takeover at a time, and a marker left by a stopped takeover does not last', async () => {
+  await fs.mkdir(lock, { recursive: true })
+  await writeOwner({ pid: deadPid(), at: Date.now() })
+  const marker = `${lock}.reclaim`
+  await fs.mkdir(marker)
+  // A takeover is in progress: the abandoned lock is not touched by a second caller.
+  await assert.rejects(
+    locked(async () => 'ran'),
+    /still running/,
+  )
+  await fs.stat(marker)
+  assert.equal(JSON.parse(await fs.readFile(path.join(lock, 'owner.json'), 'utf8')).token, 'other')
+  // The takeover stopped midway. The next caller clears its old marker and
+  // is refused once; the one after takes over.
+  await fs.utimes(marker, minutesAgo(2), minutesAgo(2))
+  await assert.rejects(
+    locked(async () => 'ran'),
+    /still running/,
+  )
+  assert.equal(await locked(async () => 'ran'), 'ran')
+  assert.deepEqual(
+    (await fs.readdir(bridge)).filter((name) => name.startsWith('.operation-lock')),
+    [],
+  )
+})
+
 test('a stale lock no longer stops a check', async () => {
   await fs.mkdir(lock, { recursive: true })
   await fs.utimes(lock, minutesAgo(30), minutesAgo(30))
@@ -706,6 +913,17 @@ test('a session Google refuses mid-run is renewed once and the request sent agai
   tokens.length = 0
   await assert.rejects(new YoutubeProvider('old').listPlaylists(), /refused access/)
   assert.equal(tokens.length, 1)
+})
+
+test('a request refused for its sign-in is not counted against the allowance', async () => {
+  globalThis.fetch = async (_input, init) =>
+    String((init?.headers as Record<string, string>).Authorization) === 'Bearer new'
+      ? Response.json({ items: [] })
+      : Response.json({}, { status: 401 })
+  await new YoutubeProvider('old', async () => 'new').listPlaylists()
+  assert.equal((await readQuota()).used, 1)
+  await assert.rejects(new YoutubeProvider('old').listPlaylists(), /refused access/)
+  assert.equal((await readQuota()).used, 1)
 })
 
 // --- YouTube titles ---------------------------------------------------------------

@@ -499,10 +499,15 @@ export function Review({
   // at the bottom starts that check and Apply is not offered.
   const recheck = ready && (stale || aged || (byHand && !applying.additions))
   const recheckNote = stale
-    ? 'These changes are out of date. Check again to see what is left.'
+    ? 'These changes are out of date. Select Check now to see what is left.'
     : aged
-      ? 'These changes are more than 30 minutes old. Check again before applying.'
+      ? 'These changes are more than 30 minutes old. Select Check now before applying.'
       : ''
+  // The same words are beside the button at the bottom. On a short list both
+  // would be on screen at once, so they are said under the heading only on a long one.
+  const listed = changes + issues.length
+  // Problems do not hold Apply back. Undecided additions do.
+  const later = issues.length
   // An action can remove the control that was used, or its whole row, taking
   // keyboard focus with it. Focus then goes to the next control in the same
   // row, or to the row that took its place, and only failing those to the
@@ -558,10 +563,12 @@ export function Review({
           </h2>
           <p className="section-note mt-1">
             Tracks are copied from <span translate="no">{source}</span> to{' '}
-            <span translate="no">{destination}</span>. Applying changes{' '}
-            <span translate="no">{destination}</span> only.
+            <span translate="no">{destination}</span>. <span translate="no">{source}</span> is not
+            changed.
           </p>
-          {ready && recheckNote ? <p className="section-note mt-1">{recheckNote}</p> : null}
+          {ready && recheckNote && listed >= 4 ? (
+            <p className="section-note mt-1">{recheckNote}</p>
+          ) : null}
         </div>
       </div>
       {/* Always here, so a note that appears after an action is announced. */}
@@ -593,7 +600,7 @@ export function Review({
         {remembered ? (
           <p className="form-help">
             Your decision is remembered, so the track is not listed again. To undo that, open Sync
-            options and turn on Forget remembered decisions.
+            options and turn on the Forget switch.
           </p>
         ) : null}
       </div>
@@ -603,7 +610,10 @@ export function Review({
           {error}
         </p>
       ) : null}
-      {plan.error && plan.error !== error ? <p className="form-error mb-4">{plan.error}</p> : null}
+      {/* Once the changes are no longer offered, the reason is under the playlist name instead. */}
+      {plan.error && plan.error !== error && !stale ? (
+        <p className="form-error mb-4">{plan.error}</p>
+      ) : null}
 
       <div className="decision-lists">
         {plan.additions.length > 0 ? (
@@ -638,8 +648,8 @@ export function Review({
               {byHand ? (
                 <>
                   <span translate="no">{destination}</span> does not let apps remove playlist
-                  tracks. Remove them there, then select Check again. Nothing else is applied until
-                  you have. To stop listing removals, open Sync options and choose Additions only.
+                  tracks. Remove them there, then select Check now. To sync additions only, change
+                  this in Sync options.
                 </>
               ) : (
                 'To keep one, add it back there, then select Check now.'
@@ -686,20 +696,24 @@ export function Review({
       {changes > 0 || recheck ? (
         <div className="apply-bar">
           {/* The reason Apply is unavailable, next to the button it explains. */}
-          <p id="apply-note" className="track-meta tnum">
+          <p id="apply-note" role="status" className="track-meta tnum">
             {!ready
               ? `Reconnect ${reconnect} in Settings to check or apply.`
               : recheckNote
                 ? recheckNote
                 : undecided > 0
-                  ? `Decide on ${formatCount(undecided, 'track')} before applying.`
-                  : byHand && !applying.additions
-                    ? `Remove the listed tracks in ${destination}, then check again.`
+                  ? `Decide on the ${undecided === 1 ? 'track' : `${undecided} tracks`} under “Add to ${destination}” before applying.`
+                  : byHand
+                    ? applying.additions
+                      ? `Remove the listed tracks yourself in ${destination}.`
+                      : `Remove the listed tracks in ${destination}, then select Check now.`
                     : plan.blocked
                       ? plan.blocked
-                      : `${formatCount(plan.unchanged, 'track')} already the same on both.`}
+                      : later > 0
+                        ? `${formatCount(later, 'track')} above can be decided later.`
+                        : `${formatCount(plan.unchanged, 'track')} already the same on both.`}
           </p>
-          {/* One button, so keyboard focus stays on it when Apply becomes Check again. */}
+          {/* One button, so keyboard focus stays on it when Apply becomes Check now. */}
           <Button
             size="field"
             busy={working || (!recheck && !applicable)}
@@ -710,7 +724,7 @@ export function Review({
             {recheck
               ? busy === 'check'
                 ? 'Checking…'
-                : 'Check again'
+                : 'Check now'
               : busy === 'apply'
                 ? 'Applying…'
                 : applyLabel(plan)}

@@ -19,7 +19,12 @@ waiting for a decision, and then the last check's changes:
   changed to a different recording, and tracks already in a playlist that are
   against the library rules. **Find a replacement** searches the service;
   **Replace track** adds the chosen recording in the same position and removes
-  the old one where the service's API allows it.
+  the old one where the service's API allows it. **Stop listing this** keeps a
+  problem track as it is and no longer reports it.
+
+To undo **Never add**, **Keep this recording** or **Stop listing this**, open
+**Sync options** and turn on the **Forget … remembered decisions** switch, then
+save. Those tracks are listed again at the next check.
 
 **Apply** reads both playlists again before writing. If either changed, the
 preview must be refreshed. A preview expires after 30 minutes.
@@ -38,16 +43,20 @@ on its page:
 | --- | --- | --- |
 | Review everything (default) | Nothing | Everything |
 | Add verified tracks automatically | Additions with a confident match that pass the library rules | Uncertain matches, flagged recordings, all removals |
-| Add and remove automatically | The above, plus removals | Uncertain matches, flagged recordings, and all removals when one check would remove more than a quarter of the playlist (and more than five tracks) |
+| Add and remove automatically | The above, plus removals | Uncertain matches, flagged recordings, and all removals when one check would remove more than a quarter of the playlist (and more than five tracks), or when no track of the playlist matched, or while a track is still to decide |
 
 Automatic applying never replaces a playlist track and never writes to the
 playlist that is copied from. "Add and remove automatically" is not offered
 when Apple Music is copied to, because Apple's API cannot remove playlist
 tracks.
 
-A recording that the built-in checks flagged and the decision model then
-cleared is shown as passing, but an automatic run does not add it. It waits
-for you to apply it.
+Two kinds of recording are shown as passing but are not added by an automatic
+run. They wait for you to apply them:
+
+| Recording | Why it waits |
+| --- | --- |
+| One the built-in checks flagged and the decision model then cleared | Only the model says it follows the rules |
+| One the decision model picked itself in place of the first match | Only the model chose it |
 
 ## Library rules
 
@@ -58,7 +67,7 @@ removed because of a rule alone.
 
 | Part | What it does | Needs the decision model |
 | --- | --- | --- |
-| Start from | Four presets: **Original releases only** (default), **Studio versions** (compilations allowed), **Original artist** (only covers, karaoke and altered audio flagged), **Anything** | no |
+| Preset | Four presets: **Original releases only** (default), **Studio versions** (compilations allowed), **Original artist** (only covers, karaoke and altered audio flagged), **Anything** | no |
 | Flag these recordings | One switch per kind, listed below | no |
 | Released between | A first and last year. Judged by the date the service gives | no (the model also judges by the song's original year) |
 | Blocked words | Whole words or phrases in the title, artist or album | no |
@@ -147,8 +156,9 @@ What the model can and cannot do:
   sent once per synced playlist; the verdict is remembered until the rules
   change.
 - It can confirm a recording, flag it, or point at another candidate that the
-  music service already returned. A switched or suggested candidate must also
-  pass the built-in checks.
+  music service already returned. A candidate it picks must be the same song by
+  title and artist, and must also pass the built-in checks. A recording it
+  picked itself is never added by an automatic run; it waits for you.
 - It cannot clear a blocked word. A recording whose title, artist or album
   contains one stays flagged whatever the model says.
 - When it clears a recording the built-in checks flagged for another reason,
@@ -243,9 +253,11 @@ playlist or wait for the quota to reset before checking again. Reconnecting the 
 | YouTube Music → Apple Music | Yes | Manual: Apple's public API has no playlist-track removal endpoint | As above |
 
 When Apple Music is copied to, choose **Additions only** for uninterrupted
-syncing. With **Additions and removals**, the preview lists removals but blocks
-applying until those removals are made in Apple Music and the playlist is
-checked again.
+syncing. With **Additions and removals**, the page lists the removals under
+"Remove these yourself in Apple Music". **Apply** still adds the tracks to add;
+the removals stay listed until you remove those tracks in Apple Music and
+select **Check now**. When a check has only such removals, there is nothing to
+apply.
 
 The sync covers track membership, including repeated tracks. It does not rename
 playlists, synchronize artwork or descriptions, or reorder tracks; order
@@ -292,9 +304,7 @@ npm run sync:watch
 
 When an HTTP proxy is required, export `NODE_USE_ENV_PROXY=1` together with
 the provided `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` settings before starting
-Node. Configure its trusted CA with `NODE_EXTRA_CA_CERTS` when needed. The cloud
-environment's saved initialization script handles these settings without
-disabling certificate verification.
+Node. Configure its trusted CA with `NODE_EXTRA_CA_CERTS` when needed.
 
 The worker only needs to run for scheduled checks. Manual checks and applying
 previews work through the web UI without it. The original local-download daemon
@@ -311,9 +321,11 @@ provider to invalidate the remote authorization too. All existing web UI
 authentication and cross-site-write protections apply to the new endpoints.
 Set web UI authentication and HTTPS for access beyond loopback.
 
-The operation lock fails closed if a process crashes during an operation. If
-the UI reports that another operation is running after a restart, stop the web
-UI and watcher, verify no sync operation remains, remove only
+One check or change runs at a time, under a lock in
+`CONFIG_DIR/bridge/.operation-lock`. A lock left behind by a process that
+stopped mid-operation is taken over automatically: at once when that process is
+gone, otherwise after 10 minutes without a sign of life. If "Another check or
+change is still running" persists longer, stop the web UI and watcher, remove
 `CONFIG_DIR/bridge/.operation-lock`, and restart. A preview left in `applying`
 state cannot be replayed; run a fresh check.
 
@@ -327,7 +339,8 @@ MusicKit authorization destinations under `music.apple.com` and `itunes.apple.co
 
 `npm test` includes provider-independent sync tests for matching, duplicate
 counts, preview-only reads, stale previews, sequential partial failures,
-single-use approval, private credential files and fail-closed locking, plus the
+single-use approval, private credential files, locking and taking over an
+abandoned lock, plus the
 library rules, search limits, suggested replacements, automatic applying and its removal limit, withdrawn
 tracks, track replacement, the comparison, and validation of the model's replies.
 The decision model has not been run against a live endpoint in these tests. Live

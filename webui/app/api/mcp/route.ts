@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 
-import { readBody } from '@/lib/body'
-import { handleMessage, protocolHeaderProblem } from '@/lib/mcp/rpc'
+import { handleMessage, protocolHeaderProblem, readRequest } from '@/lib/mcp/rpc'
 import { callTool, INSTRUCTIONS, TOOLS } from '@/lib/mcp/tools'
 import pkg from '@/package.json'
 
@@ -36,15 +35,13 @@ export async function POST(request: Request) {
       { jsonrpc: '2.0', id: null, error: { code: -32600, message: version } },
       { status: 400, headers },
     )
-  let body: unknown
-  try {
-    body = JSON.parse(await readBody(request, 100_000))
-  } catch {
+  const read = await readRequest(request)
+  if (!('body' in read))
     return NextResponse.json(
-      { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error.' } },
-      { status: 400, headers },
+      { jsonrpc: '2.0', id: null, error: { code: read.code, message: read.message } },
+      { status: read.status, headers },
     )
-  }
+  const { body } = read
   // Older clients may send several messages in one array.
   if (Array.isArray(body)) {
     // A batch is answered in order, one message at a time, and is kept small:

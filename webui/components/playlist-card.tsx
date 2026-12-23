@@ -40,8 +40,10 @@ export function PlaylistCard({ entry, offline }: { entry: Entry; offline: boolea
             {pair ? (
               <span className="inline-flex flex-wrap items-center gap-x-1.5" translate="no">
                 {providerName(pair.source)}
-                <ArrowRight className="size-3" aria-label="to" />
-                {providerName(otherProvider(pair.source))}
+                <span className="inline-flex items-center gap-x-1.5 whitespace-nowrap">
+                  <ArrowRight className="size-3" aria-label="to" />
+                  {providerName(otherProvider(pair.source))}
+                </span>
               </span>
             ) : (
               <span translate="no">Apple Music</span>

@@ -362,6 +362,10 @@ export async function analyse(
             verdict.status === 'suspect' &&
             better &&
             better.id !== match.target!.id &&
+            // It must also be the same song by the built-in comparison: a
+            // title can carry text written to steer the model.
+            // Another release has another recording code, so names decide.
+            scoreReplacement(match.source, match.source.title, better) >= 0.9 &&
             ruleVerdict(better, rules).status === 'clean'
           ) {
             match.target = better
@@ -957,11 +961,11 @@ export async function applyPlan(
         throw new Error('Choose a recording for every unmatched track before applying.')
       if (plan.additions.some((match) => !additionReady(match)))
         throw new Error(
-          'Some recordings are flagged by your library rules. Choose another recording, keep it, or skip it before applying.',
+          'Some recordings are flagged by your library rules. Choose another recording, select Keep this recording, or select Never add, before applying.',
         )
     }
     const additions = options.auto ? plan.additions.filter(additionCertain) : plan.additions
-    const removals = plan.blocked
+    const allowed = plan.blocked
       ? []
       : !options.auto ||
           (pair.auto === 'all' &&
@@ -973,6 +977,12 @@ export async function applyPlan(
               Math.max(5, AUTO_REMOVAL_SHARE * (plan.removals.length + plan.unchanged)))
         ? plan.removals
         : []
+    // An addition that waits for a person often has its counterpart already
+    // on the destination under another name, where it is listed as a removal:
+    // "Perfect (Official Lyric Video)" for "Perfect". An unattended run
+    // therefore removes nothing until every addition of the check is made.
+    const held = options.auto && additions.length < plan.additions.length ? allowed.length : 0
+    const removals = held ? [] : allowed
     if (!additions.length && !removals.length)
       return { added: 0, removed: 0, left: plan.additions.length + plan.removals.length }
     const source = await factory(pair.source)
@@ -1013,7 +1023,7 @@ export async function applyPlan(
       delete pair.error
       const left = plan.additions.length + plan.removals.length
       // The destination is read once more so the comparison, and any part of
-      // the preview still waiting for review, match what is now there.
+      // the preview still to decide, match what is now there.
       const after = await destination.tracks(pair.destinationId).catch(() => null)
       if (after) {
         // A withdrawn entry keeps the identity it had, as it does in a check.
@@ -1029,10 +1039,29 @@ export async function applyPlan(
         plan.id = randomUUID()
         plan.unchanged += added
       } else plan.state = 'applied'
+      // What is left is counted the way the page counts it.
+      const decide =
+        plan.additions.filter((match) => !additionReady(match)).length + (plan.issues?.length || 0)
+      const ready =
+        plan.additions.filter(additionReady).length + (plan.blocked ? 0 : plan.removals.length)
+      const byHand = plan.blocked ? plan.removals.length : 0
+      const waiting = [
+        decide ? `${decide} to decide` : '',
+        ready ? `${ready} ready to apply` : '',
+        byHand ? `${byHand} to remove yourself` : '',
+      ].filter(Boolean)
       log(
         state,
         pair,
-        `${options.auto ? 'Automatically added' : 'Added'} ${formatCount(added, 'track')}, removed ${formatCount(removed, 'track')}.${left ? ` ${formatCount(left, 'change')} waiting for review.` : ''}`,
+        [
+          `${options.auto ? 'Automatically added' : 'Added'} ${formatCount(added, 'track')}, removed ${formatCount(removed, 'track')}.`,
+          held
+            ? `${formatCount(held, 'removal')} ${held === 1 ? 'waits' : 'wait'} until every track to add is decided, because a track to remove may be the recording one of them needs.`
+            : '',
+          left && waiting.length ? `${waiting.join(', ')}.` : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
         'success',
       )
       return { added, removed, left }

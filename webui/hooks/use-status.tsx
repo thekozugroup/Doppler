@@ -10,14 +10,13 @@ import { inOrder, withoutPlaylists } from '@/lib/status'
  * The state lives in this module, outside React. The first component to
  * subscribe starts the loop and the last to leave stops it, so the top bar and
  * the library page share one request and one copy of the data: an optimistic
- * change made on one shows on the other. The loop slows down when the tab is
- * hidden and speeds up while the downloader is running a download, which is
- * the only time fresh data matters.
+ * change made on one shows on the other. The loop stops while the tab is
+ * hidden (coming back reads at once) and speeds up while the downloader is
+ * running a download, which is the only time fresh data matters.
  */
 
 const ACTIVE_MS = 3_000
 const IDLE_MS = 15_000
-const HIDDEN_MS = 60_000
 
 interface Snapshot {
   data: StatusSnapshot | null
@@ -56,6 +55,10 @@ let closelyUntil = 0
 
 const reads = inOrder()
 
+// The last answer as text. A read that brings the same answer changes nothing,
+// so no subscriber renders again for it.
+let lastText = ''
+
 const shown = () => (received ? withoutPlaylists(received, removing) : null)
 
 /** Reads the status again now. Called after a change made here or on another screen. */
@@ -64,6 +67,9 @@ export async function refreshStatus() {
   try {
     const answer = await api.status()
     if (!reads.current(turn)) return
+    const text = JSON.stringify(answer)
+    if (text === lastText && received && !state.error && !state.loading) return
+    lastText = text
     received = answer
     set({ data: shown(), error: null, unreachable: false, loading: false })
   } catch (err) {
@@ -101,7 +107,6 @@ function watchClosely() {
 }
 
 function interval() {
-  if (document.hidden) return HIDDEN_MS
   if (Date.now() < closelyUntil) return ACTIVE_MS
   // A download marked as running while the downloader is gone will not move, so it is
   // not worth the faster pace.
@@ -112,11 +117,11 @@ function interval() {
 async function tick() {
   clearTimeout(timer)
   await refreshStatus()
-  if (listeners.size > 0) timer = setTimeout(tick, interval())
+  // Nothing is read while the tab is hidden: nobody is looking at it.
+  if (listeners.size > 0 && !document.hidden) timer = setTimeout(tick, interval())
 }
 
-// Coming back to the tab shows current data at once, not after a full minute
-// of the background cadence.
+// Coming back to the tab reads at once, and starts the loop again.
 function onVisible() {
   if (!document.hidden) void tick()
 }

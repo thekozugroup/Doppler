@@ -587,6 +587,9 @@ export class YoutubeProvider implements MusicProvider {
       await spendQuota(cost)
       return result
     } catch (error) {
+      // A request refused for its sign-in was not carried out, and Google
+      // does not charge for it.
+      if (error instanceof ServiceError && error.status === 401) throw error
       // Google said the allowance is spent, so the estimate is brought up to it.
       await spendQuota(cost, error instanceof QuotaError)
       throw error

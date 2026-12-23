@@ -214,7 +214,7 @@ export function PlaylistsPage() {
       <PageHeader
         title="Playlists"
         lede={
-          entries.length > 0 && data ? (
+          entries.length > 0 && data && !pending ? (
             <span className="tnum">
               {formatCount(entries.length, 'playlist')}
               {attention > 0
@@ -262,8 +262,10 @@ export function PlaylistsPage() {
         ) : null}
 
         {/* Nothing is drawn here before the first status answer: only then is it known
-            whether a notice goes above the list, and a list drawn earlier would be pushed down. */}
-        {loading ? null : pending && !entries.length ? (
+            whether a notice goes above the list, and a list drawn earlier would be pushed down.
+            The placeholder then stays until the sync answer (or its error) is in as well:
+            downloads drawn first would be pushed down by the synced playlists listed above them. */}
+        {loading ? null : pending ? (
           <ul className="card-list" aria-hidden="true">
             {Array.from({ length: 3 }, (_, i) => (
               <li key={i}>

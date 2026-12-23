@@ -44,6 +44,7 @@ services:
       - WEBUI_USERNAME=${WEBUI_USERNAME:-}
       - WEBUI_PASSWORD=${WEBUI_PASSWORD:-}
       - WEBUI_ALLOWED_HOSTS=${WEBUI_ALLOWED_HOSTS:-}
+      - WEBUI_TRUST_PROXY=${WEBUI_TRUST_PROXY:-}
     env_file:
       - path: .env
         required: false

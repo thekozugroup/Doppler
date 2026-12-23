@@ -168,9 +168,15 @@ export const providerName = (provider: Provider) =>
   provider === 'apple' ? 'Apple Music' : 'YouTube Music'
 export const otherProvider = (provider: Provider): Provider =>
   provider === 'apple' ? 'youtube' : 'apple'
-/** An addition is ready when it has a recording and nothing is in doubt. */
-/** Ready, and nothing the built-in checks flagged: what an unattended run may add. */
+/**
+ * What an unattended run may add: ready, and not a recording the decision
+ * model chose itself. A recording the built-in checks flagged and only the
+ * model cleared also waits, until a person has chosen Keep this recording.
+ */
 export const additionCertain = (match: Match): boolean =>
-  additionReady(match) && !match.verdict?.cleared?.length
+  additionReady(match) &&
+  !match.pickedByModel &&
+  (Boolean(match.verdict?.accepted) || !match.verdict?.cleared?.length)
+/** An addition is ready when it has a recording and nothing is in doubt. */
 export const additionReady = (match: Match): boolean =>
   Boolean(match.target) && (match.verdict?.status !== 'suspect' || Boolean(match.verdict.accepted))

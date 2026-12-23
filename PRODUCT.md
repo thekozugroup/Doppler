@@ -47,11 +47,12 @@ visible, in the top bar on a wide screen and in a tab bar on a phone. `webui/app
 
 Design language: monochrome. Black on white in the light theme, white on black
 in the dark one, greys for anything secondary, and one accent (orange) that
-only marks something in progress or needing attention. Three typefaces: one
-text face, one display face for headings, one mono for code, all at regular
-weight; size and spacing carry hierarchy. Buttons are pills with a
-small spaced upper-case label. Surfaces are flat: no shadows, gradients or
-blur. Icons are the Iconoir set at one line weight.
+only marks something in progress or needing attention. Two bundled typefaces:
+one text face and one display face for headings, both at regular weight; code
+uses the system's monospace face. Size and spacing carry hierarchy. Buttons
+are small rectangles with a spaced upper-case label. Surfaces are flat: no
+shadows or gradients; floating panels are dark with a background blur. Icons
+are the Iconoir set at one line weight.
 
 Interface rules, applied to every screen:
 

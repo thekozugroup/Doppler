@@ -3,6 +3,28 @@
  * it: JSON-RPC 2.0 over HTTP POST, one JSON answer per request, no stream and
  * no session. https://modelcontextprotocol.io/specification
  */
+import { BodyTooLarge, readBody } from '../body.ts'
+
+/** The most bytes one POST may carry. */
+export const MAX_REQUEST_BYTES = 100_000
+
+/**
+ * The JSON of one POST, or the error to answer it with. A body over the limit
+ * is not a parse error: the client is told the size, with HTTP 413.
+ */
+export async function readRequest(
+  request: Request,
+  max = MAX_REQUEST_BYTES,
+): Promise<{ body: unknown } | { status: number; code: number; message: string }> {
+  try {
+    return { body: JSON.parse(await readBody(request, max)) }
+  } catch (error) {
+    return error instanceof BodyTooLarge
+      ? { status: 413, code: -32600, message: `Request larger than ${Math.round(max / 1000)} KB.` }
+      : { status: 400, code: -32700, message: 'Parse error.' }
+  }
+}
+
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 
 /**
@@ -87,11 +109,12 @@ export async function handleMessage(message: unknown, host: RpcHost): Promise<ob
       const name = typeof given.name === 'string' ? given.name : ''
       if (!host.tools.some((tool) => tool.name === name))
         return failure(id, -32602, `Unknown tool: ${name || '(none)'}`)
-      const args =
-        given.arguments && typeof given.arguments === 'object' && !Array.isArray(given.arguments)
-          ? (given.arguments as Record<string, unknown>)
-          : {}
-      return answer(id, await host.call(name, args))
+      // Left out, arguments are none. Given, they are an object: a list or a
+      // text is a mistake of the caller, not a call without arguments.
+      const raw = given.arguments
+      if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw)))
+        return failure(id, -32602, 'Invalid params: arguments must be an object.')
+      return answer(id, await host.call(name, (raw ?? {}) as Record<string, unknown>))
     }
     default:
       return failure(id, -32601, `Method not found: ${method}`)

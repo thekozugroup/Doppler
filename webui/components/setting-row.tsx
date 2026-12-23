@@ -43,7 +43,7 @@ export function SettingGroup({
   return (
     <section id={id} aria-labelledby={headingId} className="section-split scroll-mt-20">
       <div className="section-split-head">
-        <h2 id={headingId} className="section-title mb-1">
+        <h2 id={headingId} tabIndex={-1} className="section-title mb-1">
           {title}
         </h2>
         {description ? <p className="form-help max-w-[44ch]">{description}</p> : null}

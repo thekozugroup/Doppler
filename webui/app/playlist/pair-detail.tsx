@@ -55,10 +55,10 @@ import { BackLink, PlaylistHead } from './playlist-view'
 
 const autoLabel = (pair: Pair) =>
   pair.auto === 'all'
-    ? 'applied automatically'
+    ? 'added and removed automatically'
     : pair.auto === 'additions'
-      ? 'verified additions applied automatically'
-      : 'applied after your review'
+      ? 'verified tracks added automatically'
+      : 'you review everything'
 
 /** One row of the track list, from one row of the comparison. */
 function trackItem(row: SongRow, index: number, pair: Pair, byHand: boolean): TrackItem {
@@ -66,11 +66,11 @@ function trackItem(row: SongRow, index: number, pair: Pair, byHand: boolean): Tr
   const destination = providerName(otherProvider(pair.source))
   const note =
     row.state === 'add'
-      ? `To add to ${destination}`
+      ? `Ready to add to ${destination}`
       : row.state === 'remove'
         ? byHand
           ? `Remove yourself in ${destination}`
-          : `To remove from ${destination}`
+          : `Ready to remove from ${destination}`
         : row.state === 'conflict'
           ? 'To decide'
           : row.state === 'moved'
@@ -266,7 +266,7 @@ export function PairDetail({
   const reviewing = Boolean(plan && (waiting > 0 || plan.state !== 'pending'))
   const tracks = (
     <section aria-labelledby="tracks-title">
-      <h2 id="tracks-title" className="section-title">
+      <h2 id="tracks-title" tabIndex={-1} className="section-title">
         Tracks
       </h2>
       {comparison.error ? (
@@ -299,7 +299,7 @@ export function PairDetail({
         </div>
       ) : (
         <>
-          <TrackLegend rows={rows} />
+          <TrackLegend rows={rows} byHand={removalsByHand(plan)} />
           <TrackList items={items} covers />
         </>
       )}
@@ -425,8 +425,11 @@ export function PairDetail({
                   const result = await action<{ added: number; removed: number }>('apply', {
                     id: plan.id,
                   })
-                  // The lists this was pressed in are gone when it has worked.
-                  focusContent()
+                  // The lists this was pressed in are gone when it has worked, so
+                  // focus goes to the heading of what is left: the track list.
+                  const heading = document.getElementById('tracks-title')
+                  if (heading) heading.focus()
+                  else focusContent()
                   notifySuccess(
                     `Added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
                   )
@@ -542,7 +545,7 @@ export function PairDetail({
           waiting={waiting}
           onSaved={(text) => {
             closePanel()
-            notifySuccess(waiting > 0 ? `${text} The waiting changes were cleared.` : text)
+            notifySuccess(waiting > 0 ? `${text} The listed changes were cleared.` : text)
             void refreshBridge()
           }}
         />
@@ -558,8 +561,8 @@ export function PairDetail({
             <DialogHeader>
               <DialogTitle>Remove sync for “{pair.name}”?</DialogTitle>
               <DialogDescription>
-                Hourly checks stop, and the waiting changes and remembered decisions are deleted.
-                The playlists on both services, and anything already downloaded, are not changed.
+                Hourly checks stop, and the listed changes and remembered decisions are deleted. The
+                playlists on both services, and anything already downloaded, are not changed.
               </DialogDescription>
             </DialogHeader>
             {removeError ? (

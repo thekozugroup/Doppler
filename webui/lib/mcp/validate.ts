@@ -61,7 +61,7 @@ function checkObject(args: Record<string, unknown>, schema: Schema, prefix: stri
     if (args[key] === undefined && !('const' in (properties[key] || {})))
       return `Missing required argument: ${prefix}${key}.`
   for (const [key, value] of Object.entries(args)) {
-    if (!(key in properties)) {
+    if (!Object.hasOwn(properties, key)) {
       if (schema.additionalProperties !== false) continue
       const known = Object.keys(properties)
       return `Unknown argument: ${prefix}${key}. ${known.length ? `This takes: ${known.join(', ')}.` : 'This takes no arguments.'}`

@@ -4,6 +4,58 @@
 
 ### Changed
 
+- **Additions are applied while removals wait.** When Apple Music is copied
+  to, **Apply** adds the tracks to add and leaves the removals listed under
+  "Remove these yourself in Apple Music". Before, any removal blocked the
+  whole apply. A check with only such removals has nothing to apply.
+- **Review wording.** "Skip" is now **Never add**. A problem track can be left
+  as it is with **Stop listing this**. When the listed changes are out of
+  date, the button in the apply bar is **Check now**. The library rules and
+  the decision model are in their own **Rules** group in Settings. Remembered
+  decisions are undone with the **Forget … remembered decisions** switch in
+  **Sync options**.
+- **Sync engine.**
+
+  | Case | Behaviour now |
+  | --- | --- |
+  | You chose **Keep this recording**, then the decision model picks another | Your choice stays |
+  | A recording the decision model picked itself | Must be the same song by title and artist. An automatic run never adds it; it waits for you |
+  | An automatic run would remove every track of a playlist (no track matched) | It removes nothing |
+  | An automatic run while a track is still to decide | Removals are held until every addition of the check is made |
+  | A lock left by a stopped process | Taken over: at once when the process is gone, otherwise after 10 minutes |
+  | YouTube answers with a rate limit | Not counted as the daily allowance being used up |
+  | A sign-in the service has revoked | The message says to disconnect and reconnect |
+- **MCP: removals the service cannot make.** `get_decisions` marks them
+  `by_hand` and adds a note. `apply_changes` returns `changes_left` and, when
+  changes remain, the new `plan_id`. A check with only such removals is the
+  issue `removals_by_hand`, for the person, and is no longer reported as ready
+  to apply.
+- **MCP: smaller corrections.**
+
+  | Before | Now |
+  | --- | --- |
+  | A request over 100 KB got 400 "Parse error" | HTTP 413, error -32600 "Request larger than 100 KB." |
+  | `get_status` counted a playlist that is downloaded and synced twice | It counts what `list_playlists` lists |
+  | `get_status` gave the last state of a downloader that had stopped | `downloader.state` is `null` when it is not running |
+  | `arguments` given as a list was read as no arguments | Error -32602 |
+  | The downloads sign-in was reported 14 days before expiry | Under 7 days, as in the web UI |
+  | `search_service` was described as read-only | Described as changing nothing and spending search allowance |
+  | A refusal told the agent to change the sync to additions only | It says to ask the person to do that in the web UI |
+
+  `get_decisions` explains the values of `state` and `problems[].kind`.
+- **Sign-in form wording.** The form says "Too many failed sign-in attempts.
+  Try again in N seconds.", the same as the HTTP 429 answer.
+- **Settings and Playlists are drawn once.** Settings keeps its placeholder
+  until the settings, the status, the sync state and the agent settings have
+  all answered. Playlists keeps its placeholder until the status and the sync
+  state have both answered. Before, groups and cards were inserted above what
+  was already shown.
+- **No mono font file.** Code, key names and the log use the system's
+  monospace face. The `geist` package is removed.
+- **Status polling.** The status is not read while the tab is hidden; it is
+  read again when the tab is shown. An unchanged answer causes no render.
+- **The Content-Security-Policy header is sent with pages only.** `/api/`
+  answers keep the other security headers.
 - **MCP: stricter protocol handling.** A message without `"jsonrpc": "2.0"`,
   or with an `id` that is not a string or a number, is answered with error
   -32600. An `MCP-Protocol-Version` header that names a revision the server
@@ -36,7 +88,7 @@
   running by a stopped downloader no longer keeps the fast pace. The sync
   state (`GET /api/bridge`) is answered with an ETag, so an unchanged state
   costs a 304, and it is read again when you return to the tab. The body font
-  is preloaded and the mono font is not. On the Playlists page the line under
+  is preloaded. On the Playlists page the line under
   the title and the Check downloads now button hold their place before the
   first answer, and the list is drawn once it is known whether a notice goes
   above it. The status in the top bar has a minimum width, so the first
@@ -170,11 +222,6 @@
 - Search results and matches are remembered per pair, so repeat checks use far
   less YouTube API quota.
 - Unavailable videos no longer abort a check.
-- **The interface was redesigned.** Monochrome, flat, one orange accent, one
-  typeface (Geist, bundled), pill buttons, Iconoir icons stored in the repo.
-  The collapsible sidebar is gone: the five destinations sit in the top bar on
-  a wide screen and in a tab bar on a phone, and the downloader's state is
-  shown in the top bar on every screen.
 - Library: the summary tiles were removed in favour of one line above the
   list; each playlist shows its state in words; a failed add is explained
   under the link field and the link stays typed.
@@ -308,14 +355,14 @@
   error comes back when the dialog closes. Escape puts notifications away.
 - Notifications sit in the corner on wide screens and clear of the content in
   short windows. Their second line is readable in the dark theme.
-- A long decision model name is cut short instead of running over "Manage".
+- A long decision model name is cut short instead of running over "Edit".
 - The original-release verdict colours only its icon, like every other status.
 - A removed playlist no longer reappears for a moment while it is being removed.
 - A Settings field emptied while its earlier save was on its way keeps its error.
 - An empty downloader log shows "Nothing logged yet" instead of a blank box.
 - A link cannot put its own sentence into the YouTube Music connection message.
 - Being sent to Sign in keeps the query of the page that was asked for.
-- A malformed verifier base URL is reported under its field.
+- A malformed decision model base URL is reported under its field.
 - Review no longer offers Apply for changes older than 30 minutes, which the
   server refuses. It says to select Check now first.
 - Removing two playlists in quick succession no longer brings one of them
@@ -346,7 +393,7 @@
   check the address and any proxy.
 - Intervals read "1 hour" and "1.5 days", never "60 minutes" or "1.0 days".
 - On narrow phones a pair's button and menu share one line, with the problem
-  count under them. The verifier's Model field takes the full width.
+  count under them. The decision model's Model field takes the full width.
 - The browser's status bar colour follows the theme chosen in the app.
 - "Keep tools updated" says what it installs.
 - Activity no longer shows the end of the log twice: the live stream is the
@@ -377,10 +424,24 @@
   website from reaching the UI through the browser by DNS rebinding. If you
   open the UI under a public domain without a sign-in, set `WEBUI_BASE_URL`
   or `WEBUI_ALLOWED_HOSTS`.
-- **Failed sign-ins are slowed.** After 10 wrong tokens or passwords from one
-  client, sign-in attempts get HTTP 429 for 60 seconds.
+- **The host check also covers `X-Forwarded-Host`.** When the header is
+  present, every name in it must pass the same list, so a proxy that replaces
+  `Host` does not let an unlisted name through. A name with characters a
+  browser cannot send is refused. A trailing dot on an allowed name is
+  accepted.
+- **Failed sign-ins are slowed.** After 10 wrong tokens or passwords, further
+  wrong ones get HTTP 429 for 60 seconds. A correct token or password is
+  always accepted. All senders share one count. With the new
+  `WEBUI_TRUST_PROXY=1`, the count is per client, taken from the last entry of
+  `X-Forwarded-For` (the one the reverse proxy adds).
+- **Sign-in form behind a reverse proxy.** The token sign-in form now posts to
+  a plain route. With `WEBUI_BASE_URL` set to the address you open, it works
+  when the proxy replaces `Host`. Before, the form failed there.
 - **Request bodies are capped.** At most 100 KB, and 1 MiB for a `cookies.txt`
-  upload. A larger body is refused.
+  upload. A larger body is refused; an upload is refused before it is read.
+- **Agents get 12 searches an hour.** `find_replacements`, `search_recordings`
+  and `search_service` share the count, so an agent cannot use up the YouTube
+  allowance your own checks need.
 - **MCP batches are limited.** A batch holds at most 20 messages, and they are
   answered in order, one at a time.
 - **The decision model cannot clear a blocked word.** A recording whose title,
