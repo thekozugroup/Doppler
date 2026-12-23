@@ -356,6 +356,12 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   @media (max-width: 359px) { .card-facts { margin-right: -0.75rem; } .card-facts > * { margin-right: 0.75rem; } .card-facts > * + *::before { left: -0.5rem; } }
   .card-status { @apply col-start-2 sm:col-start-3 sm:row-start-1; }
   .card-arrow { @apply col-start-3 row-span-2 row-start-1 size-4 text-muted-foreground sm:col-start-4 sm:row-span-1; }
+  /* Below 360px the column beside the cover is 156px, where "Waiting for first download" takes two lines. The status gets a line of its own, as wide as the card, under the cover and the name. The arrow stays beside the name. */
+  @media (max-width: 359px) {
+    .playlist-card > .artwork { grid-row: span 1; }
+    .playlist-card > .card-status { grid-column: 1 / -1; grid-row: 2; margin-top: 0.25rem; }
+    .playlist-card > .card-arrow { grid-row: 1; }
+  }
 
   /* On a phone the cover has the first row, and the text follows. */
   .playlist-head { @apply grid grid-cols-[auto_minmax(0,1fr)] items-start gap-5 sm:gap-8; }

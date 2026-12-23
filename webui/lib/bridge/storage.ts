@@ -56,6 +56,20 @@ export interface Memory {
   /** Search results by source id for tracks waiting to be added, and by
    *  `issue:<side>:<recording id>` for flagged entries. */
   searches?: Record<string, { at: string; candidates: Track[] }>
+  /**
+   * Entries a person replaced on a service that cannot remove playlist
+   * tracks. The old entry stays in its playlist until the person removes it,
+   * and until then it is neither matched nor reported as a problem again.
+   */
+  replaced?: Replaced[]
+}
+export interface Replaced {
+  side: 'source' | 'destination'
+  /** The old entry: its playlist entry where the service names one, else its recording. */
+  entryId?: string
+  id: string
+  /** The recording that was added in its place. */
+  by: string
 }
 const memoryFile = (pairId: string) => {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(pairId))

@@ -17,7 +17,8 @@ access.
 - By default every addition and removal is previewed and applied by the user.
   A synced playlist can opt in to automatic applying: verified additions only,
   or additions and removals. Uncertain or flagged recordings always wait for a
-  person, and automatic removals stop past a quarter of the playlist.
+  person, and automatic removals stop when one check would remove more than a quarter of
+  the playlist (and more than five tracks).
 - Tracks must follow the library rules the person sets. By default that is
   the original release: original recording, album, artist and year, with
   compilations, best-ofs, remixes, live versions, covers and re-recordings

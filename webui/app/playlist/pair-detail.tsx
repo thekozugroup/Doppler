@@ -45,7 +45,7 @@ import {
   waitingLabel,
   type Entry,
 } from '@/lib/entries'
-import { focusContent, restoreLostFocus } from '@/lib/focus'
+import { restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 import { songRows, type SongRow } from '@/lib/lines'
 import { notifySuccess } from '@/lib/notify'
@@ -180,8 +180,8 @@ export function PairDetail({
   const [busy, setBusy] = React.useState('')
   // One action at a time: the server does one thing at a time too.
   const running = React.useRef(false)
-  // Set by a successful Apply: focus goes to the track list when it is drawn.
-  const focusTracks = React.useRef(false)
+  // Set by a successful Apply: focus is given once the page shows what is left.
+  const applied = React.useRef(false)
   // What the last action failed with, and where on the page it is said.
   const [failure, setFailure] = React.useState<{ text: string; at: 'head' | 'review' } | null>(null)
   const [note, setNote] = React.useState('')
@@ -312,11 +312,15 @@ export function PairDetail({
 
   // What is waiting for the person comes first; the full track list follows it.
   const reviewing = Boolean(plan && (waiting > 0 || plan.state !== 'pending'))
+  // After Apply the lists it was pressed in are gone or shorter. Once the
+  // state has been read again, focus goes to the heading of what is left:
+  // the changes when problem tracks still wait, the track list when nothing
+  // does. The mark is cleared either way, so a later decision moves nothing.
   React.useEffect(() => {
-    if (reviewing || !focusTracks.current) return
-    focusTracks.current = false
-    document.getElementById('tracks-title')?.focus()
-  }, [reviewing])
+    if (busy || !applied.current) return
+    applied.current = false
+    document.getElementById(reviewing ? 'decisions-title' : 'tracks-title')?.focus()
+  }, [busy, reviewing])
   const tracks = (
     <section aria-labelledby="tracks-title">
       <h2 id="tracks-title" tabIndex={-1} className="section-title">
@@ -478,12 +482,9 @@ export function PairDetail({
                   const result = await action<{ added: number; removed: number }>('apply', {
                     id: plan.id,
                   })
-                  // The lists this was pressed in are gone when it has worked, so
-                  // focus goes to the heading of what is left: the track list.
-                  // The list is drawn again below once the changes are gone, so
-                  // the focus is given after that (see the effect above).
-                  focusTracks.current = true
-                  focusContent()
+                  // Focus is given when the state has been read again (see
+                  // the effect above): what is left decides where it goes.
+                  applied.current = true
                   notifySuccess(
                     `Added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
                   )

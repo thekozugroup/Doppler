@@ -251,7 +251,7 @@ with a rate limit or a server error are not counted against the estimate.
 
 | Copy from → copy to | Add tracks | Remove tracks | Replace a track |
 | --- | --- | --- | --- |
-| Apple Music → YouTube Music | Yes | Yes | In place on YouTube; on Apple the replacement is appended and the old track is removed by hand |
+| Apple Music → YouTube Music | Yes | Yes | In place on YouTube; on Apple the replacement is appended and the old track is removed by hand: until you remove it, it is listed under removals and is no longer a problem to decide |
 | YouTube Music → Apple Music | Yes | Manual: Apple's public API has no playlist-track removal endpoint | As above |
 
 When Apple Music is copied to, choose **Additions only** for uninterrupted
@@ -281,7 +281,7 @@ seconds is listed for you to choose. Live, remix and cover versions never
 match the studio recording. Uncertain results need your choice. A track with
 no result can be marked **Never add**.
 
-Artist names are separated at a comma (also "，" and "、"), "&", "+", "·",
+Artist names are separated at a comma (also "，" and "、"), "&", "+", "·", "×",
 ";", "feat.", "ft.", "featuring", " / " and " vs. " with a space on each
 side, and at "with", "and" and "x" between two names. "AC/DC" is one name.
 "x" is a separator only when a name follows it: "Chloe x Halle" is two
@@ -300,14 +300,21 @@ not ignored: they say the vocals are missing.
 Credits in a title:
 
 - "feat.", "ft.", "featuring" and "prod." are always followed by a name. The
-  credit is removed: "Song (feat. Guest)" is "Song".
+  credit is removed: "Song (feat. Guest)" and "Song feat. Guest" are "Song".
+  "prod." is removed only inside a bracket: "Song (prod. Guest)" is "Song";
+  "Song prod. Guest" is not.
 - "(with X)", "(w/ X)" and "w/ X" are removed only when X is confirmed as a
   guest: every name in X is in the artist field of one of the two tracks that
   are compared. "Song (with Guest)" by "Main & Guest" matches "Song" by
   "Main". "Song (with Guest)" by "Main" and "Song" by "Main" do not match,
   because no artist field names Guest; the track is listed for you to decide.
-  "Higher (With Arms Wide Open)" never matches "Higher". Two titles that both
-  say "(with Guest)" match as written.
+  "Higher (With Arms Wide Open)" does not match "Higher". Two titles that both
+  say "(with Guest)" match as written. A guest that both titles name in a
+  credit is confirmed too, whatever the artist fields say: "Unholy (with Kim
+  Petras)" matches "Unholy (feat. Kim Petras)", and "Song (with Guest)"
+  matches "Song w/ Guest". Little Mix, Lil Flip and Take 6 are always read as
+  guests: "Song (with Little Mix)" is "Song". Where "w/" is kept, it is read
+  as "with": "Stay (w/ Me)" is "Stay (With Me)".
 - After "with", a pronoun ("Stay (With Me)"), "Intro", "Outro", "Vocals" and
   similar words, or an arrangement ("with Strings", "with the London Symphony
   Orchestra") are never a credit, whatever the artist fields say.
@@ -331,6 +338,19 @@ Credits in a title:
   known names and are read as guests.
 - A bracket inside a bracket is read first: "Song (feat. A (Live))" is
   "Song (Live)".
+
+Numbers and signs in a title:
+
+- "Pt." and "Part" with a number are read the same, whether the number is a
+  digit, a Roman numeral up to XX or a word from one to ten, and whether it
+  stands after a comma, after a dash or in a bracket: "Another Brick in the
+  Wall, Pt. 2" is "Another Brick in the Wall (Part II)". The number still
+  counts: "Song, Pt. 2" is not "Song" and not "Song, Pt. 1". "Part of Me" and
+  "Party" are not changed.
+- A sharp or flat sign after a note letter from A to G is part of the title:
+  "Nocturne in C# Minor" is "Nocturne in C-sharp Minor" and is not "Nocturne
+  in C Minor". "B♭" is "B-flat" and is not "B". A plus sign that ends a word
+  is kept as well: "A+" is not "A".
 
 A YouTube title of the form "Song - Sped Up", "Song - Unplugged",
 "Song - Reprise" or 'Song - From "Movie"' is read as the song and its version,

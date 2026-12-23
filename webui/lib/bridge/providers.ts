@@ -1,7 +1,7 @@
 import { artworkUrl } from './artwork.ts'
 import { unreachable } from './errors.ts'
 import { qualifiers } from './era.ts'
-import { isVersionNote } from './matching.ts'
+import { channelArtist, isVersionNote } from './matching.ts'
 import type { Credentials } from './storage.ts'
 import { readCredentials, readQuota, saveCredentials, spendQuota } from './storage.ts'
 import type { Playlist, Provider, Track } from './types.ts'
@@ -455,6 +455,8 @@ export function youtubeTrack(item: YouTubeItem, escaped = false): Track {
   const split =
     found &&
     (sameName(found[1], channel) ||
+      // "DepecheModeVEVO" and "Rammstein Official" are the artist's own channels.
+      sameName(found[1], channelArtist(channel)) ||
       !(VERSION_NOTE.test(found[2].trim()) || isVersionNote(found[2])))
       ? found
       : undefined

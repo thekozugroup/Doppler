@@ -228,7 +228,7 @@ export function describeRules(rules: Rules): string {
   if (rules.blocked.length)
     parts.push(`${rules.blocked.length} blocked ${rules.blocked.length === 1 ? 'word' : 'words'}`)
   if (rules.custom.length)
-    parts.push(`${rules.custom.length} of your own ${rules.custom.length === 1 ? 'rule' : 'rules'}`)
+    parts.push(`${rules.custom.length} ${rules.custom.length === 1 ? 'rule' : 'rules'} of your own`)
   return parts.join(' · ')
 }
 

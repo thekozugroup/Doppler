@@ -823,9 +823,10 @@ test('a guest after "with" is a credit when either track lists them as an artist
       ['STAY (with Justin Bieber)', 'The Kid LAROI', 'Stay', 'The Kid LAROI & Justin Bieber', true],
       ['Song (with The Guests)', 'Main', 'Song', 'Main & Guests', true],
       ['Song (with A & B)', 'Main, A & B', 'Song', 'Main', true],
+      // The other title credits the same guest.
+      ['Song (with Guest)', 'Main', 'Song (feat. Guest)', 'Main', true],
       // Nobody lists the guest: a person decides.
       ['Song (with Guest)', 'Main', 'Song', 'Main', false],
-      ['Song (with Guest)', 'Main', 'Song (feat. Guest)', 'Main', false],
       ['Song w/ Guest', 'Main', 'Song', 'Main', false],
       ['Song (with Guest)', 'Main & Other', 'Song', 'Main', false],
       // Every name in the bracket has to be listed.
@@ -1039,4 +1040,105 @@ test('a version note after a dash on a YouTube title is not read as the song', a
   }
   // The channel's own name on the left is always the artist.
   assert.deepEqual(read('Artist - Unplugged', 'Artist'), ['Artist', 'Unplugged'])
+})
+
+test('the artist’s own channel is the artist, whatever suffix the service gave it', async () => {
+  const { youtubeTrack } = await import('../lib/bridge/providers.ts')
+  const read = (title: string, channelTitle: string) => {
+    const track = youtubeTrack({ id: 'v', snippet: { title, channelTitle } })
+    return [track.artist, track.title]
+  }
+  // The right-hand part reads like a version note, so only the channel's
+  // name says that the left-hand part is the artist.
+  for (const [title, channel, artist, song] of [
+    ['Depeche Mode - Stripped (Official Video)', 'DepecheModeVEVO', 'Depeche Mode', 'Stripped'],
+    ['Rammstein - Stripped (Official Video)', 'Rammstein Official', 'Rammstein', 'Stripped'],
+    ['Ariana Grande - piano', 'ArianaGrandeVevo', 'Ariana Grande', 'piano'],
+    ['Drake - Karaoke', 'DrakeVEVO', 'Drake', 'Karaoke'],
+    ['Regina Spektor - Edit', 'Regina Spektor Official', 'Regina Spektor', 'Edit'],
+    ['Coldplay - Reverb', 'Coldplay Official', 'Coldplay', 'Reverb'],
+    ['Billie Eilish - Interlude', 'BillieEilishVEVO', 'Billie Eilish', 'Interlude'],
+    ['Artist - Part 2', 'ArtistVEVO', 'Artist', 'Part 2'],
+    ['Artist - Unplugged', 'Artist - Topic', 'Artist', 'Unplugged'],
+  ]) {
+    const [readArtist, readTitle] = read(title, channel)
+    assert.equal(readArtist, artist, title)
+    assert.equal(titleKey(readTitle), titleKey(song), title)
+  }
+  // Another uploader's channel says nothing, and the note stays with the song.
+  assert.deepEqual(read('Song - Unplugged', 'SomeoneElseVEVO'), [
+    'SomeoneElseVEVO',
+    'Song - Unplugged',
+  ])
+  assert.deepEqual(read('Song - Edit', 'Other Official'), ['Other Official', 'Song - Edit'])
+})
+
+test('a part number is read the same however it is written', () => {
+  for (const [a, b] of [
+    ['Another Brick in the Wall, Pt. 2', 'Another Brick in the Wall (Part II)'],
+    ['Song Pt. 2', 'Song Part Two'],
+    ['Song - Pt 2', 'Song [Pt. II]'],
+    ['Song Pt.2', 'Song, Part 2'],
+    ['Song Part X', 'Song Pt. 10'],
+    ['Song Part One', 'Song (Part I)'],
+  ])
+    assert.equal(titleKey(a), titleKey(b), `${a} / ${b}`)
+  for (const [a, b] of [
+    ['Song', 'Song, Pt. 2'],
+    ['Song, Pt. 1', 'Song, Pt. 2'],
+    ['Another Brick in the Wall, Pt. 2', 'Another Brick in the Wall'],
+    ['Song Pts. 1 & 2', 'Song Pt. 1'],
+  ])
+    assert.notEqual(titleKey(a), titleKey(b), `${a} / ${b}`)
+  // Words that only start like one are left as they are.
+  assert.equal(titleKey('Part of Me'), 'part of me')
+  assert.equal(titleKey('Party'), 'party')
+  assert.equal(titleKey('Pt. Cruiser'), 'pt cruiser')
+  assert.equal(titleKey('Part Time Lover'), 'part time lover')
+  assert.equal(titleKey('Apart 2'), 'apart 2')
+})
+
+test('a guest that both titles name is a guest', () => {
+  const by = (title: string, artist = 'Main'): Track => ({ id: title, title, artist })
+  const same = (a: string, b: string, artist?: string) =>
+    sameTrack(by(a, artist), by(b, artist)) && sameTrack(by(b, artist), by(a, artist))
+  assert.equal(same('Unholy (with Kim Petras)', 'Unholy (feat. Kim Petras)', 'Sam Smith'), true)
+  assert.equal(same('Song (with Guest)', 'Song w/ Guest'), true)
+  assert.equal(same('Song (with Guest)', 'Song (w/ Guest)'), true)
+  assert.equal(same('Song (with Guest)', 'Song ft. Guest'), true)
+  assert.equal(same('Song (with Guest) [Remix]', 'Song (feat. Guest Remix)'), true)
+  // Named in one title only, and nowhere else: a person decides.
+  assert.equal(same('Song (with Guest)', 'Song'), false)
+  assert.equal(same('Song w/ Guest', 'Song'), false)
+  assert.equal(same('Song (with Guest)', 'Song (feat. Other)'), false)
+  assert.equal(same('Song (with Guest & Other)', 'Song (feat. Guest)'), false)
+  // The version beside the credit still counts.
+  assert.equal(same('Song (with Guest)', 'Song (feat. Guest Remix)'), false)
+  assert.equal(same('Song (with Guest - Live)', 'Song (feat. Guest)'), false)
+  // A pronoun or an arrangement after "with" is never a guest.
+  assert.equal(same('Stay (With Me)', 'Stay (feat. Me)'), false)
+  assert.equal(same('Stay (With Me)', 'Stay'), false)
+  assert.equal(same('Song (with Strings)', 'Song (feat. Strings)'), false)
+  // Kept as words, the short form reads like the long one.
+  assert.equal(same('Stay (With Me)', 'Stay (w/ Me)'), true)
+  assert.equal(same('Song (with Strings)', 'Song w/ Strings'), true)
+  assert.equal(same('Song w/o You', 'Song with You'), false)
+  assert.equal(same('Higher (With Arms Wide Open)', 'Higher'), false)
+})
+
+test('the sharp and flat of a key, and a plus that ends a word, are part of the title', () => {
+  assert.notEqual(titleKey('C#'), titleKey('C'))
+  assert.notEqual(titleKey('B♭'), titleKey('B'))
+  assert.notEqual(titleKey('A+'), titleKey('A'))
+  assert.notEqual(titleKey('Nocturne in C# Minor'), titleKey('Nocturne in C Minor'))
+  assert.equal(titleKey('Nocturne in C# Minor'), titleKey('Nocturne in C♯ minor'))
+  assert.equal(titleKey('Nocturne in C# Minor'), titleKey('Nocturne in C-Sharp Minor'))
+  assert.equal(titleKey('Sonata in B♭'), titleKey('Sonata in B-flat'))
+  // The letter b is not the flat sign, and "#" before a number is not a sharp.
+  assert.notEqual(titleKey('Be'), titleKey('B♭'))
+  assert.equal(titleKey('Song #9'), 'song 9')
+  assert.equal(titleKey('Song A + Song B'), 'song a song b')
+  // "×" joins two artists like "x".
+  assert.deepEqual(artistSet('Kanye West × Kid Cudi'), ['kanye west', 'kid cudi'])
+  assert.equal(sameArtist('Kanye West × Kid Cudi', 'Kanye West'), true)
 })

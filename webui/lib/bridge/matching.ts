@@ -143,7 +143,7 @@ const WITH_CREDIT = new RegExp(`^\\s*${WITH}`, 'i')
 // called "A Smile", and "(with A Great Big World)" is a credit when the
 // artist field names them.
 const WITH_PHRASE = new RegExp(
-  `^\\s*${WITH}\\s*(?:me|you|u|ya|us|him|her|them|it|some(?:body|one)|every(?:body|one)|any(?:body|one)|nobody|no\\s+one|my|your|his|our|their|love|intro|outro|interlude|prelude|skit|coda|commentary|narration|dialogue|vocals?)\\b`,
+  `^\\s*${WITH}\\s*(?:me|you|u|ya|us|him|her|them|it|myself|yourself|friends|some(?:body|one)|every(?:body|one)|any(?:body|one)|nobody|no\\s+one|my|your|his|our|their|love|intro|outro|interlude|prelude|skit|coda|commentary|narration|dialogue|vocals?)\\b`,
   'i',
 )
 // "(with Strings)" is another arrangement. "Band of Horses" and "Band of
@@ -301,8 +301,58 @@ function resolveBrackets(title: string, artists: readonly string[]): string {
       .replaceAll(CLOSE, ')')
   )
 }
+// "Pt. 2", "Part II" and "Part Two" are one way of numbering. Only with a
+// number: "Part of Me" and "Party" are left alone.
+const ROMAN = 'i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx'.split(' ')
+const NUMBER_WORDS = 'one two three four five six seven eight nine ten'.split(' ')
+const PART = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:pt\\.?|part)\\s*(\\d+|${[...ROMAN].reverse().join('|')}|${NUMBER_WORDS.join('|')})(?![\\p{L}\\p{N}])`,
+  'giu',
+)
+const partNumbers = (title: string) =>
+  title.replace(PART, (whole, number: string) => {
+    const word = number.toLowerCase()
+    const value = /^\d+$/.test(word)
+      ? Number(word)
+      : ROMAN.indexOf(word) + 1 || NUMBER_WORDS.indexOf(word) + 1
+    return value ? `part ${value}` : whole
+  })
+/**
+ * Signs that say which song it is and would otherwise go with the
+ * punctuation: the sharp and flat of a key ("Nocturne in C# Minor" is not
+ * "Nocturne in C Minor"), and a plus that ends a word ("A+" is not "A").
+ */
+const spellSigns = (title: string) =>
+  title
+    .replace(/(?<![\p{L}\p{N}])([a-g])\s?[#♯](?![\p{L}\p{N}#♯])/giu, '$1 sharp ')
+    .replace(/(?<![\p{L}\p{N}])([a-g])\s?♭(?![\p{L}\p{N}])/giu, '$1 flat ')
+    .replace(/(?<=[\p{L}\p{N}])\+(?![\p{L}\p{N}+])/gu, ' plus ')
+// "w/" where it stands for "with", and not for "without" ("w/o", "w/out").
+const SHORT_WITH = /(?<![\p{L}\p{N}])w\/(?!o(?:ut)?\b)\s*/giu
+// The name behind every credit of a title: "feat. X" anywhere, "(with X)" at
+// the start of a bracket and "w/ X". Up to the next bracket or dash.
+const TITLE_CREDIT =
+  /(?:\b(?:feat\.?|ft\.?|featuring)\s+|[([]\s*with\s+|(?<![\p{L}\p{N}])w\/(?!o(?:ut)?\b)\s*)([^()[\]]+?)(?=\s[-–—]\s|[()[\]]|$)/giu
+const TRAILING_VERSION = new RegExp(`\\s+${VERSION_TAIL}\\s*$`, 'i')
+/**
+ * The guests a title names in its credits, each as one word. A guest that
+ * both titles of a comparison name is a guest: "Unholy (with Kim Petras)" and
+ * "Unholy (feat. Kim Petras)" are one song. Each title is therefore read
+ * with the names from the OTHER one, never with its own, so "Song (with
+ * Guest)" alone stays different from "Song".
+ */
+export function titleGuests(title: string): string[] {
+  const text = asciiBrackets(title.normalize('NFKD')).replace(/\p{M}/gu, '')
+  return [...text.matchAll(TITLE_CREDIT)].flatMap((found) =>
+    // With and without a version note at the end: "feat. Guest Remix" names
+    // "Guest", unless the act is called "Guest Remix".
+    creditNames(found[1], found[1].replace(TRAILING_VERSION, '')),
+  )
+}
 /** The names of `artistSet`, each as one word, for `titleKey`. */
-const creditNames = (...artists: string[]) => artists.flatMap(artistSet).map(compact)
+function creditNames(...artists: string[]): string[] {
+  return artists.flatMap(artistSet).map(compact)
+}
 /**
  * A title with the notes that do not change which recording it is removed:
  * featured artists and remaster/edition stamps. "Live", "Remix" and the like
@@ -317,7 +367,9 @@ export function titleKey(title: string, artists: readonly string[] = []): string
   const key = normalize(
     resolveBrackets(
       // Accents go first, so "(Vídeo Oficial)" is read like "(Video Oficial)".
-      asciiBrackets(title.normalize('NFKD')).replace(/\p{M}/gu, '').replace(MV, ' '),
+      spellSigns(
+        partNumbers(asciiBrackets(title.normalize('NFKD')).replace(/\p{M}/gu, '').replace(MV, ' ')),
+      ),
       artists,
     )
       .replace(BARE_CREDIT, ' ')
@@ -330,6 +382,8 @@ export function titleKey(title: string, artists: readonly string[] = []): string
         const tail = withCredit(credit, artists)
         return tail === undefined ? whole : ` ${tail} `
       })
+      // A credit that was kept reads the same in short and in full.
+      .replace(SHORT_WITH, 'with ')
       // Every part after a dash is looked at, so the stamp in
       // "Song - Remastered 2011 - Live" goes and "Live" stays.
       .split(/\s[-–—]\s/)
@@ -368,6 +422,8 @@ export function isVersionNote(text: string): boolean {
 const LATIN = /\p{Script=Latin}/u
 // A channel name is the artist's name with the service's own suffix.
 const CHANNEL_SUFFIX = /(?<=\S)(\s+-\s+Topic|\s+Official|\s*VEVO)$/i
+/** The artist a channel is named after: "Depeche Mode" for "Depeche Mode Official", "DepecheMode" for "DepecheModeVEVO". */
+export const channelArtist = (channel: string) => channel.trim().replace(CHANNEL_SUFFIX, '')
 /**
  * The credit as the artist would write it: no channel suffix, and "P!nk",
  * "Ke$ha", "Ty Dolla $ign" and "Joey Bada$$" spelled out.
@@ -399,7 +455,7 @@ export function artistSet(artist: string): string[] {
         // "x": it ends the name in "Lil Nas X & Jack Harlow" and "Generation
         // X", where a separator or nothing follows it. "/" separates only
         // with a space on each side, so "AC/DC" is one name.
-        /\s*(?:,|，|、|&|\+|·|;|\s\/\s|\svs\.?\s|\sx(?=\s+(?![,，、&+·;/]|(?:feat|ft|featuring|with|and|vs|x)\b)\S)|\bfeat\.?(?=\s)|\bft\.?(?=\s)|\bfeaturing\b|(?<=\S\s+)(?:with|and)\b(?=\s+\S))\s*/i,
+        /\s*(?:,|，|、|&|\+|·|;|×|\s\/\s|\svs\.?\s|\sx(?=\s+(?![,，、&+·;×/]|(?:feat|ft|featuring|with|and|vs|x)\b)\S)|\bfeat\.?(?=\s)|\bft\.?(?=\s)|\bfeaturing\b|(?<=\S\s+)(?:with|and)\b(?=\s+\S))\s*/i,
       )
       // "The The" keeps its name: without it the band would be "The".
       .map((name) => fold(name).replace(/^the\s+(?=\S)(?!the$)/, ''))
@@ -466,18 +522,23 @@ function sameCredit(a: Track, b: Track): boolean {
     .map(compact)
     .some((name) => right.includes(name))
 }
+/**
+ * Whether the two titles name the same recording. The artists of both tracks
+ * say whether "(with X)" in a title is a credit, and so does a credit for X
+ * in the other title.
+ */
+function sameTitle(a: Track, b: Track): boolean {
+  const artists = creditNames(a.artist, b.artist)
+  const key = titleKey(a.title, [...artists, ...titleGuests(b.title)])
+  return Boolean(key) && key === titleKey(b.title, [...artists, ...titleGuests(a.title)])
+}
 export function sameTrack(a: Track, b: Track): boolean {
   if (a.isrc && b.isrc) return a.isrc.toUpperCase() === b.isrc.toUpperCase()
-  // The artists of both tracks say whether "(with X)" in a title is a credit.
-  const artists = creditNames(a.artist, b.artist)
-  const key = titleKey(a.title, artists)
-  return Boolean(key) && key === titleKey(b.title, artists) && sameCredit(a, b)
+  return sameTitle(a, b) && sameCredit(a, b)
 }
 /** How well `candidate` fits by title, artist and length, whatever its recording code. */
 function scoreByName(source: Track, candidate: Track): number {
-  const artists = creditNames(source.artist, candidate.artist)
-  const key = titleKey(source.title, artists)
-  if (!key || key !== titleKey(candidate.title, artists)) return 0
+  if (!sameTitle(source, candidate)) return 0
   if (!sameCredit(source, candidate)) return 0.4
   if (source.duration && candidate.duration && Math.abs(source.duration - candidate.duration) > 8)
     return 0.5
