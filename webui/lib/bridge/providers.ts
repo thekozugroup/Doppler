@@ -1,7 +1,7 @@
 import { artworkUrl } from './artwork.ts'
 import { unreachable } from './errors.ts'
 import { qualifiers } from './era.ts'
-import { channelArtist, isVersionNote } from './matching.ts'
+import { channelArtist, isVersionNote, nameKey } from './matching.ts'
 import type { Credentials } from './storage.ts'
 import { readCredentials, readQuota, saveCredentials, spendQuota } from './storage.ts'
 import type { Playlist, Provider, Track } from './types.ts'
@@ -438,20 +438,24 @@ export function decodeEntities(text: string): string {
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
   })
 }
-const sameName = (a: string, b: string) =>
-  a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') ===
-  b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+const sameName = (a: string, b: string) => Boolean(nameKey(a)) && nameKey(a) === nameKey(b)
 export function youtubeTrack(item: YouTubeItem, escaped = false): Track {
   const text = (value?: string) => (escaped && value ? decodeEntities(value) : value)
   const title = text(item.snippet?.title) || 'Unavailable track'
-  const channel = (
-    text(item.snippet?.videoOwnerChannelTitle || item.snippet?.channelTitle) || ''
-  ).replace(/ - Topic$/, '')
+  const owner = text(item.snippet?.videoOwnerChannelTitle || item.snippet?.channelTitle) || ''
+  // "Artist - Topic" is the channel of an art track: the service made the
+  // video from the release itself. Its title is the track's title and never
+  // carries the artist, so a dash in it is part of the title: "Blue Monday -
+  // 2011 Total Version", "Piano Sonata No. 14 - I. Adagio sostenuto".
+  const artTrack = / - Topic$/.test(owner)
+  const channel = owner.replace(/ - Topic$/, '')
   // Do not invent an artist from arbitrary video titles. The review handles uncertainty.
-  const found = title.match(/^(.+?)\s[-–—]\s(.+)$/)
+  const found = artTrack ? null : title.match(/^(.+?)\s[-–—]\s(.+)$/)
   // "Bohemian Rhapsody - Remastered 2011" names a song and its version, not
   // an artist and a song. The channel is then the artist. A left-hand part
-  // that is the channel's own name is always the artist.
+  // that is the channel's own name is always the artist. Names are compared
+  // as the matcher compares them: "Beyoncé" is "beyonceVEVO", "P!nk" is
+  // "PinkVEVO".
   const split =
     found &&
     (sameName(found[1], channel) ||

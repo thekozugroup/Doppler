@@ -167,6 +167,15 @@ export const byHandCount = (plan?: Plan) =>
   plan?.state === 'pending' && plan.blocked ? plan.removals.length : 0
 
 /**
+ * How many problem tracks a pending plan holds when they are all it holds
+ * for a decision: no track to add, and no removal a tool can make. Otherwise 0.
+ */
+export const problemsOnly = (plan?: Plan) =>
+  plan?.state === 'pending' && !plan.additions.length && plan.removals.length === byHandCount(plan)
+    ? plan.issues?.length || 0
+    : 0
+
+/**
  * The changes of a pending plan in a few words, the same wherever an agent
  * reads them. Removals the person has to make are counted apart: no tool and
  * no decision makes them.
@@ -175,10 +184,15 @@ export function reviewSummary(plan?: Plan): string {
   const byHand = byHandCount(plan)
   const changes = toReview(plan) - byHand
   const decide = toDecide(plan)
+  const problems = problemsOnly(plan)
   return [
-    changes
-      ? `${formatCount(changes, 'change')}, ${decide === 0 ? 'none need' : decide === 1 ? '1 needs' : `${decide} need`} a decision`
-      : '',
+    // Nothing to add or remove: "2 changes, 2 need a decision" would say less
+    // than what they are.
+    problems
+      ? `${formatCount(problems, 'problem track')} ${problems === 1 ? 'needs' : 'need'} a decision`
+      : changes
+        ? `${formatCount(changes, 'change')}, ${decide === 0 ? 'none need' : decide === 1 ? '1 needs' : `${decide} need`} a decision`
+        : '',
     byHand ? `${formatCount(byHand, 'removal')} for the person to make in Apple Music` : '',
   ]
     .filter(Boolean)
@@ -288,7 +302,9 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         severity: 'warning',
         actor: 'user',
         ...about,
-        message: `“${pair.name}” has ${reviewSummary(plan)}.`,
+        message: problemsOnly(plan)
+          ? `In “${pair.name}”, ${reviewSummary(plan)}.`
+          : `“${pair.name}” has ${reviewSummary(plan)}.`,
         next: `Show the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide${needsSwitch}.`,
       })
     else if (changes > 0)

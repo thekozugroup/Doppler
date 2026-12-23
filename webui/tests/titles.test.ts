@@ -1059,7 +1059,6 @@ test('the artist’s own channel is the artist, whatever suffix the service gave
     ['Coldplay - Reverb', 'Coldplay Official', 'Coldplay', 'Reverb'],
     ['Billie Eilish - Interlude', 'BillieEilishVEVO', 'Billie Eilish', 'Interlude'],
     ['Artist - Part 2', 'ArtistVEVO', 'Artist', 'Part 2'],
-    ['Artist - Unplugged', 'Artist - Topic', 'Artist', 'Unplugged'],
   ]) {
     const [readArtist, readTitle] = read(title, channel)
     assert.equal(readArtist, artist, title)
@@ -1141,4 +1140,101 @@ test('the sharp and flat of a key, and a plus that ends a word, are part of the 
   // "×" joins two artists like "x".
   assert.deepEqual(artistSet('Kanye West × Kid Cudi'), ['kanye west', 'kid cudi'])
   assert.equal(sameArtist('Kanye West × Kid Cudi', 'Kanye West'), true)
+})
+
+// --- Round 8 ---------------------------------------------------------------------
+
+test('a title on an art-track channel is never split into artist and song', async () => {
+  const { youtubeTrack } = await import('../lib/bridge/providers.ts')
+  const read = (title: string, channelTitle: string) => {
+    const track = youtubeTrack({ id: 'v', snippet: { title, channelTitle } })
+    return [track.artist, track.title]
+  }
+  // "Artist - Topic" is the channel the service makes for an artist's
+  // releases. Its titles are track titles, so the dash is part of the title.
+  for (const [title, channel] of [
+    ['Blue Monday - 2011 Total Version', 'New Order - Topic'],
+    ['Piano Sonata No. 14 - I. Adagio sostenuto', 'Ludwig van Beethoven - Topic'],
+    ['Wait - The Whisper Song', 'Ying Yang Twins - Topic'],
+    ['Song - Taylor’s Version', 'Taylor Swift - Topic'],
+    ['Song - Part Two', 'Artist - Topic'],
+    ['Song - feat. Guest', 'Artist - Topic'],
+    ['Song - 7" Version', 'Artist - Topic'],
+    ['Song - From the Vault', 'Artist - Topic'],
+    // A song named after the band: the left part is the title, not the artist.
+    ['Bad Company - 2015 Remaster', 'Bad Company - Topic'],
+    ['Artist - Unplugged', 'Artist - Topic'],
+  ])
+    assert.deepEqual(read(title, channel), [channel.replace(' - Topic', ''), title], title)
+  // The uploader's own channel is still read as before.
+  assert.deepEqual(read('New Order - Blue Monday', 'New Order'), ['New Order', 'Blue Monday'])
+  assert.deepEqual(read('Artist - Unplugged', 'Artist'), ['Artist', 'Unplugged'])
+})
+
+test('the channel is compared with the artist as the matcher compares names', async () => {
+  const { youtubeTrack } = await import('../lib/bridge/providers.ts')
+  const read = (title: string, channelTitle: string) => {
+    const track = youtubeTrack({ id: 'v', snippet: { title, channelTitle } })
+    return [track.artist, track.title]
+  }
+  // The right-hand part reads like a version note, so only the channel says
+  // that the left-hand part is the artist.
+  for (const [title, channel, artist, song] of [
+    ['Beyoncé - Live', 'beyonceVEVO', 'Beyoncé', 'Live'],
+    ['P!nk - Remix', 'PinkVEVO', 'P!nk', 'Remix'],
+    ['Ke$ha - Acoustic', 'KeshaVEVO', 'Ke$ha', 'Acoustic'],
+    ['Sigur Rós - Live', 'Sigur Ros Official', 'Sigur Rós', 'Live'],
+    ['AC/DC - Live', 'acdcVEVO', 'AC/DC', 'Live'],
+    ['Guns N’ Roses - Live', 'GunsNRosesVEVO', 'Guns N’ Roses', 'Live'],
+  ])
+    assert.deepEqual(read(title, channel), [artist, song], title)
+  // Another name stays another name, and nothing matches an empty one.
+  assert.deepEqual(read('Beyond - Live', 'beyonceVEVO'), ['beyonceVEVO', 'Beyond - Live'])
+  assert.deepEqual(read('A - Live', 'A Official Official'), ['A Official Official', 'A - Live'])
+  assert.deepEqual(read('!!! - Live', '???'), ['???', '!!! - Live'])
+})
+
+test('"Part" and "Pt" are a part number only where nothing else can be meant', () => {
+  // Glued to letters, they are a word.
+  for (const title of ['PTX', 'Parti', 'Je suis parti', 'Partx', 'Ptv', 'Partone'])
+    assert.equal(titleKey(title), title.toLowerCase(), title)
+  assert.notEqual(titleKey('PTX'), titleKey('Part 10'))
+  assert.equal(isVersionNote('parti'), false)
+  assert.equal(isVersionNote('Part II'), true)
+  assert.equal(isVersionNote('Pt.II'), true)
+  // Digits may be glued; a dot is enough before letters.
+  for (const [a, b] of [
+    ['Song Pt2', 'Song Part 2'],
+    ['Song Part2', 'Song Pt. 2'],
+    ['Song Pt.II', 'Song Part 2'],
+    ['Song PT II', 'Song Part 2'],
+    ['Part VI', 'Part Vi'],
+    ['Part Three: The End', 'Pt. 3: The End'],
+    ['Song (Pt. II) [Remastered]', 'Song Part Two'],
+    ['Tubular Bells, Pt. I', 'Tubular Bells (Part One)'],
+    // "Pt." opens a subtitle, so the number is one although words follow.
+    ['Song, Pt. I Live', 'Song, Pt. 1 Live'],
+  ])
+    assert.equal(titleKey(a), titleKey(b), `${a} / ${b}`)
+  // A sentence stays a sentence: the number is not rewritten when words follow.
+  for (const [a, b] of [
+    ['Part I Believe', 'Part 1 Believe'],
+    ['The Part I Play', 'The Part 1 Play'],
+    ['Best Part I Ever Had', 'Best Part 1 Ever Had'],
+    ['My Part One Love', 'My Part 1 Love'],
+    ['Tear Me A Part One Day', 'Tear Me A Part 1 Day'],
+    ['The Best Part V Mix', 'The Best Part 5 Mix'],
+    ['Part X-Ray', 'Part 10-Ray'],
+    ['Song Part I', 'Song Part I’m'],
+  ])
+    assert.notEqual(titleKey(a), titleKey(b), `${a} / ${b}`)
+})
+
+test('every plus of a run is part of the title', () => {
+  assert.notEqual(titleKey('C++'), titleKey('C'))
+  assert.notEqual(titleKey('C++'), titleKey('C+'))
+  assert.notEqual(titleKey('A++'), titleKey('A+'))
+  assert.equal(titleKey('C++'), 'c plus plus')
+  assert.equal(titleKey('A+'), titleKey('A Plus'))
+  assert.equal(titleKey('Me + You'), titleKey('Me You'))
 })

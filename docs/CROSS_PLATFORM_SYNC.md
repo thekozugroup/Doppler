@@ -19,7 +19,10 @@ waiting for a decision, and then the last check's changes:
   changed to a different recording, and tracks already in a playlist that are
   against the library rules. **Find a replacement** searches the service;
   **Replace track** adds the chosen recording in the same position and removes
-  the old one where the service's API allows it. **Stop listing this** keeps a
+  the old one where the service's API allows it. When the chosen recording is
+  already in the playlist, that entry is kept and linked, nothing is added,
+  and the old one is removed (YouTube Music) or, when Apple Music is the
+  playlist copied to, listed for you to remove by hand. **Stop listing this** keeps a
   problem track as it is and no longer reports it.
 
 To undo **Never add**, **Keep this recording** or **Stop listing this**, open
@@ -251,7 +254,7 @@ with a rate limit or a server error are not counted against the estimate.
 
 | Copy from → copy to | Add tracks | Remove tracks | Replace a track |
 | --- | --- | --- | --- |
-| Apple Music → YouTube Music | Yes | Yes | In place on YouTube; on Apple the replacement is appended and the old track is removed by hand: until you remove it, it is listed under removals and is no longer a problem to decide |
+| Apple Music → YouTube Music | Yes | Yes | In place on YouTube; on Apple the replacement is appended and the old track is removed by hand. When Apple Music is the playlist copied to, it is listed under "Remove these yourself in Apple Music" until you remove it and is no longer a problem to decide. When Apple Music is the playlist copied from, it is no longer listed anywhere: remove it straight away |
 | YouTube Music → Apple Music | Yes | Manual: Apple's public API has no playlist-track removal endpoint | As above |
 
 When Apple Music is copied to, choose **Additions only** for uninterrupted
@@ -259,7 +262,10 @@ syncing. With **Additions and removals**, the page lists the removals under
 "Remove these yourself in Apple Music". **Apply** still adds the tracks to add;
 the removals stay listed until you remove those tracks in Apple Music and
 select **Check now**. When a check has only such removals, there is nothing to
-apply.
+apply. Each removal row says why it is listed and where it is: "Replaced by
+you · Apple Music playlist, position N" or "No longer on YouTube Music · Apple
+Music playlist, position N". The old track of a replacement stays listed with
+**Additions only** too, until you remove it.
 
 The sync covers track membership, including repeated tracks. It does not rename
 playlists, synchronize artwork or descriptions, or reorder tracks; order
@@ -355,7 +361,9 @@ Numbers and signs in a title:
 A YouTube title of the form "Song - Sped Up", "Song - Unplugged",
 "Song - Reprise" or 'Song - From "Movie"' is read as the song and its version,
 with the channel as the artist. The same version words are used as for
-comparing titles.
+comparing titles. A YouTube "Topic" channel title is never split at a dash:
+"Blue Monday - 2011 Total Version" on "New Order - Topic" is the song "Blue
+Monday - 2011 Total Version" by New Order.
 
 When an automatic run applies nothing because every track to add waits for
 you, Activity says so once, for example "Nothing applied: 2 to decide, 1
