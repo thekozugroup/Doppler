@@ -1,5 +1,5 @@
-// The verifier model: any OpenAI-compatible chat endpoint, asked one narrow
-// question — is this recording the original release?
+// The decision model: any OpenAI-compatible chat endpoint, asked one narrow
+// question — does this recording follow the library rules?
 //
 // The model never touches a playlist. It can raise doubt, confirm a recording,
 // or point at one of the candidates the music service already returned. It
@@ -9,6 +9,7 @@ import path from 'node:path'
 import fs from 'node:fs/promises'
 import { atomicWriteJson } from '../fsx.ts'
 import { BRIDGE_DIR } from './storage.ts'
+import { DEFAULT_RULES, rulesPrompt, type Rules } from './rules.ts'
 import type { Track, Verdict } from './types.ts'
 
 export interface AiPreset {
@@ -28,6 +29,12 @@ export const AI_PRESETS: AiPreset[] = [
     model: 'openai/gpt-4o-mini',
   },
   { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  {
+    id: 'anthropic',
+    name: 'Anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    model: 'claude-haiku-5-5',
+  },
   {
     id: 'gemini',
     name: 'Google Gemini',
@@ -52,6 +59,7 @@ export const AI_PRESETS: AiPreset[] = [
     baseUrl: 'https://api.mistral.ai/v1',
     model: 'mistral-small-latest',
   },
+  { id: 'xai', name: 'xAI', baseUrl: 'https://api.x.ai/v1', model: '' },
   {
     id: 'deepseek',
     name: 'DeepSeek',
@@ -107,7 +115,7 @@ export async function readAi(): Promise<AiConfig> {
     }
   } catch {
     // A missing or unreadable file means "not set up", never a crash: the
-    // verifier is optional and the rules still run without it.
+    // model is optional and the built-in checks still run without it.
     return { ...EMPTY }
   }
 }
@@ -142,10 +150,10 @@ export async function saveAi(input: Partial<AiConfig> & { clearKey?: boolean }):
     apiKey: input.clearKey ? '' : input.apiKey?.trim() || current.apiKey,
   }
   // A saved key belongs to the endpoint it was saved for. Pointing the
-  // verifier somewhere else must not send that key along.
+  // model somewhere else must not send that key along.
   if (next.baseUrl !== current.baseUrl && !input.apiKey?.trim()) next.apiKey = ''
   if (next.enabled && (!next.baseUrl || !next.model))
-    throw new Error('Enter a base URL and a model before turning the verifier model on.')
+    throw new Error('Enter a base URL and a model before turning the decision model on.')
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
   await atomicWriteJson(AI_FILE, next, 0o600)
   return next
@@ -273,11 +281,16 @@ export async function testAi(config: AiConfig): Promise<string> {
     : `Connected, but ${config.model} did not flag a known compilation track. Consider a stronger model.`
 }
 
-const SYSTEM = `You verify that songs in a playlist are the ORIGINAL release: the original studio recording, by the original artist, on the album (or single) it first appeared on, with that original release year.
-Not original: compilations, greatest hits, best-of sets, various-artists collections, soundtracks that merely reuse the song, live recordings, remixes, DJ mixes, covers, tributes, karaoke, re-recordings (including "Taylor's Version" style), demos, sped-up or slowed edits.
-Still original: remasters and deluxe/expanded reissues of the original album, the single or radio edit released at the time, and the version that was itself the hit single.
-You are given items. Each has the recording being checked and may have numbered candidates from the same music service.
-Reply with JSON only: {"results":[{"n":<item number>,"original":true|false,"confidence":<0..1>,"issues":[<short reasons, empty if original>],"originalAlbum":<string or null>,"originalYear":<number or null>,"pick":<candidate number that is the original release, or null>}]}
+export const systemPrompt = (
+  rules: Rules,
+) => `You check the recordings in a music library against its owner's rules.
+
+${rulesPrompt(rules)}
+
+You are given items. Each has the recording being checked and may have numbered candidates: other recordings from the same music service that may be the same song.
+Reply with JSON only: {"results":[{"n":<item number>,"ok":true|false,"confidence":<0..1>,"issues":[<short reasons, each naming the rule broken; empty if ok>],"originalAlbum":<the album or single the song first appeared on, or null>,"originalYear":<the year the song first came out, or null>,"pick":<number of the candidate to use instead, or null>}]}
+"ok" is about the recording being checked, not about the candidates.
+Give "pick" only when candidates are listed and one of them is the same song and follows every rule; prefer the earliest original release. Otherwise use null.
 Be conservative: if you do not recognise the song, use confidence below 0.5. Never invent albums or years you are unsure of; use null.`
 
 const describe = (track: Track) =>
@@ -294,7 +307,7 @@ export interface AiItem {
   candidates: Track[]
 }
 export interface AiResult extends Verdict {
-  /** Index into the item's candidates the model says is the original. */
+  /** Index into the item's candidates the model would use instead. */
   pick?: number
 }
 const CONFIDENT = 0.7
@@ -307,7 +320,9 @@ const BATCH = 15
 export async function verifyTracks(
   items: AiItem[],
   config: AiConfig,
+  rules: Rules = DEFAULT_RULES,
 ): Promise<Array<AiResult | undefined>> {
+  const system = systemPrompt(rules)
   const results: Array<AiResult | undefined> = new Array(items.length).fill(undefined)
   for (let offset = 0; offset < items.length; offset += BATCH) {
     const batch = items.slice(offset, offset + BATCH)
@@ -319,14 +334,16 @@ export async function verifyTracks(
         return `item ${index + 1}: ${describe(item.track)}${candidates ? `\n${candidates}` : ''}`
       })
       .join('\n')
-    const reply = (await chat(config, SYSTEM, prompt)) as { results?: unknown } | null
+    const reply = (await chat(config, system, prompt)) as { results?: unknown } | null
     if (!reply || !Array.isArray(reply.results)) continue
     for (const raw of reply.results as Array<Record<string, unknown>>) {
       if (!raw || typeof raw !== 'object') continue
       const n = Number(raw.n)
       const item = batch[n - 1]
       if (!Number.isInteger(n) || !item) continue
-      if (typeof raw.original !== 'boolean') continue
+      // "original" is what earlier versions of the prompt asked for.
+      const ok = typeof raw.ok === 'boolean' ? raw.ok : raw.original
+      if (typeof ok !== 'boolean') continue
       const confidence = Number(raw.confidence)
       if (!Number.isFinite(confidence) || confidence < CONFIDENT) continue
       const issues = Array.isArray(raw.issues)
@@ -338,9 +355,9 @@ export async function verifyTracks(
       const year = Number(raw.originalYear)
       const pick = Number(raw.pick)
       results[offset + n - 1] = {
-        status: raw.original ? 'verified' : 'suspect',
+        status: ok ? 'verified' : 'suspect',
         by: 'model',
-        issues: raw.original ? [] : issues.length ? issues : ['Not the original release'],
+        issues: ok ? [] : issues.length ? issues : ['Breaks a library rule'],
         originalAlbum:
           typeof raw.originalAlbum === 'string' ? raw.originalAlbum.slice(0, 200) : undefined,
         originalYear: Number.isInteger(year) && year >= 1880 && year <= 2200 ? year : undefined,

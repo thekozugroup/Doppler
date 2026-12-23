@@ -3,7 +3,7 @@ import { additionReady } from './bridge/types.ts'
 
 /*
  * One row per track across the two playlists of a pair, with what a sync
- * would do about it. The line view and the track list are both drawn from
+ * would do about it. The track list and its legend are drawn from
  * these rows, so they cannot disagree.
  */
 export type SongState =

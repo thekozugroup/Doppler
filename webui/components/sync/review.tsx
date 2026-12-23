@@ -4,6 +4,7 @@ import * as React from 'react'
 import { Artwork } from '@/components/artwork'
 import { ArrowRight, Spinner, WarningTriangle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -42,8 +43,8 @@ const ISSUE_GROUPS: Array<{ kind: Issue['kind']; title: string; help: string }> 
   },
   {
     kind: 'not-original',
-    title: 'Not the original release',
-    help: 'Already in a playlist, but flagged as a compilation, remix, live version, cover or re-recording.',
+    title: 'Flagged by your rules',
+    help: 'Already in a playlist, but against your library rules. Where a recording that follows them was found, it is suggested as the replacement. The rules are in Settings.',
   },
 ]
 
@@ -52,7 +53,10 @@ export interface ReviewHandlers {
   onChoose(match: Match, index: number, targetId: string): void
   onAccept(match: Match, index: number): void
   onSkip(match: Match, index: number): void
-  onFind(issue: Issue): void
+  /** With `query`, search for those words; without, for the entry itself. */
+  onFind(issue: Issue, query?: string): void
+  /** Search again for the recording an addition should use. */
+  onSearch(match: Match, index: number, query?: string): void
   onKeep(issue: Issue): void
   onRepair(issue: Issue, targetId: string): void
 }
@@ -62,14 +66,81 @@ const For = ({ title }: { title?: string }) => (
   <span className="sr-only">: {title || 'this entry'}</span>
 )
 
+/**
+ * A search of the service for one row: closed, a single quiet button; open, a
+ * field for a song, artist or album. Searching with the field empty looks
+ * for the track itself again, more widely.
+ */
+function RowSearch({
+  label,
+  title,
+  service,
+  busy,
+  pending,
+  onSearch,
+}: {
+  label: string
+  title?: string
+  service: string
+  busy: boolean
+  pending: boolean
+  onSearch(query?: string): void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [query, setQuery] = React.useState('')
+  const id = React.useId()
+  if (!open)
+    return (
+      <Button size="sm" variant="ghost" busy={busy} onClick={() => setOpen(true)}>
+        {label}
+        <For title={title} />
+      </Button>
+    )
+  return (
+    <form
+      className="review-search"
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onSearch(query.trim() || undefined)
+      }}
+    >
+      <label htmlFor={id} className="review-label">
+        Search <span translate="no">{service}</span>
+        <For title={title} />
+      </label>
+      <Input
+        id={id}
+        value={query}
+        autoFocus
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Song, artist or album"
+        autoComplete="off"
+        maxLength={200}
+        aria-describedby={`${id}-help`}
+      />
+      <Button type="submit" size="sm" variant="secondary" busy={busy} pending={pending}>
+        {pending ? 'Searching…' : 'Search'}
+      </Button>
+      <p id={`${id}-help`} className="form-help basis-full">
+        Leave it empty to search for this track again, more widely. What is found is added to the
+        list above.
+      </p>
+    </form>
+  )
+}
+
 function Addition({
   match,
   index,
+  service,
   busy,
   handlers,
 }: {
   match: Match
   index: number
+  /** The service the recording is added to, which is the one searched. */
+  service: string
   /** The action in progress, if any. Row actions are named `kind:row`. */
   busy: string
   handlers: ReviewHandlers
@@ -99,7 +170,9 @@ function Addition({
             <WarningTriangle />
             {match.candidates.length
               ? 'Several recordings fit. Choose the right one.'
-              : 'No matching recording was found. Skip this track, or correct its title on the leading service and select Check now.'}
+              : match.reason?.startsWith('Not searched')
+                ? 'Not searched for yet: today’s search allowance is used up. The next check after it resets searches for it.'
+                : 'No matching recording was found. Search for it by another name, or skip this track.'}
           </p>
         )}
         <div className="review-actions">
@@ -160,6 +233,14 @@ function Addition({
             {busy === `skip:${index}` ? 'Skipping…' : 'Skip track'}
             <For title={match.source.title} />
           </Button>
+          <RowSearch
+            label="Search for another"
+            title={match.source.title}
+            service={service}
+            busy={working}
+            pending={busy === `search:${index}`}
+            onSearch={(query) => handlers.onSearch(match, index, query)}
+          />
         </div>
       </div>
     </li>
@@ -177,8 +258,16 @@ function Problem({
   busy: string
   handlers: ReviewHandlers
 }) {
-  const [choice, setChoice] = React.useState('')
+  // The suggested recording starts out chosen. Nothing is replaced until
+  // Replace entry is pressed.
+  const [choice, setChoice] = React.useState(issue.suggestedId || '')
   const [unchosen, setUnchosen] = React.useState(false)
+  const suggested = issue.suggestedId
+  React.useEffect(() => {
+    setChoice((current) =>
+      issue.candidates.some((candidate) => candidate.id === current) ? current : suggested || '',
+    )
+  }, [suggested, issue.candidates])
   const working = Boolean(busy)
   // Once any action runs, the reminder to choose first is out of date.
   React.useEffect(() => {
@@ -233,6 +322,7 @@ function Problem({
                     {issue.candidates.map((candidate) => (
                       <SelectItem key={candidate.id} value={candidate.id}>
                         {candidateLabel(candidate)}
+                        {candidate.id === suggested ? ' · Suggested' : ''}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -256,8 +346,7 @@ function Problem({
             ) : (
               <p className="track-meta basis-full">
                 No other recording was found on <span translate="no">{providerName(service)}</span>.
-                Replace the entry yourself in <span translate="no">{providerName(service)}</span>,
-                or keep it as it is.
+                Search by another name, or keep the entry as it is.
               </p>
             )
           ) : known ? (
@@ -273,8 +362,8 @@ function Problem({
             </Button>
           ) : (
             <p className="track-meta basis-full">
-              Its title is not known, so a replacement cannot be searched for. Remove the entry
-              yourself in <span translate="no">{providerName(service)}</span>, or keep it as it is.
+              Its title is not known. Search for the recording that belongs here by name, or keep
+              the entry as it is.
             </p>
           )}
           {/* Keeping stops the entry being reported. The playlists are not changed. */}
@@ -288,6 +377,17 @@ function Problem({
             {busy === `keep:${issue.id}` ? 'Keeping…' : 'Keep as it is'}
             <For title={known?.title} />
           </Button>
+          {issue.searched || !known ? (
+            <RowSearch
+              label="Search by name"
+              title={known?.title}
+              service={providerName(service)}
+              busy={working}
+              // The first search of an entry has its own button, which shows the same progress.
+              pending={busy === `find:${issue.id}`}
+              onSearch={(query) => handlers.onFind(issue, query)}
+            />
+          ) : null}
         </div>
       </div>
     </li>
@@ -435,8 +535,16 @@ export function Review({
         ) : null}
         {plan.verifierError ? (
           <p className="inline-note">
-            The verifier model was not used for this check, so only the built-in rules ran.{' '}
+            The decision model was not used for this check, so only the built-in checks ran.{' '}
             {plan.verifierError}
+          </p>
+        ) : null}
+        {plan.searchLimited ? (
+          <p className="inline-note">
+            {formatCount(plan.searchLimited, 'track')} could not be searched for: today’s search
+            allowance on <span translate="no">{destination}</span> is used up. It resets at midnight
+            Pacific time, and the next check after that searches for{' '}
+            {plan.searchLimited === 1 ? 'it' : 'them'}.
           </p>
         ) : null}
         {note ? <p className="inline-note">{note}</p> : null}
@@ -468,6 +576,7 @@ export function Review({
                   key={`${match.source.id}-${index}`}
                   match={match}
                   index={index}
+                  service={destination}
                   busy={rowBusy}
                   handlers={rowHandlers}
                 />

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { eraIssues, rankByEra } from './era.ts'
+import { DEFAULT_RULES, type Rules } from './rules.ts'
 import type { Match, Track } from './types.ts'
 
 export function normalize(value: string): string {
@@ -57,7 +58,12 @@ export function scoreMatch(source: Track, candidate: Track): number {
     return 0.5
   return 0.95
 }
-export function chooseMatch(source: Track, candidates: Track[]): Match {
+export function chooseMatch(
+  source: Track,
+  candidates: Track[],
+  rules: Rules = DEFAULT_RULES,
+  keep = 8,
+): Match {
   const scored = candidates.map((track) => ({
     track,
     score: scoreMatch(source, track),
@@ -65,7 +71,10 @@ export function chooseMatch(source: Track, candidates: Track[]): Match {
   const best = Math.max(0, ...scored.map((item) => item.score))
   // Among equally good matches the original release goes first. The same
   // recording is often sold on its album and again on several compilations.
-  const top = rankByEra(scored.filter((item) => best - item.score < 0.1).map((item) => item.track))
+  const top = rankByEra(
+    scored.filter((item) => best - item.score < 0.1).map((item) => item.track),
+    rules,
+  )
   const rest = scored
     .filter((item) => best - item.score >= 0.1)
     .sort((a, b) => b.score - a.score)
@@ -75,7 +84,7 @@ export function chooseMatch(source: Track, candidates: Track[]): Match {
   else if (best >= 0.9 && top.length > 1) {
     // A tie is only broken when exactly one candidate passes the rules, or
     // the passing ones are told apart by a known earlier release date.
-    const clean = top.filter((track) => !eraIssues(track).length)
+    const clean = top.filter((track) => !eraIssues(track, rules).length)
     if (clean.length === 1) target = clean[0]
     else if (
       clean.length > 1 &&
@@ -88,7 +97,7 @@ export function chooseMatch(source: Track, candidates: Track[]): Match {
   return {
     source,
     target,
-    candidates: [...top, ...rest].slice(0, 6),
+    candidates: [...top, ...rest].slice(0, keep),
     reason: target
       ? undefined
       : candidates.length

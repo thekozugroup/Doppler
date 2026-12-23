@@ -38,6 +38,12 @@ class FakeProvider implements MusicProvider {
   removed: string[] = []
   failAdd = false
   canRemove = true
+  freeSearch = false
+  texts: string[] = []
+  async searchText(query: string) {
+    this.texts.push(query)
+    return this.catalog.filter((t) => query.toLowerCase().includes(t.title.toLowerCase()))
+  }
   constructor(records: Track[], catalog: Track[] = []) {
     this.records = records
     this.catalog = catalog

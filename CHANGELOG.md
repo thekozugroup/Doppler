@@ -4,6 +4,24 @@
 
 ### Changed
 
+- **Library rules replace the fixed original-release check.** Settings has a
+  Library rules dialog: a preset to start from, a switch per kind of recording
+  (compilation, live, remix, cover, re-recording, demo, instrumental,
+  alternate arrangement, altered audio, clean edit), a year range, blocked
+  words, and rules in your own words for the model. The default is the same
+  as before. Saving new rules discards pending previews and remembered model
+  verdicts.
+- **The verifier model is now the decision model.** It is told your rules,
+  including the ones in your own words, and suggests the replacement for a
+  flagged recording. Presets added for Anthropic and xAI.
+- **Wider search.** Apple Music is searched by ISRC, by title and artist, and
+  by the title without its version notes, and results carry Apple's own
+  compilation and clean-edit marks. YouTube Music returns ten results per
+  search. Reads that fail in transit or with a server error are tried once
+  more; writes never are.
+- **The line picture beside a synced playlist's name is removed.** The
+  coloured marks on the track rows and the legend above them stay.
+
 - **Three tabs: Playlists, Activity, Settings.** The home page lists every
   playlist as one card with its cover, where it lives, its track count and one
   status. A sync pair and the download of its Apple Music playlist are one
@@ -14,14 +32,25 @@
   covers, then the changes and problems of the last check, one list per kind,
   with the decision buttons in the same place on every row. Review and Compare
   are no longer dialogs.
-- **Line view.** Beside the name of a synced playlist, both services are drawn
-  as two small squares of thin lines, one per track: grey for the same on
-  both, yellow for a track waiting for a decision, green to add, red to
-  remove, a broken line for a track on one service only. A legend above the
-  track list gives the counts in words.
+- **Track states.** Each row of a synced playlist's track list carries a
+  coloured mark: grey for the same on both, yellow for a track waiting for a
+  decision, green to add, red to remove. A legend above the list gives the
+  counts in words.
 
 ### Added
 
+- **Search in the review.** Every track to add has **Search for another**, and
+  every problem entry **Search by name**: type a song, artist or album, and
+  the results join the list of recordings to choose from.
+- **Suggested replacements.** A flagged entry on Apple Music arrives with a
+  recording that follows the rules already chosen as Suggested. Nothing is
+  replaced until you select Replace entry.
+- **YouTube request budget.** The app counts the YouTube Data API units it
+  uses, shows the searches left today in Settings, and stops searching 500
+  units short of the allowance. Tracks it could not search for are listed and
+  searched after the reset. `YOUTUBE_DAILY_QUOTA` sets the allowance.
+- **MCP tools** `search_recordings`, `search_service`, `get_rules` and
+  `set_rules`; `find_replacements` takes a `query`.
 - **MCP for agents.** `POST /api/mcp` is a Model Context Protocol endpoint
   (Streamable HTTP, JSON answers, no session). An agent can read the system
   status and its open issues (downloader offline, cookies missing, expired or
@@ -37,7 +66,7 @@
 - **Motion.** A playlist's cover grows from its card into the head of its
   page and back (view transitions, where the browser has them). The Saved
   note in Settings draws a check. The theme icon and button spinners
-  crossfade with a short blur. The line view is revealed with a wipe. All of
+  crossfade with a short blur. All of
   it is off when the system asks for reduced motion.
 - **Cover art.** Playlist and track covers are read from Apple Music and
   YouTube Music and loaded from their image hosts, which the content security

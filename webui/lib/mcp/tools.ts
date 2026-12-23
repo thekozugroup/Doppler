@@ -7,10 +7,22 @@ import {
   previewPair,
   repairIssue,
   resolveMatch,
+  searchMatch,
   skipMatch,
 } from '../bridge/engine.ts'
 import { explain } from '../bridge/errors.ts'
-import { readCredentials, readState } from '../bridge/storage.ts'
+import { eraIssues } from '../bridge/era.ts'
+import { providerFor } from '../bridge/providers.ts'
+import { describeRules, RULE_INFO } from '../bridge/rules.ts'
+import {
+  locked,
+  readCredentials,
+  readQuota,
+  readRules,
+  readState,
+  saveRules,
+  saveState,
+} from '../bridge/storage.ts'
 import {
   additionReady,
   otherProvider,
@@ -34,7 +46,8 @@ import type { ToolDefinition, ToolResult } from './rpc.ts'
 export const INSTRUCTIONS = [
   'Gamdl downloads Apple Music playlists and keeps playlists the same on Apple Music and YouTube Music.',
   'Start with get_status: it lists everything that is wrong or waiting, and says for each item whether you can act on it or only the person can.',
-  'You may check and retry on your own: check_sync, check_downloads, find_replacements and read_log change nothing on the music services.',
+  'You may check, search and retry on your own: check_sync, check_downloads, find_replacements, search_recordings, search_service and read_log change nothing on the music services. Searching YouTube Music uses a small daily allowance (get_status shows it), so search there only for tracks that need it.',
+  'The person’s library rules (get_rules) say which recordings are allowed. When a recording is flagged, look for one that follows the rules and propose it; the person approves.',
   'decide and apply_changes change what will be, or is, in the person’s playlists. Before calling either, show the person the exact change and wait for their approval in the conversation. Never choose for them.',
   'Sign-ins cannot be fixed from here. When one is missing or expired, tell the person which one and where in Settings to renew it.',
 ].join(' ')
@@ -106,12 +119,76 @@ export const TOOLS: ToolDefinition[] = [
     name: 'find_replacements',
     title: 'Search for replacements',
     description:
-      'Searches the service for other recordings that could replace a problem entry, and stores them on the plan as candidates. It changes no playlist. Uses search quota, so call it for entries the person wants to fix.',
-    inputSchema: obj({ plan_id: { type: 'string' }, issue_id: { type: 'string' } }, [
-      'plan_id',
-      'issue_id',
-    ]),
+      'Searches the service for other recordings that could replace a problem entry, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead (for example the song with its original album) and keeps the earlier candidates.',
+    inputSchema: obj(
+      {
+        plan_id: { type: 'string' },
+        issue_id: { type: 'string' },
+        query: { type: 'string', description: 'Optional words to search for.' },
+      },
+      ['plan_id', 'issue_id'],
+    ),
     annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'search_recordings',
+    title: 'Search for the recording to add',
+    description:
+      'Searches the following service again for the recording a track to add should use, and adds the results to its candidates. Without query it runs a wider search for the track; with query it searches for those words. It changes no playlist and leaves the chosen recording as it is. Returns a new plan_id.',
+    inputSchema: obj(
+      {
+        plan_id: { type: 'string' },
+        source_id: { type: 'string' },
+        query: { type: 'string', description: 'Optional words to search for.' },
+      },
+      ['plan_id', 'source_id'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'search_service',
+    title: 'Search Apple Music or YouTube Music',
+    description:
+      'Searches a service’s catalogue for words and returns the recordings found, each with album, release date and the library rules it breaks (rule_issues, empty when none). Read-only. On YouTube Music each call uses 100 units of the daily allowance.',
+    inputSchema: obj(
+      {
+        service: { type: 'string', enum: ['apple_music', 'youtube_music'] },
+        query: { type: 'string' },
+      },
+      ['service', 'query'],
+    ),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  {
+    name: 'get_rules',
+    title: 'Read the library rules',
+    description:
+      'The rules that decide which recordings are flagged: which kinds of recording are flagged or allowed, the release-year range, blocked words, and the rules the person wrote in their own words for the decision model.',
+    inputSchema: obj({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'set_rules',
+    title: 'Change the library rules',
+    description:
+      'Replaces the library rules with the given ones. Pass the whole object as get_rules returns it under `rules`. Call only after the person approved the new rules. Refused unless agents are allowed to make changes in Settings. Pending changes are discarded, so call check_sync afterwards.',
+    inputSchema: obj(
+      {
+        rules: {
+          type: 'object',
+          properties: {
+            flag: { type: 'object', description: 'Rule id to true (flag) or false (allow).' },
+            yearFrom: { type: ['integer', 'null'] },
+            yearTo: { type: ['integer', 'null'] },
+            blocked: { type: 'array', items: { type: 'string' } },
+            custom: { type: 'array', items: { type: 'string' } },
+          },
+        },
+        approved_by_user: APPROVED,
+      },
+      ['rules', 'approved_by_user'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: true },
   },
   {
     name: 'decide',
@@ -202,7 +279,10 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now()) {
       plan.removalsHeld
         ? 'Removals are held back: an unavailable entry on the leading playlist could not be identified.'
         : '',
-      plan.verifierError ? `The verifier model was not used: ${plan.verifierError}` : '',
+      plan.verifierError ? `The decision model was not used: ${plan.verifierError}` : '',
+      plan.searchLimited
+        ? `${plan.searchLimited} of the tracks to add were not searched for: the service’s daily search allowance is used up. A later check searches for them.`
+        : '',
       plan.error || '',
     ].filter(Boolean),
     unchanged: plan.unchanged,
@@ -211,6 +291,7 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now()) {
       track: track(match.source),
       add_to: following,
       matched_recording: track(match.target),
+      chosen_by_decision_model: match.pickedByModel || undefined,
       candidates: match.candidates.map(track),
       verdict: match.verdict && {
         status: match.verdict.status,
@@ -240,10 +321,11 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now()) {
       verdict_issues: issue.verdict?.issues,
       searched: Boolean(issue.searched),
       candidates: issue.candidates.map(track),
+      suggested_target_id: issue.suggestedId,
       decisions: [
         'keep_entry',
         ...(issue.candidates.length ? ['replace_entry'] : []),
-        ...(!issue.searched && (issue.was || issue.now) ? ['find_replacements (tool)'] : []),
+        'find_replacements (tool)',
       ],
     })),
   }
@@ -279,6 +361,21 @@ async function afterChange(plan: Plan) {
   return pair ? describePlan(pair, plan) : { plan_id: plan.id }
 }
 
+async function rulesView() {
+  const rules = await readRules()
+  return {
+    summary: describeRules(rules),
+    rules,
+    kinds: RULE_INFO.map((rule) => ({
+      id: rule.id,
+      name: rule.name,
+      means: rule.hint,
+      flagged: rules.flag[rule.id],
+    })),
+    note: 'Rules in `custom` are applied by the decision model only. The built-in checks apply the kinds, the year range and the blocked words.',
+  }
+}
+
 export async function callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
   try {
     switch (name) {
@@ -312,7 +409,13 @@ export async function callTool(name: string, args: Record<string, unknown>): Pro
             apple_music_sync: { how: 'MusicKit authorization', connected: o.connections.apple },
             youtube_music_sync: { how: 'Google sign-in (OAuth)', connected: o.connections.youtube },
           },
-          verifier_model: aiStatus(o.ai).enabled ? aiStatus(o.ai).model : null,
+          decision_model: aiStatus(o.ai).enabled ? aiStatus(o.ai).model : null,
+          library_rules: describeRules(await readRules()),
+          youtube_music_requests_today: await readQuota().then((quota) => ({
+            used_estimate: quota.used,
+            daily_allowance: quota.limit,
+            one_search_costs: 100,
+          })),
           agents_may_make_changes: mcp.writes,
           playlists: o.playlists.length + o.state.pairs.length,
           issues,
@@ -387,8 +490,64 @@ export async function callTool(name: string, args: Record<string, unknown>): Pro
       }
       case 'find_replacements':
         return text(
-          await afterChange(await findReplacements(str(args.plan_id), str(args.issue_id))),
+          await afterChange(
+            await findReplacements(
+              str(args.plan_id),
+              str(args.issue_id),
+              undefined,
+              str(args.query) || undefined,
+            ),
+          ),
         )
+      case 'search_recordings':
+        return text(
+          await afterChange(
+            await searchMatch(
+              str(args.plan_id),
+              str(args.source_id),
+              undefined,
+              str(args.query) || undefined,
+            ),
+          ),
+        )
+      case 'search_service': {
+        const query = str(args.query).slice(0, 200)
+        if (!query) return refused('Give the words to search for in query.')
+        if (args.service !== 'apple_music' && args.service !== 'youtube_music')
+          return refused('service must be apple_music or youtube_music.')
+        const service = args.service === 'apple_music' ? 'apple' : 'youtube'
+        const [found, rules] = await Promise.all([
+          locked(async () => (await providerFor(service)).searchText(query)),
+          readRules(),
+        ])
+        return text({
+          service: providerName(service),
+          query,
+          recordings: found.slice(0, 15).map((item) => ({
+            ...track(item),
+            rule_issues: eraIssues(item, rules),
+          })),
+        })
+      }
+      case 'get_rules':
+        return text(await rulesView())
+      case 'set_rules': {
+        if (args.approved_by_user !== true)
+          return refused(
+            'Not done. Show the person the new rules, and call this again with approved_by_user set to true once they approve.',
+          )
+        if (!(await readMcpConfig()).writes)
+          return refused(
+            'Not done. Agents are not allowed to make changes. The person can allow it under Settings, Agents, or change the rules themselves under Settings, Library rules.',
+          )
+        await locked(async () => {
+          await saveRules(args.rules)
+          const state = await readState()
+          state.plans = state.plans.filter((plan) => plan.state !== 'pending')
+          await saveState(state)
+        })
+        return text({ saved: true, ...(await rulesView()) })
+      }
       case 'decide':
       case 'apply_changes': {
         if (args.approved_by_user !== true)

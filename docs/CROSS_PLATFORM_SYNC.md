@@ -9,11 +9,11 @@ the same check immediately. The preview has two tabs:
 
 - **Changes**: tracks to add to and remove from the following playlist. Each
   addition shows the recording that would be used and whether it passed the
-  original-release check. You can choose a different recording, keep a flagged
+  library rules. You can choose a different recording, keep a flagged
   one, or skip the track. Decisions are remembered on later checks.
 - **Problems**: entries that are no longer available, entries the service
   changed to a different recording, and entries already in a playlist that are
-  not the original release. **Find a replacement** searches the service;
+  against the library rules. **Find a replacement** searches the service;
   **Replace entry** adds the chosen recording in the same position and removes
   the old entry where the service's API allows it.
 
@@ -31,53 +31,95 @@ Each pair has an **Applying changes** option:
 | Option | What the watcher applies | What still waits for you |
 | --- | --- | --- |
 | Review everything (default) | Nothing | Everything |
-| Add verified tracks automatically | Additions with a confident match that pass the original-release check | Uncertain matches, flagged recordings, all removals |
+| Add verified tracks automatically | Additions with a confident match that pass the library rules | Uncertain matches, flagged recordings, all removals |
 | Add and remove automatically | The above, plus removals | Uncertain matches, flagged recordings, and all removals when one check would remove more than a quarter of the playlist (and more than five tracks) |
 
 Automatic applying never replaces a playlist entry and never writes to the
 leading playlist. "Add and remove" is not offered when Apple Music follows,
 because Apple's API cannot remove playlist tracks.
 
-## Original releases only
+## Library rules
 
-The aim is a playlist where every song is the recording that was released at
-the time: the original studio recording, by the original artist, on the album
-or single it first appeared on.
+The rules say what a recording has to be to belong in your playlists. Set them
+under **Settings → Sync services → Library rules → Edit**. A recording that
+breaks a rule is listed for you to decide on. Nothing is added, replaced or
+removed because of a rule alone.
 
-**Built-in rules** run on every check, with no setup. They flag:
+| Part | What it does | Needs the decision model |
+| --- | --- | --- |
+| Start from | Four presets: **Original releases only** (default), **Studio versions** (compilations allowed), **Original artist** (only covers, karaoke and altered audio flagged), **Anything** | no |
+| Flag these recordings | One switch per kind, listed below | no |
+| Released between | A first and last year. Judged by the date the service gives | no (the model also judges by the song's original year) |
+| Blocked words | Whole words or phrases in the title, artist or album | no |
+| Your own rules | Up to 20 rules in plain words, such as "No Christmas songs" | yes |
 
-| Flag | Examples |
+The kinds of recording, each with its own switch:
+
+| Kind | Examples |
 | --- | --- |
-| Compilation album | Greatest Hits, Best Of, Essentials, Anthology, NOW, Various Artists |
-| Remix | Remix, Extended Mix, Club Mix, DJ mix albums |
+| Compilation album | Greatest Hits, Best Of, Essentials, Anthology, NOW, Various Artists. On Apple Music, also any album Apple marks as a compilation |
 | Live recording | Live at…, Unplugged, session recordings, live albums |
+| Remix | Remix, Extended Mix, Club Mix, DJ mix albums |
 | Cover or karaoke | Karaoke, Tribute, "made famous by" |
 | Re-recording | Re-recorded, "Taylor's Version", "2011 Version" |
-| Alternate arrangement, demo, altered audio | Acoustic, Demo, Sped up, Slowed |
+| Demo or outtake | Demo, alternate take, rehearsal |
+| Instrumental or a cappella | Instrumental, backing track |
+| Alternate arrangement | Acoustic, stripped, piano version |
+| Altered audio | Sped up, slowed, nightcore, 8D |
+| Clean (censored) version | Off by default. "(Clean)", or a track Apple marks as clean |
 
 Remasters, deluxe reissues, radio edits and single versions are not flagged:
 they are the same recording. When a service offers the same recording on its
-album and on compilations, the album is chosen, and the earliest release date
-breaks remaining ties. If the rules cannot tell two releases apart, you choose.
+album and on compilations, the one that follows the rules is chosen, and the
+earliest release date breaks remaining ties. If two releases cannot be told
+apart, you choose.
 
-The rules read titles and album names, so they can be wrong in both
-directions. An original album with "Live" or "Hits" in its name is flagged; a
-compilation with a plain name is not. Turn the check off per pair in **Options**.
+The built-in checks read titles, album names and dates, so they can be wrong
+in both directions. An original album with "Live" or "Hits" in its name is
+flagged; a compilation with a plain name is not. A reissue can carry a later
+date than the song. Keep a wrongly flagged recording with **Keep this
+recording**, or turn the rules off for one pair in **Sync options**.
+
+Saving new rules discards pending previews and the decision model's remembered
+verdicts, so the next check of each pair judges everything under the new rules.
 
 **Release data.** Apple Music supplies album and release date for every track.
 The YouTube Data API supplies them only for label-delivered tracks (the ones
 whose description starts "Provided to YouTube by"). Other videos have a title
-and channel only, so the rules have less to work with.
+and channel only, so the checks have less to work with.
 
-### Verifier model
+## Search and replacements
+
+| Where | What is searched |
+| --- | --- |
+| A track to add | Apple Music: the recording's ISRC, then title and artist, then the title without version notes such as "(Live)". YouTube Music: artist and title, ten results |
+| A flagged entry on Apple Music | Searched during the check. The recording that follows the rules is preselected as **Suggested**; with a decision model, the model picks it |
+| A flagged entry on YouTube Music | Searched when you select **Find a replacement**, to spare the daily allowance |
+| **Search for another** / **Search by name** | Any words you type, on the service concerned. With the field empty, a wider search for the track itself |
+
+Results from a typed search join the list; they do not replace it, and the
+chosen recording stays chosen. A replacement is made only when you select
+**Replace entry**.
+
+**YouTube allowance.** Google gives each project 10,000 units a day and one
+search costs 100. The app counts what it uses (an estimate: it cannot see
+other use of the same project) and Settings shows how many searches are left.
+Searching stops 500 units short of the allowance so approved changes can still
+be written. Tracks not searched for are listed as such and are searched by the
+first check after the allowance resets at midnight Pacific time. Search results
+are kept for a week, so a track waiting for a decision does not cost a search
+on every hourly check. Set `YOUTUBE_DAILY_QUOTA` if Google raised your allowance.
+
+## Decision model
 
 A language model fills the gaps: it recognises a compilation with an innocent
-name, and clears an original album the rules flagged. In **Connections**, choose
-**Set up** next to **Verifier model**.
+name, clears an original album the checks flagged, applies the rules you wrote
+in your own words, and picks the replacement for a flagged recording. Under
+**Settings → Sync services**, choose **Set up** next to **Decision model**.
 
 | Field | Notes |
 | --- | --- |
-| Provider | Presets: OpenRouter, OpenAI, Google Gemini, Groq, Together AI, Mistral, DeepSeek, Ollama, LM Studio. **Custom endpoint** takes any URL that implements `/chat/completions`. |
+| Provider | Presets: OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, Together AI, Mistral, xAI, DeepSeek, Ollama, LM Studio. **Custom endpoint** takes any URL that implements `/chat/completions`. |
 | Base URL | Usually ends in `/v1`. For a model on the Docker host, use the host's address, not `localhost`. |
 | API key | Stored in `CONFIG_DIR/bridge/ai.json` (mode 0600). Never returned to the browser. Changing the base URL discards it. |
 | Model | A small, fast model is enough. **List models** fills suggestions from the endpoint. The preset values are starting points; model names change, so check your provider's list. |
@@ -87,17 +129,17 @@ model flagged it.
 
 What the model can and cannot do:
 
-- It receives title, artist, album, release date and duration. Nothing else
-  leaves the server, and each recording is sent once per pair; the verdict is
-  remembered.
+- It receives your rules and, per recording, title, artist, album, release
+  date and duration. Nothing else leaves the server, and each recording is
+  sent once per pair; the verdict is remembered until the rules change.
 - It can confirm a recording, flag it, or point at another candidate that the
-  music service already returned. A switched candidate must also pass the
-  rules.
+  music service already returned. A switched or suggested candidate must also
+  pass the built-in checks.
 - It cannot add a recording the service did not return, and it never writes to
   a playlist. Replies that are malformed or below 70% stated confidence are
-  ignored, and the rules stand.
-- If the endpoint fails, the check continues on rules alone and the preview
-  says so.
+  ignored, and the built-in checks stand.
+- If the endpoint fails, the check continues on the built-in checks alone and
+  the preview says so.
 - At most 60 recordings are sent per check; a large playlist is covered over
   several hourly checks.
 
@@ -236,7 +278,8 @@ The worker only needs to run for scheduled checks. Manual checks and applying
 previews work through the web UI without it. The original local-download daemon
 is independent of playlist-to-playlist sync.
 
-State, the last 100 results, account tokens, the verifier settings (`ai.json`)
+State, the last 100 results, account tokens, the decision model settings (`ai.json`), the library rules
+(`rules.json`), the YouTube request count (`quota.json`)
 and each pair's last snapshot and match history (`pairs/`) are stored under
 `CONFIG_DIR/bridge/`. Files use mode 0600; the directory uses 0700. Keep backups
 private. Disconnecting removes the local credential; revoke app access at the
@@ -250,7 +293,7 @@ UI and watcher, verify no sync operation remains, remove only
 `CONFIG_DIR/bridge/.operation-lock`, and restart. A preview left in `applying`
 state cannot be replayed; run a fresh check.
 
-The verifier model additionally needs the endpoint you configure.
+The decision model additionally needs the endpoint you configure.
 
 Required network destinations: `accounts.google.com`, `oauth2.googleapis.com`,
 `www.googleapis.com`, `api.music.apple.com`, `js-cdn.music.apple.com`, and Apple's
@@ -261,7 +304,7 @@ MusicKit authorization destinations under `music.apple.com` and `itunes.apple.co
 `npm test` includes provider-independent sync tests for matching, duplicate
 counts, preview-only reads, stale previews, sequential partial failures,
 single-use approval, private credential files and fail-closed locking, plus the
-original-release rules, automatic applying and its removal limit, withdrawn
-entries, entry replacement, the comparison, and validation of verifier replies.
-The verifier has not been run against a live endpoint in these tests. Live
+library rules, search limits, suggested replacements, automatic applying and its removal limit, withdrawn
+entries, entry replacement, the comparison, and validation of the model's replies.
+The decision model has not been run against a live endpoint in these tests. Live
 account authorization and real remote writes require your own configured accounts.

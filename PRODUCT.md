@@ -16,11 +16,13 @@ access.
   A pair can opt in to automatic applying: verified additions only, or
   additions and removals. Uncertain or flagged recordings always wait for a
   person, and automatic removals stop past a quarter of the playlist.
-- Tracks must be the original release: original recording, album, artist and
-  year. Compilations, best-ofs, remixes, live versions, covers and
-  re-recordings are flagged by built-in rules and, when configured, by a
-  verifier model on an OpenAI-compatible endpoint. The model advises; it never
-  writes to a playlist and cannot introduce a recording.
+- Tracks must follow the library rules the person sets. By default that is
+  the original release: original recording, album, artist and year, with
+  compilations, best-ofs, remixes, live versions, covers and re-recordings
+  flagged. Built-in checks apply the rules and, when configured, so does a
+  decision model on an OpenAI-compatible endpoint. The model advises and
+  suggests replacements; it never writes to a playlist and cannot introduce a
+  recording the service did not return.
 - Entries a service withdraws or swaps are reported, never treated as removals.
 - Stale previews are rejected. Failures report partial progress and require a
   fresh check rather than silently repeating writes.

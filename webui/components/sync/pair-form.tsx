@@ -418,8 +418,8 @@ export function PairForm({
                 onChange={setAuto}
                 title="Add verified tracks automatically"
               >
-                Tracks with a confident match that pass the original-release check are added as they
-                appear. Anything uncertain, and every removal, waits for you.
+                Tracks with a confident match that pass your library rules are added as they appear.
+                Anything uncertain, and every removal, waits for you.
               </Choice>
               {canAutoRemove ? (
                 <Choice<Auto>
@@ -436,11 +436,11 @@ export function PairForm({
             </fieldset>
             <div className="option-list">
               <SettingSwitch
-                label="Original releases only"
-                description={`Flags compilations, best-ofs, remixes, live versions, covers and re-recordings, ${
+                label="Check against the library rules"
+                description={`Flags the recordings your rules do not allow, ${
                   verifierOn
-                    ? 'using the built-in rules and the verifier model.'
-                    : 'using the built-in rules. Set up a verifier model to catch the cases rules miss.'
+                    ? 'using the built-in checks and the decision model.'
+                    : 'using the built-in checks. Set up a decision model in Settings to catch what they miss.'
                 }`}
                 checked={eraCheck}
                 onChange={setEraCheck}

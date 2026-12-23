@@ -4,11 +4,10 @@ import * as React from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 
 import { ArrowRight, Check, MoreHoriz, Refresh, WarningCircle } from '@/components/icons'
-import { SongLegend, SongLines } from '@/components/song-lines'
 import { action, readBridge, type Snapshot } from '@/components/sync/api'
 import { PairForm } from '@/components/sync/pair-form'
 import { Review } from '@/components/sync/review'
-import { TrackList, type TrackItem } from '@/components/track-list'
+import { TrackLegend, TrackList, type TrackItem } from '@/components/track-list'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -252,7 +251,7 @@ export function PairDetail({
   ]
   const exceptions = [
     pair.enabled ? null : 'Hourly checks are paused',
-    pair.eraCheck === false ? 'original-release check is off' : null,
+    pair.eraCheck === false ? 'library rules are off' : null,
   ].filter(Boolean) as string[]
   const events = snapshot.events.filter((event) => event.pairId === pair.id).slice(0, 5)
 
@@ -262,7 +261,6 @@ export function PairDetail({
       <PlaylistHead
         name={pair.name}
         artwork={entry.artwork}
-        aside={rows.length > 0 ? <SongLines rows={rows} /> : null}
         actions={
           <>
             <Button
@@ -380,7 +378,7 @@ export function PairDetail({
           </p>
         ) : (
           <>
-            <SongLegend rows={rows} />
+            <TrackLegend rows={rows} />
             <TrackList items={items} covers />
           </>
         )}
@@ -432,11 +430,18 @@ export function PairDetail({
                 { sourceId: match.source.id, index },
                 'The track was not skipped.',
               ),
-            onFind: (issue) =>
+            onFind: (issue, query) =>
               decide(
                 `find:${issue.id}`,
                 'find-replacements',
-                { issueId: issue.id },
+                { issueId: issue.id, query },
+                'The search did not finish.',
+              ),
+            onSearch: (match, index, query) =>
+              decide(
+                `search:${index}`,
+                'search',
+                { sourceId: match.source.id, index, query },
                 'The search did not finish.',
               ),
             onKeep: (issue) =>

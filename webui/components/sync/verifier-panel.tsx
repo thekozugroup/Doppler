@@ -31,7 +31,7 @@ import { action } from './api'
 const WHAT = {
   test: 'The test did not run.',
   models: 'The models were not listed.',
-  save: 'The verifier model was not saved.',
+  save: 'The decision model was not saved.',
 }
 
 export function VerifierPanel({
@@ -116,11 +116,12 @@ export function VerifierPanel({
     >
       <DialogContent busy={working} className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Verifier model</DialogTitle>
+          <DialogTitle>Decision model</DialogTitle>
           <DialogDescription>
-            A language model that checks each recording is the original release: the original album,
-            artist and year, not a compilation, remix, live version or cover. Any OpenAI-compatible
-            endpoint works. A small, fast model is enough.
+            A language model that checks each recording against your library rules, including the
+            ones in your own words, and picks the replacement when a recording breaks one. It only
+            suggests: you approve every change. Any OpenAI-compatible endpoint works. A small, fast
+            model is enough.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -254,8 +255,8 @@ export function VerifierPanel({
             </Field>
             <div className="option-list border-b-0">
               <SettingSwitch
-                label="Use the verifier model during checks"
-                description="When off, only the built-in rules run. Each recording is sent once: its title, artist, album and year go to the endpoint above."
+                label="Use the decision model during checks"
+                description="When off, only the built-in checks run. Each recording is sent once: its title, artist, album and year go to the endpoint above, with your rules."
                 checked={enabled}
                 onChange={setEnabled}
               />
@@ -308,7 +309,7 @@ export function VerifierPanel({
               Cancel
             </Button>
             <Button type="submit" busy={working} pending={busy === 'save'}>
-              {busy === 'save' ? 'Saving…' : 'Save verifier model'}
+              {busy === 'save' ? 'Saving…' : 'Save decision model'}
             </Button>
           </DialogFooter>
         </form>
