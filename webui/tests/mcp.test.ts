@@ -889,9 +889,12 @@ test('a search is counted only when it reaches the service', async () => {
   const found = await callTool('find_replacements', { plan_id: 'plan', issue_id: 'i1' }, factory)
   assert.notEqual(found.isError, true, found.content[0].text)
   assert.equal(searchTimes.length, 1)
-  const again = await callTool('search_recordings', { plan_id: 'plan', source_id: '2' }, factory)
+  // The search gave the plan a new plan_id; the next call uses it.
+  const renewed = JSON.parse(found.content[0].text).plan_id
+  const again = await callTool('search_recordings', { plan_id: renewed, source_id: '2' }, factory)
   assert.notEqual(again.isError, true, again.content[0].text)
   assert.equal(searchTimes.length, 2)
+  await saveState({ pairs: [pair()], plans: [plan], events: [] })
 
   // With the hour's share used, the refusal comes before the plan is looked at.
   const { SEARCHES_PER_HOUR } = await import('../lib/mcp/tools.ts')
@@ -967,4 +970,213 @@ test('check_sync is not called idempotent, and the instructions explain HTTP 429
     TOOLS.find((item) => item.name === 'list_playlists')?.description || '',
     /changes = additions \+ removals \+ problem tracks; decisions = undecided additions \+ problem tracks/,
   )
+})
+
+// --- Round 4 -------------------------------------------------------------------
+
+test('find_replacements returns the plan under a new plan_id, and the old one is void', async () => {
+  const { searchTimes } = await import('../lib/mcp/tools.ts')
+  searchTimes.length = 0
+  const lists = { 'p.1': [song('1')], yt1: [{ id: 'old', title: 'Other', artist: 'Someone' }] }
+  await saveState({ pairs: [pair()], plans: [withProblem(lists)], events: [] })
+  const { factory } = services(lists)
+  const found = await callTool('find_replacements', { plan_id: 'plan', issue_id: 'i1' }, factory)
+  assert.notEqual(found.isError, true, found.content[0].text)
+  const answer = JSON.parse(found.content[0].text)
+  assert.equal(typeof answer.plan_id, 'string')
+  assert.notEqual(answer.plan_id, 'plan')
+  assert.equal(answer.problems[0].searched, true)
+  // get_decisions gives the same id, and the id from before the search is refused.
+  const read = JSON.parse((await callTool('get_decisions', { pair_id: 'a' })).content[0].text)
+  assert.equal(read.plan_id, answer.plan_id)
+  const stale = await callTool('find_replacements', { plan_id: 'plan', issue_id: 'i1' }, factory)
+  assert.equal(stale.isError, true)
+  assert.match(stale.content[0].text, /out of date\. Call check_sync/)
+  const fresh = await callTool(
+    'find_replacements',
+    { plan_id: answer.plan_id, issue_id: 'i1', query: 'Song 1 Artist' },
+    factory,
+  )
+  assert.notEqual(fresh.isError, true, fresh.content[0].text)
+  assert.notEqual(JSON.parse(fresh.content[0].text).plan_id, answer.plan_id)
+  searchTimes.length = 0
+  for (const name of ['find_replacements', 'search_recordings'])
+    assert.match(
+      TOOLS.find((item) => item.name === name)?.description || '',
+      /Returns the plan with a new plan_id/,
+      name,
+    )
+})
+
+test('sentences that name a control of the web UI are reworded for an agent', async () => {
+  const sentences: [string, RegExp][] = [
+    [
+      'This track was already unavailable at the first check, so its title is unknown. Select Search to find it by name, or replace it in the service’s own app.',
+      /so its title is unknown\. Call find_replacements again with query set to the title and artist; ask the person for them\.$/,
+    ],
+    [
+      'Choose a replacement from the search results.',
+      /^target_id is not among candidates\[\]\.id of this problem\. Call get_decisions\.$/,
+    ],
+    [
+      'Choose a recording from the search results.',
+      /^target_id is not among candidates\[\]\.id of this track\. Call get_decisions\.$/,
+    ],
+    ['Choose a recording before accepting it.', /choose_recording, or skip_track/],
+    [
+      'Choose a recording for every unmatched track before applying.',
+      /choose_recording or skip_track.*Call get_decisions/,
+    ],
+    [
+      'Some recordings are flagged by your library rules. Choose another recording, select Keep this recording, or select Never add, before applying.',
+      /choose_recording, keep_recording or skip_track.*Call get_decisions/,
+    ],
+    ['Connect YouTube Music first.', /^YouTube Music is not connected\. Ask the person/],
+    [
+      'Apple Music refused access. Disconnect and reconnect it in Settings, and allow the playlist permissions it asks for.',
+      /Ask the person to disconnect and reconnect it under Settings, Sync services, and to allow/,
+    ],
+    [
+      'The YouTube Music session expired. Disconnect and reconnect YouTube Music.',
+      /Ask the person to disconnect and reconnect YouTube Music/,
+    ],
+    [
+      'Apple Music does not let apps remove playlist tracks. Remove them in Apple Music, then select Check now.',
+      /Ask the person to remove them in Apple Music, then call check_sync\.$/,
+    ],
+    [
+      'The track was replaced. Remove the old track in Apple Music. Select Check now to see the playlist as it is now.',
+      /Ask the person to remove the old track in Apple Music\. Call check_sync/,
+    ],
+  ]
+  for (const [sentence, wanted] of sentences) {
+    const said = forAgent(sentence)
+    assert.match(said, wanted, sentence)
+    assert.doesNotMatch(
+      said,
+      /\b[Ss]elect\b|search results|Reload|Check now|your library/,
+      sentence,
+    )
+  }
+
+  // The same through the tools: a target_id that is not a candidate, and a
+  // problem track whose title was never known.
+  const lists = { 'p.1': [song('1')], yt1: [{ id: 'old', title: 'Other', artist: 'Someone' }] }
+  const plan = {
+    ...withProblem(lists),
+    additions: [{ source: song('2'), target: song('t2'), candidates: [song('t2')] }],
+  }
+  plan.issues!.push({
+    id: 'i2',
+    side: 'destination',
+    kind: 'unavailable',
+    position: 0,
+    candidates: [],
+  })
+  await saveState({ pairs: [pair()], plans: [plan], events: [] })
+  const { factory } = services(lists)
+  const approved = { plan_id: 'plan', approved_by_user: true }
+  await allowWrites(async () => {
+    assert.equal(
+      await errorOf('decide', {
+        ...approved,
+        decision: 'replace_entry',
+        issue_id: 'i1',
+        target_id: 'nope',
+      }),
+      'target_id is not among candidates[].id of this problem. Call get_decisions.',
+    )
+    assert.equal(
+      await errorOf('decide', {
+        ...approved,
+        decision: 'choose_recording',
+        source_id: '2',
+        target_id: 'nope',
+      }),
+      'target_id is not among candidates[].id of this track. Call get_decisions.',
+    )
+  })
+  const { searchTimes } = await import('../lib/mcp/tools.ts')
+  searchTimes.length = 0
+  const unknown = await callTool('find_replacements', { plan_id: 'plan', issue_id: 'i2' }, factory)
+  assert.equal(unknown.isError, true)
+  assert.match(unknown.content[0].text, /Call find_replacements again with query set to the title/)
+  assert.doesNotMatch(unknown.content[0].text, /Select Search/)
+  searchTimes.length = 0
+})
+
+test('check_downloads and set_rules reach no outside service', () => {
+  for (const name of ['check_downloads', 'set_rules'])
+    assert.equal(TOOLS.find((item) => item.name === name)?.annotations.openWorldHint, false, name)
+})
+
+test('get_decisions explains the fields that say whether and why a plan can be applied', () => {
+  const description = TOOLS.find((item) => item.name === 'get_decisions')?.description || ''
+  for (const field of [
+    'can_apply',
+    'cannot_apply_because',
+    'notes[]',
+    'problems[].searched',
+    'additions[].chosen_by_decision_model',
+    'verdict.kept_by_person',
+  ])
+    assert.ok(description.includes(field), field)
+  // Every field named is one describePlan gives.
+  const described = describePlan(
+    pair(),
+    planOf({
+      additions: [
+        {
+          source: song('1'),
+          target: song('t1'),
+          candidates: [song('t1')],
+          pickedByModel: true,
+          verdict: { status: 'suspect', by: 'rules', issues: ['Live'], accepted: true },
+        },
+      ],
+      issues: [{ id: 'i1', side: 'destination', kind: 'unavailable', position: 0, candidates: [] }],
+    }),
+  )
+  assert.equal(typeof described.can_apply, 'boolean')
+  assert.ok(Array.isArray(described.notes))
+  assert.equal(described.problems[0].searched, false)
+  assert.equal(described.additions[0].chosen_by_decision_model, true)
+  assert.equal(described.additions[0].verdict?.kept_by_person, true)
+})
+
+test('a result that is an object is also given as structuredContent', async () => {
+  await saveState({ pairs: [pair()], plans: [mixed], events: [] })
+  for (const [name, args] of [
+    ['get_status', {}],
+    ['get_decisions', { pair_id: 'a' }],
+    ['get_rules', {}],
+  ] as [string, Record<string, unknown>][]) {
+    const result = await callTool(name, args)
+    assert.notEqual(result.isError, true, name)
+    assert.equal(typeof result.structuredContent, 'object', name)
+    assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text), name)
+  }
+  // A list, plain text and a refusal are text only.
+  const list = await callTool('list_playlists', {})
+  assert.ok(Array.isArray(JSON.parse(list.content[0].text)))
+  assert.equal('structuredContent' in list, false)
+  assert.equal('structuredContent' in (await callTool('read_log', {})), false)
+  const refusal = await callTool('get_decisions', { pair_id: 'no-such-pair' })
+  assert.equal(refusal.isError, true)
+  assert.equal('structuredContent' in refusal, false)
+  assert.ok(PROTOCOL_VERSIONS.includes('2025-06-18'))
+})
+
+test('a response posted by a client gets no answer, like a notification', async () => {
+  for (const message of [
+    { jsonrpc: '2.0', id: 7, result: {} },
+    { jsonrpc: '2.0', id: 'a', error: { code: -32601, message: 'Method not found' } },
+    { jsonrpc: '2.0', id: 7, result: null },
+  ])
+    assert.equal(await handleMessage(message, host), null, JSON.stringify(message))
+  // Neither a request nor a response is still an error.
+  const neither = (await handleMessage({ jsonrpc: '2.0', id: 7 }, host)) as {
+    error: { code: number }
+  }
+  assert.equal(neither.error.code, -32600)
 })

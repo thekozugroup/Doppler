@@ -12,7 +12,9 @@ export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
-    return NextResponse.json(await readSettings())
+    return NextResponse.json(await readSettings(), {
+      headers: { 'Cache-Control': 'no-store' },
+    })
   } catch (error) {
     return NextResponse.json(
       {

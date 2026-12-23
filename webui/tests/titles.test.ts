@@ -507,3 +507,115 @@ test('an artist’s name is spelled out and keeps every word of it', () => {
     assert.equal(sameArtist(b, a), same, `${b} / ${a}`)
   }
 })
+
+test('video notes in more languages and forms leave the plain title', () => {
+  const rows: Array<[listed: string, plain: string, same: boolean]> = [
+    ['Song (Offizielles Musikvideo)', 'Song', true],
+    ['Song (Video Musical Oficial)', 'Song', true],
+    ['Song (Con Letra)', 'Song', true],
+    ['Song (Official Animated Video)', 'Song', true],
+    ['Song (Vertical Video)', 'Song', true],
+    ['Song (Pseudo Video)', 'Song', true],
+    ['Song [HD Upgrade]', 'Song', true],
+    ['Song (Official Video) [HD Upgrade]', 'Song', true],
+    // A producer and a guest are credits.
+    ['Song (prod. X)', 'Song', true],
+    ['Song (Prod. by X)', 'Song', true],
+    ['Song (Produced by X)', 'Song', true],
+    ['Song w/ Guest', 'Song', true],
+    ['Song (w/ Guest)', 'Song', true],
+    ['Song w/ Guest (Live)', 'Song (Live)', true],
+    ['Song w/ Guest (Live)', 'Song', false],
+    ['Song (with Band of Horses)', 'Song', true],
+    // An arrangement is another recording, however "with" is written.
+    ['Song (with Full Band)', 'Song', false],
+    ['Song (with the London Symphony Orchestra)', 'Song', false],
+    ['Song (w/ Strings)', 'Song', false],
+    ['Song w/ Strings', 'Song', false],
+    // Cannot be told from a remix by the guest, so it is left for a person.
+    ['Song w/ Guest Remix', 'Song', false],
+    // Songs that are called what a note says.
+    ['Animated', 'Animated (Official Animated Video)', true],
+    ['Vertical', 'Vertical (Vertical Video)', true],
+    ['Upgrade', 'Upgrade [HD Upgrade]', true],
+    ['Musical', 'Musical (Video Musical Oficial)', true],
+    ['Pseudo', 'Pseudo (Pseudo Video)', true],
+    ['Con Te Partirò', 'Con Te Partirò (Con Letra)', true],
+    ['Animated', 'Vertical', false],
+    ['Upgrade', 'Musical', false],
+    ['Pseudo', 'Animated', false],
+    ['Con Te Partirò', 'Te Partirò', false],
+    ['Animated Video', 'Video', false],
+    ['Vertical Horizon', 'Horizon', false],
+    ['Musical Chairs', 'Chairs', false],
+    ['Producer', 'Producer (prod. X)', true],
+    ['Song (Product)', 'Song', false],
+    // These words are a note only beside a video note. Alone, or beside
+    // another word, the bracket may name another recording and is kept.
+    ['Song (Animated)', 'Song', false],
+    ['Song (Animated Version)', 'Song', false],
+    ['Song (Vertical)', 'Song', false],
+    ['Song (Musical)', 'Song', false],
+    ['Song (Musical Version)', 'Song', false],
+    ['Song (Upgrade)', 'Song', false],
+    ['Song (Pseudo)', 'Song', false],
+    ['Song (Con Orquesta)', 'Song', false],
+    ['Song - Vertical', 'Song', false],
+    ['Song - Vertical Video', 'Song', true],
+  ]
+  for (const [listed, plain, same] of rows)
+    assert.equal(titleKey(listed) === titleKey(plain), same, `${listed} / ${plain}`)
+})
+
+test('a note word is dropped only as a note, never from inside a title', () => {
+  const rows: Array<[listed: string, plain: string, same: boolean]> = [
+    ['Lyrics to Go', 'To Go', false],
+    ['Lyrics', 'Lyrics (Lyric Video)', true],
+    ['Lyrics', 'Lyric', false],
+    ['Lyrics', '', false],
+    ['Lyric Street', 'Street', false],
+    ['My Lyrics Book', 'My Book', false],
+    ['Official Video Girl', 'Girl', false],
+    ['Official Audio Dreams', 'Dreams', false],
+    // At the end, after the title, it is a note.
+    ['Song Lyrics', 'Song', true],
+    ['Song Official Video', 'Song', true],
+    ['Song Official Music Video', 'Song', true],
+    ['Song Official Lyric Video', 'Song', true],
+    ['Song Official Audio', 'Song', true],
+    ['Song | Official Video', 'Song', true],
+    ['Song (Lyrics)', 'Song', true],
+    ['Song - Lyrics', 'Song', true],
+    // The other note words were never dropped bare, and still are not.
+    ['Song Audio', 'Song', false],
+    ['Song Video', 'Song', false],
+    ['Song HD', 'Song', false],
+    ['Audio Song', 'Song', false],
+    ['Video Games', 'Games', false],
+    ['HD Dreams', 'Dreams', false],
+    ['Clean Up', 'Up', false],
+  ]
+  for (const [listed, plain, same] of rows)
+    assert.equal(titleKey(listed) === titleKey(plain), same, `${listed} / ${plain}`)
+  assert.equal(titleKey('Lyrics to Go'), 'lyrics to go')
+})
+
+test('a leading "and" is part of an artist’s name', () => {
+  const pairs: Array<[string, string, boolean]> = [
+    ['And One', 'One', false],
+    ['And One', 'And One', true],
+    ['And One', 'and one', true],
+    ['Above and Beyond', 'Above & Beyond', true],
+    ['Earth, Wind & Fire', 'Earth Wind and Fire', true],
+    ['Hootie and the Blowfish', 'Hootie & The Blowfish', true],
+    [
+      'And You Will Know Us by the Trail of Dead',
+      '...And You Will Know Us by the Trail of Dead',
+      true,
+    ],
+  ]
+  for (const [a, b, same] of pairs) {
+    assert.equal(sameArtist(a, b), same, `${a} / ${b}`)
+    assert.equal(sameArtist(b, a), same, `${b} / ${a}`)
+  }
+})

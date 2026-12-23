@@ -115,25 +115,30 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
           />
         </div>
       ) : playlist.lastError ? (
-        <p className={cn('row-error', playlist.status !== 'failed' && 'text-warning')}>
-          {playlist.lastError} {/* The fix is one click from the reason. */}
-          {aboutSignIn ? (
-            <Link href="/account" className="text-link text-foreground">
-              Replace the sign-in
-            </Link>
-          ) : /\bSettings\b/.test(playlist.lastError) ? (
-            <Link href="/settings" className="text-link text-foreground">
-              Open Settings
-            </Link>
-          ) : (
-            <Link
-              href={`/activity?filter=${encodeURIComponent(playlist.name)}`}
-              className="text-link text-foreground"
-            >
-              Show it in Activity
-            </Link>
-          )}
-        </p>
+        <>
+          <p className={cn('row-error', playlist.status !== 'failed' && 'text-warning')}>
+            {playlist.lastError}
+          </p>
+          {/* The fix is one click from the reason, on its own line as on a sync's page. */}
+          <p className="mt-2 text-footnote">
+            {aboutSignIn ? (
+              <Link href="/account" className="text-link">
+                Replace the sign-in
+              </Link>
+            ) : /\bSettings\b/.test(playlist.lastError) ? (
+              <Link href="/settings" className="text-link">
+                Open Settings
+              </Link>
+            ) : (
+              <Link
+                href={`/activity?filter=${encodeURIComponent(playlist.name)}`}
+                className="text-link"
+              >
+                Show it in Activity
+              </Link>
+            )}
+          </p>
+        </>
       ) : null}
     </>
   )

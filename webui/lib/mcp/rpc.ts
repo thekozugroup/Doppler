@@ -52,6 +52,8 @@ export interface ToolDefinition {
 
 export interface ToolResult {
   content: Array<{ type: 'text'; text: string }>
+  /** The same object as the JSON in `content`, when the result is an object. */
+  structuredContent?: Record<string, unknown>
   isError?: boolean
 }
 
@@ -71,7 +73,10 @@ const failure = (id: Id, code: number, message: string) => ({
   error: { code, message },
 })
 
-/** The answer to one message, or null for a notification, which gets none. */
+/**
+ * The answer to one message, or null for a notification or a response from
+ * the client, which get none (HTTP 202 with no body).
+ */
 export async function handleMessage(message: unknown, host: RpcHost): Promise<object | null> {
   if (!message || typeof message !== 'object' || Array.isArray(message))
     return failure(null, -32600, 'Invalid request.')
@@ -86,9 +91,13 @@ export async function handleMessage(message: unknown, host: RpcHost): Promise<ob
   if (!idOk) return failure(null, -32600, 'Invalid request: id must be a string or a number.')
   if (jsonrpc !== '2.0')
     return failure(id ?? null, -32600, 'Invalid request: jsonrpc must be "2.0".')
-  if (typeof method !== 'string')
-    // A response from the client to something this server never asked.
-    return id === undefined ? null : failure(id ?? null, -32600, 'Invalid request.')
+  if (typeof method !== 'string') {
+    // A response from the client (result or error, no method). This server
+    // asks clients nothing, so there is nothing to do with it; like a
+    // notification it gets no answer.
+    const isResponse = 'result' in message || 'error' in message
+    return id === undefined || isResponse ? null : failure(id ?? null, -32600, 'Invalid request.')
+  }
   if (id === undefined) return null
   const given = params && typeof params === 'object' ? (params as Record<string, unknown>) : {}
   switch (method) {

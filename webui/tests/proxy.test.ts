@@ -4,6 +4,7 @@ import fsp from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { pathToFileURL } from 'url'
+import { checkSignIn } from '../lib/sign-in.ts'
 
 // next/server cannot be resolved by Node's loader outside a Next build, so the
 // real middleware.ts is loaded with that single import replaced by a stub. The
@@ -46,6 +47,10 @@ const {
   clearFailures,
   clientOf,
   sessionValue,
+  lockedFor,
+  noteFailure,
+  forgive,
+  timingSafeEqual,
 } = await import(pathToFileURL(patched).href)
 // Wrong credentials in one test must not lock out the next.
 beforeEach(() => clearFailures('direct'))
@@ -395,6 +400,108 @@ test('after a run of wrong credentials none is checked, and a signed-in browser 
       assert.equal((await middleware(requestFor('http://x/api/bridge'))).status, 401)
   })
 })
+test('many wrong credentials sent at once are not all checked', async () => {
+  await withAuth({ WEBUI_USERNAME: 'admin', WEBUI_PASSWORD: 'hunter2' }, async () => {
+    const answers = await Promise.all(
+      Array.from({ length: 200 }, () =>
+        middleware(requestFor('http://x/api/bridge', basic('admin:no'))),
+      ),
+    )
+    assert.equal(answers.filter((answer) => answer.status === 401).length, 10)
+    assert.equal(answers.filter((answer) => answer.status === 429).length, 190)
+  })
+})
+
+test('right credentials sent together are all let through, and leave no count behind', async () => {
+  await withAuth({ WEBUI_AUTH_TOKEN: 'secret' }, async () => {
+    const right = () =>
+      middleware(requestFor('http://x/api/bridge', { authorization: 'Bearer secret' }))
+    const answers = await Promise.all(Array.from({ length: 9 }, right))
+    assert.ok(answers.every((answer) => answer.status === 200))
+    // Nine wrong ones still fit before the wait starts.
+    for (let attempt = 0; attempt < 9; attempt++)
+      assert.equal(
+        (await middleware(requestFor('http://x/api/bridge', { authorization: 'Bearer no' })))
+          .status,
+        401,
+      )
+    assert.equal((await right()).status, 200)
+  })
+})
+
+test('a Forwarded header names a host that must be allowed too', async () => {
+  await withAuth({}, async () => {
+    const ask = (forwarded: string) =>
+      middleware(requestFor('http://nas.local/api/status', { forwarded }))
+    assert.equal((await ask('for=1.2.3.4;host=evil.example;proto=https')).status, 421)
+    assert.equal((await ask('host="Evil.Example"')).status, 421)
+    assert.equal((await ask('for=1.2.3.4, host=evil.example')).status, 421)
+    assert.equal((await ask('for=1.2.3.4;host=nas.local')).status, 200)
+  })
+})
+
+// --------------------------------------------------------------------------
+// The sign-in form's route (lib/sign-in.ts), with the proxy's own counters.
+// --------------------------------------------------------------------------
+const checks = { clientOf, lockedFor, noteFailure, forgive, timingSafeEqual }
+const form = (token: unknown, headers: Record<string, string> = {}, next = '/settings') =>
+  checkSignIn(
+    new Request('http://nas.local/sign-in/submit', {
+      method: 'POST',
+      headers: { host: 'nas.local', 'content-type': 'application/json', ...headers },
+      body: JSON.stringify({ token, next }),
+    }),
+    checks,
+  )
+
+test('the sign-in form accepts the token, and only a path on this site as the target', async () => {
+  await withAuth({ WEBUI_AUTH_TOKEN: 'secret' }, async () => {
+    assert.deepEqual(await form('secret'), { status: 200, body: { target: '/settings' } })
+    assert.equal((await form('secret', {}, '//evil.example')).body.target, '/')
+    assert.equal((await form('nope')).status, 401)
+    assert.equal((await form(42)).status, 401)
+  })
+  // With no token configured nothing can match, an empty one included.
+  await withAuth({}, async () => assert.equal((await form('')).status, 401))
+})
+
+test('the sign-in form is refused from another site', async () => {
+  await withAuth({ WEBUI_AUTH_TOKEN: 'secret' }, async () => {
+    const from = async (headers: Record<string, string>) => (await form('secret', headers)).status
+    assert.equal(await from({ 'sec-fetch-site': 'cross-site' }), 403)
+    assert.equal(await from({ 'sec-fetch-site': 'same-site' }), 403)
+    assert.equal(await from({ origin: 'http://evil.example' }), 403)
+    assert.equal(await from({ origin: 'null' }), 403)
+    assert.equal(await from({ 'sec-fetch-site': 'same-origin' }), 200)
+    assert.equal(await from({ origin: 'http://nas.local' }), 200)
+    // Behind a proxy that replaced Host: the forwarded name, or the configured address.
+    const proxied = { host: 'webui:3000', origin: 'https://music.example.com' }
+    assert.equal(await from(proxied), 403)
+    assert.equal(await from({ ...proxied, 'x-forwarded-host': 'music.example.com' }), 200)
+    process.env.WEBUI_BASE_URL = 'https://music.example.com'
+    try {
+      assert.equal(await from(proxied), 200)
+    } finally {
+      delete process.env.WEBUI_BASE_URL
+    }
+  })
+})
+
+test('the sign-in form shares the wait with the proxy, and an oversized body is refused', async () => {
+  await withAuth({ WEBUI_AUTH_TOKEN: 'secret' }, async () => {
+    const wrong = await Promise.all(Array.from({ length: 30 }, () => form('nope')))
+    assert.equal(wrong.filter((answer) => answer.status === 401).length, 10)
+    const held = await form('secret')
+    assert.equal(held.status, 429)
+    assert.ok(Number(held.headers?.['Retry-After']) > 0)
+    // The same wait holds a Bearer request.
+    const bearer = requestFor('http://x/api/bridge', { authorization: 'Bearer secret' })
+    assert.equal((await middleware(bearer)).status, 429)
+    clearFailures('direct')
+    assert.equal((await form('x'.repeat(20_000))).status, 413)
+  })
+})
+
 test('attempts are counted per client only behind a proxy the owner declared', () => {
   const saved = process.env.WEBUI_TRUST_PROXY
   try {

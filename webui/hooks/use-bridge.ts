@@ -42,6 +42,8 @@ function set(next: BridgeStore) {
 let lastText = ''
 
 let reading: Promise<Snapshot | null> | undefined
+// When the last answer came in.
+let lastRead = 0
 
 // An answer that arrives after a later read's answer is not shown over it.
 const reads = inOrder()
@@ -50,6 +52,7 @@ async function readNow(): Promise<Snapshot | null> {
   const turn = reads.ask()
   try {
     const snapshot = await readBridge<Snapshot>()
+    lastRead = Date.now()
     if (!reads.current(turn)) return state.snapshot
     const text = JSON.stringify(snapshot)
     if (text === lastText && state.snapshot && !state.error) return state.snapshot
@@ -119,7 +122,9 @@ export function useBridge(watch = false): BridgeStore {
     watchers += 1
     // The navigation has usually read the state already. It is then only read
     // sooner from here on, not a second time now.
-    if (state.snapshot) schedule()
+    // One read while this page was not shown may be up to a minute old, so
+    // an old one is read again.
+    if (state.snapshot && Date.now() - lastRead < PAGE_MS) schedule()
     else void firstRead().then(schedule)
     return () => {
       watchers -= 1

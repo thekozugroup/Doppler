@@ -60,6 +60,54 @@ export const forAgent = (message: string): string =>
       /Remove the listed tracks in ([^,.]+), then call check_sync/g,
       'Ask the person to remove the listed tracks in $1, then call check_sync',
     )
+    .replace(/Remove them in Apple Music/g, 'Ask the person to remove them in Apple Music')
+    .replace(
+      /Remove the old track in Apple Music\./g,
+      'Ask the person to remove the old track in Apple Music.',
+    )
+    // The web UI has a Search field; an agent passes the words to the tool.
+    .replace(
+      /Select Search to find it by name, or replace it in the service’s own app\./g,
+      'Call find_replacements again with query set to the title and artist; ask the person for them.',
+    )
+    // A target_id that is not one of the listed recordings.
+    .replace(
+      /Choose a replacement from the search results\./g,
+      'target_id is not among candidates[].id of this problem. Call get_decisions.',
+    )
+    .replace(
+      /Choose a recording from the search results\./g,
+      'target_id is not among candidates[].id of this track. Call get_decisions.',
+    )
+    .replace(
+      /Choose a recording before accepting it\./g,
+      'This track has no matched recording to keep. Call decide with choose_recording, or skip_track.',
+    )
+    .replace(
+      /Choose a recording for every unmatched track before applying\./g,
+      'Some tracks to add have no matched recording. Each needs choose_recording or skip_track, approved by the person, before applying. Call get_decisions.',
+    )
+    .replace(
+      /Some recordings are flagged by your library rules\. Choose another recording, select Keep this recording, or select Never add, before applying\./g,
+      'Some recordings are flagged by the library rules. Each needs choose_recording, keep_recording or skip_track, approved by the person, before applying. Call get_decisions.',
+    )
+    // Only the person can connect a service, under Settings.
+    .replace(
+      /Connect (Apple Music|YouTube Music) first\./g,
+      '$1 is not connected. Ask the person to connect it under Settings, Sync services.',
+    )
+    .replace(
+      /Disconnect and reconnect it in Settings, and allow/g,
+      'Ask the person to disconnect and reconnect it under Settings, Sync services, and to allow',
+    )
+    .replace(
+      /Disconnect and reconnect YouTube Music\./g,
+      'Ask the person to disconnect and reconnect YouTube Music under Settings, Sync services.',
+    )
+    .replace(
+      /Check that the account has an active subscription, then reconnect\./g,
+      'Ask the person to check that the account has an active subscription, then to reconnect Apple Music under Settings, Sync services.',
+    )
     // No tool changes the options of a sync.
     .replace(
       /or change this sync to additions only\./g,

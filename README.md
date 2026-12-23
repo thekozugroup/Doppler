@@ -77,7 +77,7 @@ every hour by default.
                                                         ./downloads (library)
 ```
 
-The two containers never talk to each other directly. Everything goes through
+The containers never talk to each other directly. Everything goes through
 files in `./config`: the UI writes a request, the daemon picks it up within a
 second. That is why the web container does not need the Docker socket — and why
 it cannot be used to take over the host.
@@ -145,11 +145,17 @@ not made.
 | An allowed name with a trailing dot (`nas.local.`) | Accepted |
 | A name with characters a browser cannot send (anything but letters, digits, dots, hyphens, or a bracketed IPv6 address) | Refused |
 
+The token goes in the `Authorization: Bearer` header. `/api/logs/stream` also
+accepts it as `?token=`, and only that address does, because `EventSource`
+cannot send headers. A signed-in browser does not need it there: it uses the
+session cookie.
+
 Other limits:
 
 | Limit | Value |
 | --- | --- |
-| Wrong tokens or passwords | After 10 wrong tokens or passwords, none is checked for 60 seconds, the right one included: HTTP 429 with `Retry-After` and the body `{"error": …}`. A browser that is already signed in is not affected. All senders share one count, unless `WEBUI_TRUST_PROXY=1` is set. Use a long random token (`openssl rand -hex 32`): the wait slows guessing, it does not make a short password safe |
+| Wrong tokens or passwords | After 10 wrong tokens or passwords, none is checked for 60 seconds, the right one included: HTTP 429 with `Retry-After` and the body `{"error": …}`. A browser that is already signed in is not affected. The count is cleared only after 10 minutes without a wrong one; until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. All senders share one count, unless `WEBUI_TRUST_PROXY=1` is set. Use a long random token (`openssl rand -hex 32`): the wait slows guessing, it does not make a short password safe |
+| Session | 30 days, then the browser signs in again. **Settings → Status → This browser → Sign out** ends it on that browser. Changing the token or password ends every session |
 | Request body | At most 100 KB; 1 MiB for a `cookies.txt` upload, which is refused before it is read when larger |
 | Requests that change something | Refused with HTTP 403 when they come from another site |
 
@@ -255,13 +261,14 @@ disconnected service are reported as issues for you to fix in Settings.
 | Fact | Value |
 | --- | --- |
 | Changes from a check (a plan) | Expire after 30 minutes. `check_sync` makes a new plan |
-| `plan_id` | Changes after every `decide` and every search |
+| `plan_id` | Changes after every `decide` and every search on a plan (`find_replacements`, `search_recordings`) |
+| Tool results | JSON text. A result that is an object is also given as `structuredContent` |
 | A search on YouTube Music | Costs 100 of the day's YouTube Data API units. `get_status` shows the allowance |
 | Searches by agents | 12 an hour in total across `find_replacements`, `search_recordings` and `search_service`. Further searches are refused with the minutes to wait |
 | Removals when Apple Music is copied to | Marked `by_hand` in `get_decisions`. `apply_changes` adds the additions only and returns `changes_left` and the new `plan_id`. A check with only such removals is reported as `removals_by_hand`, for you |
 | `set_rules` | Changes only the parts it is given; the rest of the rules stay as they are |
 | Arguments | Checked against each tool's schema. A wrong or unknown argument is refused with a message that names it |
-| Sign-in wait | After 10 wrong tokens or passwords from any sender (from the same client with `WEBUI_TRUST_PROXY=1`), every Bearer request, a correct one included, gets HTTP 429 with `Retry-After` for 60 seconds. The body is `{"error": …}`, not a JSON-RPC error |
+| Sign-in wait | After 10 wrong tokens or passwords from any sender (from the same client with `WEBUI_TRUST_PROXY=1`), every Bearer request, a correct one included, gets HTTP 429 with `Retry-After` for 60 seconds. The count is cleared only after 10 minutes without a wrong one; until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. The body is `{"error": …}`, not a JSON-RPC error |
 | Request body | At most 100 KB. A larger one gets HTTP 413 |
 | Batch | At most 20 messages, answered in order |
 | Protocol revisions | `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`. An `MCP-Protocol-Version` header with another value gets HTTP 400 |
@@ -323,7 +330,7 @@ docker compose exec gamdl-downloader gamdl-sync doctor
 | Downloader keeps restarting | Look at the actual error | **Activity** tab, or `docker compose logs gamdl-downloader` |
 | UI loads but shows the notice "The downloader is not responding", and "Downloader offline" in the top bar | Downloader container is down | `docker compose ps`, then check its logs |
 | "This address is not one the web UI answers to" (HTTP 421) | No sign-in is set and the UI was opened under a host name it does not answer to | Add the host name to `WEBUI_ALLOWED_HOSTS`, or set `WEBUI_BASE_URL` to the address, then restart the web UI. See [Access without a sign-in](#access-without-a-sign-in) |
-| "Too many failed sign-in attempts" (HTTP 429) | 10 wrong tokens or passwords. All senders share one count unless `WEBUI_TRUST_PROXY=1` is set | Wait 60 seconds, then sign in. A browser that is already signed in keeps working |
+| "Too many failed sign-in attempts" (HTTP 429) | 10 wrong tokens or passwords. All senders share one count unless `WEBUI_TRUST_PROXY=1` is set | Wait 60 seconds, then sign in. Until 10 minutes pass without a wrong one, each further wrong one starts another 60-second wait; a correct sign-in does not clear the count. A browser that is already signed in keeps working |
 | Build fails fetching N_m3u8DL-RE | Network blocks the GitHub **API** | Keep `NM3U8DLRE_VERSION=pinned` (the default) — it downloads a release directly and never calls the API |
 | Build fails fetching N_m3u8DL-RE | Network blocks github.com entirely | See [troubleshooting](docs/TROUBLESHOOTING.md#builds-behind-a-restricted-network) |
 

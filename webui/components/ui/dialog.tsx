@@ -91,10 +91,17 @@ function DialogContent({
   className,
   children,
   busy,
+  openFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   /** A request is running and the dialog stays open until it is answered. */
   busy?: boolean
+  /**
+   * The field that takes focus when the dialog opens, on a device with a mouse
+   * or trackpad. On a touch screen focus stays on the dialog, so the keyboard
+   * does not open over it.
+   */
+  openFocus?: () => HTMLElement | null
 }) {
   const ref = React.useRef<HTMLDivElement>(null)
   // Dialogs opened from state have no trigger for focus to return to, so the
@@ -108,10 +115,13 @@ function DialogContent({
       <DialogPrimitive.Content
         ref={ref}
         // Focus lands on the dialog itself, not its first control: a ring on
-        // the close button or the first option reads as a selection.
+        // the close button or the first option reads as a selection. A dialog
+        // that is one field to type in can name it with `openFocus`.
         onOpenAutoFocus={(event) => {
           event.preventDefault()
-          ref.current?.focus()
+          const field =
+            openFocus && window.matchMedia('(hover: hover)').matches ? openFocus() : null
+          ;(field ?? ref.current)?.focus()
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()

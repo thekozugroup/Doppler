@@ -794,6 +794,9 @@ export async function findReplacements(
     }
     const ai = await readAi()
     if (ai.enabled && wanted && issue.candidates.length) await modelSuggest([issue], ai, rules)
+    // The candidates changed, so an id read before the search is out of date,
+    // as after searchMatch.
+    plan.id = randomUUID()
     await saveState(state)
     return plan
   })
@@ -945,18 +948,47 @@ export async function repairIssue(
 }
 
 /**
- * Say in Activity why an unattended run changed nothing: every track to add
- * waits for a person, and so do the removals. Written once for the same
- * waiting changes, not on every scheduled run. Returns whether a line was written.
+ * Why an unattended run leaves the removals of `plan` to a person, in the
+ * words Activity shows. Undefined when it may make them.
  */
-function noteNothingApplied(state: BridgeState, pair: Pair, plan: Plan, held: number): boolean {
+function removalsRefused(pair: Pair, plan: Plan): string | undefined {
+  if (!plan.removals.length) return undefined
+  if (plan.blocked) return ', because Apple Music does not let apps remove playlist tracks.'
+  if (pair.auto !== 'all')
+    return '. This sync adds tracks automatically, and leaves removals to you.'
+  // Nothing on the destination matched the source: the source read empty, or
+  // is another playlist altogether. Removing everything is then never done
+  // without a person.
+  if (!plan.unchanged) return ', because no track of the playlist matched.'
+  if (
+    plan.removals.length > Math.max(5, AUTO_REMOVAL_SHARE * (plan.removals.length + plan.unchanged))
+  )
+    return ', because one check would remove more than a quarter of the playlist.'
+  return undefined
+}
+/**
+ * Say in Activity why an unattended run changed nothing: tracks to add wait
+ * for a person, or removals do, or both. Written once for the same waiting
+ * changes, not on every scheduled run. Returns whether a line was written.
+ */
+function noteNothingApplied(
+  state: BridgeState,
+  pair: Pair,
+  plan: Plan,
+  held: number,
+  refused: string | undefined,
+): boolean {
   const decide = plan.additions.filter((match) => !additionReady(match)).length
   // Ready, but chosen or cleared by the decision model alone.
   const approve = plan.additions.length - decide
-  if (!decide && !approve) return false
+  // Removals this run may not make at all, whatever happens to the additions.
+  const kept = refused ? plan.removals.length : 0
+  if (!decide && !approve && !kept) return false
   // A check makes a new plan each time, so the plan's id says nothing. The
   // two playlists as they were read, and what waits, do.
-  const key = [plan.sourceHash, plan.destinationHash, decide, approve, held].join(':')
+  const key = [plan.sourceHash, plan.destinationHash, decide, approve, held, kept, refused].join(
+    ':',
+  )
   if (pair.nothingApplied === key) return false
   pair.nothingApplied = key
   const waiting = decide + approve
@@ -966,8 +998,10 @@ function noteNothingApplied(state: BridgeState, pair: Pair, plan: Plan, held: nu
     held
       ? `${formatCount(held, 'removal')} ${held === 1 ? 'waits' : 'wait'} until ${waiting === 1 ? 'it is' : 'they are'} ${decide ? 'decided' : 'applied'}`
       : '',
+    kept ? `${formatCount(kept, 'removal')} ${kept === 1 ? 'waits' : 'wait'} for you` : '',
   ].filter(Boolean)
-  log(state, pair, `Nothing applied: ${parts.join(', ')}.`, 'success')
+  // The reason brings its own punctuation: ", because …." or ". This sync …."
+  log(state, pair, `Nothing applied: ${parts.join(', ')}${refused || '.'}`, 'success')
   return true
 }
 export interface ApplyOptions {
@@ -999,18 +1033,8 @@ export async function applyPlan(
         )
     }
     const additions = options.auto ? plan.additions.filter(additionCertain) : plan.additions
-    const allowed = plan.blocked
-      ? []
-      : !options.auto ||
-          (pair.auto === 'all' &&
-            // Nothing on the destination matched the source: the source read
-            // empty, or is another playlist altogether. Removing everything is
-            // then never done without a person.
-            plan.unchanged > 0 &&
-            plan.removals.length <=
-              Math.max(5, AUTO_REMOVAL_SHARE * (plan.removals.length + plan.unchanged)))
-        ? plan.removals
-        : []
+    const refused = options.auto ? removalsRefused(pair, plan) : undefined
+    const allowed = plan.blocked || refused ? [] : plan.removals
     // An addition that waits for a person often has its counterpart already
     // on the destination under another name, where it is listed as a removal:
     // "Perfect (Official Lyric Video)" for "Perfect". An unattended run
@@ -1018,7 +1042,8 @@ export async function applyPlan(
     const held = options.auto && additions.length < plan.additions.length ? allowed.length : 0
     const removals = held ? [] : allowed
     if (!additions.length && !removals.length) {
-      if (options.auto && noteNothingApplied(state, pair, plan, held)) await saveState(state)
+      if (options.auto && noteNothingApplied(state, pair, plan, held, refused))
+        await saveState(state)
       return { added: 0, removed: 0, left: plan.additions.length + plan.removals.length }
     }
     const source = await factory(pair.source)
@@ -1102,7 +1127,8 @@ export async function applyPlan(
           held
             ? `${formatCount(held, 'removal')} ${held === 1 ? 'waits' : 'wait'} until every track to add is decided, because a track to remove may be the recording one of them needs.`
             : '',
-          left && waiting.length ? `${waiting.join(', ')}.` : '',
+          // After a failed reading the counts are no longer known to be true.
+          left && waiting.length && plan.state !== 'failed' ? `${waiting.join(', ')}.` : '',
           plan.state === 'failed'
             ? 'The playlist could not be read again afterwards. Select Check now.'
             : '',

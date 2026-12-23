@@ -352,6 +352,8 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .card-facts > * { @apply relative max-w-full whitespace-nowrap; }
   .card-facts > * { margin-right: 1rem; }
   .card-facts > * + *::before { content: "·"; position: absolute; left: -0.625rem; }
+  /* On the narrowest phones the gap is smaller, so three facts still fit on one line. The dot stays in the middle of it. */
+  @media (max-width: 359px) { .card-facts { margin-right: -0.75rem; } .card-facts > * { margin-right: 0.75rem; } .card-facts > * + *::before { left: -0.5rem; } }
   .card-status { @apply col-start-2 sm:col-start-3 sm:row-start-1; }
   .card-arrow { @apply col-start-3 row-span-2 row-start-1 size-4 text-muted-foreground sm:col-start-4 sm:row-span-1; }
 
@@ -361,6 +363,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .playlist-head-text { @apply col-span-2 col-start-1 row-start-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1; }
   .playlist-actions { @apply mt-4 flex flex-wrap items-center gap-2; }
   .add-sync { @apply mt-6 flex flex-wrap items-center gap-3 border-t pt-5; }
+  /* On the narrowest phones the text has the whole line and the button goes under it. */
 
   /* A track's state is a colour: on the mark at the start of its row, and in the legend above the list. The quietest mark still has 3:1 against the page, and "moved" 3:1 against that. */
   :where(.track-legend i, .song-row) { --line: color-mix(in srgb, var(--foreground) 45%, transparent); }
@@ -466,7 +469,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .review-label { @apply basis-full text-caption text-muted-foreground; }
   .review-search { @apply mt-2 flex basis-full flex-wrap items-center gap-2; }
   .review-search > input { @apply min-w-0 flex-1 basis-32 text-footnote; }
-  @media (max-width: 359px) { .review-search > input { flex-basis: 100%; } }
+  @media (max-width: 479px) { .review-search > input { flex-basis: 100%; } }
   /* Your own rules, one field per rule with its Remove button beside it. */
   .rule-list { @apply space-y-2; }
   .rule-list > li { @apply flex items-center gap-2; }
@@ -626,6 +629,23 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
   white-space: normal;
 }
 
+/* A long label on the button of the apply bar wraps inside the bar. It is not cut and does not widen the page. */
+.apply-bar > button { max-width: 100%; height: auto; min-height: 2.75rem; padding-block: 0.5rem; line-height: 1.3; text-align: center; white-space: normal; }
+
+/*
+ * Whether settings were saved, on screen wherever the page is scrolled to. It
+ * takes no room in the page: it is fixed in the lower right corner, above the
+ * tab bar where there is one.
+ */
+.save-anchor { position: fixed; right: 1.5rem; bottom: 1.5rem; z-index: 20; pointer-events: none; }
+/* Below the wide layout the tab bar is at the bottom of the screen. */
+@media (max-width: 1023px) { .save-anchor { right: 1rem; bottom: calc(5.5rem + env(safe-area-inset-bottom)); } }
+/* On the narrowest phones the text has the whole line and the button goes under it. Not layered: it has to win over the flex utility on the element. */
+@media (max-width: 359px) { .add-sync > div { flex-basis: 100%; } }
+/* On a very short screen the tab bar is not fixed. */
+@media (max-height: 26rem) { .save-anchor { bottom: 1rem; } }
+.save-state { border-radius: 0.375rem; background: var(--background); padding: 0.5rem 0.75rem; box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgb(0 0 0 / 0.12); }
+
 /* On a very narrow screen each footer button takes a whole line, so a wrapped footer has one edge. */
 @media (max-width: 22rem) {
   .dialog-footer > button { flex: 1 1 100%; }
@@ -645,7 +665,7 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
   nav ul [aria-current='page']:focus-visible { outline-color: HighlightText; }
   [role='progressbar'] { border: 1px solid CanvasText; }
   [role='progressbar'] > * { background: Highlight; forced-color-adjust: none; }
-  .panel, .dialog, .notice, .empty-state, .playlist-card, .apply-bar, .artwork, .inline-note, .choice, [role='radiogroup'] { border: 1px solid CanvasText; }
+  .panel, .dialog, .notice, .empty-state, .playlist-card, .apply-bar, .artwork, .inline-note, .choice, .save-state, [role='radiogroup'] { border: 1px solid CanvasText; }
   :is(a, button)[data-variant]:not([data-variant='link']), .field-rule { border: 1px solid ButtonText; }
   [role='switch'] { border: 1px solid ButtonText; }
   /* A held button must not look like one that works. */
