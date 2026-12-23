@@ -136,9 +136,6 @@ export function PlaylistPage() {
         <div className="empty-state">
           <h1 className="empty-title">This playlist is no longer here</h1>
           <p>It was removed, or the link is out of date.</p>
-          <Button asChild variant="secondary">
-            <Link href="/">Open Playlists</Link>
-          </Button>
         </div>
       )}
     </div>

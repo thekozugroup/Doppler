@@ -150,10 +150,15 @@ export const sessionCookie = (forwardedProto: string | null) => ({
 // sender waits. Kept in memory: a restart forgets it, which is fine.
 const MAX_FAILURES = 10
 const LOCK_MS = 60_000
+/** A count is forgotten this long after the last wrong attempt. */
+const FORGET_MS = 10 * LOCK_MS
+/** The most senders whose counts are kept. */
+const MAX_CLIENTS = 5000
 // The proxy and the sign-in route are bundled apart, so the count lives on the
 // process, not in this module.
 const shared = globalThis as unknown as {
-  __gamdlFailures?: Map<string, { count: number; until: number }>
+  /** `until`: the end of the wait. `last`: when the last wrong attempt was made. */
+  __gamdlFailures?: Map<string, { count: number; until: number; last: number }>
   __gamdlSessionKey?: Promise<string>
   __gamdlQueues?: Map<string, Promise<unknown>>
 }
@@ -174,13 +179,25 @@ export function lockedFor(client: string, now = Date.now()): number {
   return entry && entry.until > now ? Math.ceil((entry.until - now) / 1000) : 0
 }
 export function noteFailure(client: string, now = Date.now()): void {
-  // Bounded, and the oldest entry goes first: clearing would release every wait.
-  if (failures.size >= 5000 && !failures.has(client))
-    failures.delete(failures.keys().next().value as string)
+  // Bounded. Clearing would release every wait, and dropping the oldest
+  // entry would let many senders with one wrong attempt each push out a
+  // sender that is waiting. So the oldest entry that is not in a wait goes
+  // first, and one that is in a wait goes only when all of them are.
+  if (failures.size >= MAX_CLIENTS && !failures.has(client)) {
+    let oldest: string | undefined
+    for (const [key, entry] of failures) {
+      oldest ??= key
+      if (entry.until > now) continue
+      oldest = key
+      break
+    }
+    failures.delete(oldest as string)
+  }
   const entry = failures.get(client)
-  const count = entry && now - entry.until < 10 * LOCK_MS ? entry.count + 1 : 1
+  // The ten minutes run from the last wrong attempt, not from the end of a wait.
+  const count = entry && now - entry.last < FORGET_MS ? entry.count + 1 : 1
   failures.delete(client) // re-added last, so it is the newest
-  failures.set(client, { count, until: count >= MAX_FAILURES ? now + LOCK_MS : now })
+  failures.set(client, { count, until: count >= MAX_FAILURES ? now + LOCK_MS : now, last: now })
 }
 export const clearFailures = (client: string) => void failures.delete(client)
 /**
@@ -392,5 +409,13 @@ export const config = {
   // inside the container with no credentials, so gating it would mark the
   // container unhealthy forever as soon as an operator sets WEBUI_AUTH_TOKEN.
   // It exposes nothing but heartbeat state and a version string.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.svg|api/health|sign-in).*)'],
+  //
+  // Each exclusion ends at the end of the path or at a slash, so that only the
+  // path itself and what is under it are left out: /sign-in and /sign-in/out,
+  // but not /sign-in-x. The sign-in page is also left out under the two forms
+  // Next itself may ask for a page's data in (.rsc and .segments/), as it was
+  // before.
+  matcher: [
+    '/((?!_next/static(?:/|$)|_next/image(?:/|$)|favicon\\.ico$|icon\\.svg$|api/health(?:/|$)|sign-in(?:/|\\.rsc$|\\.segments/|$)).*)',
+  ],
 }

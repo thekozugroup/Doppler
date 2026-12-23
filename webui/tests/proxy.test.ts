@@ -49,6 +49,7 @@ const {
   sessionValue,
   attempt,
   noteFailure,
+  lockedFor,
   timingSafeEqual,
 } = await import(pathToFileURL(patched).href)
 // Wrong credentials in one test must not lock out the next.
@@ -200,6 +201,48 @@ test('the matcher leaves /api/health public for the container healthcheck', asyn
   assert.equal(matcher.test('/settings'), true)
   assert.equal(matcher.test('/'), true)
   assert.equal(matcher.test('/_next/static/chunks/main.js'), false)
+})
+
+test('the matcher leaves out a path and what is under it, not every path that starts the same', () => {
+  const matcher = new RegExp(`^${config.matcher[0]}$`)
+  // Left out: these check the request themselves, or are public files.
+  for (const open of [
+    '/sign-in',
+    '/sign-in/',
+    '/sign-in/submit',
+    '/sign-in/out',
+    // The forms Next may ask for the page's data in.
+    '/sign-in.rsc',
+    '/sign-in.segments/_tree.segment.rsc',
+    '/api/health',
+    '/api/health/',
+    '/_next/static/chunks/main.js',
+    '/_next/image',
+    '/favicon.ico',
+    '/icon.svg',
+  ])
+    assert.equal(matcher.test(open), false, open)
+  // A path that only starts like one of them goes through the proxy.
+  for (const gated of [
+    '/sign-in-x',
+    '/sign-in-x/api/settings',
+    '/sign-inx',
+    '/sign-in.txt',
+    '/sign-in.rscx',
+    '/sign-in.rsc/api/settings',
+    '/api/healthx',
+    '/api/health-check/x',
+    '/_next/staticx/a.js',
+    '/_next/imagex',
+    '/favicon.icox',
+    '/favicon.ico/api/settings',
+    '/faviconxico',
+    '/icon.svg/x',
+    '/iconxsvg',
+    '/api/settings',
+    '/',
+  ])
+    assert.equal(matcher.test(gated), true, gated)
 })
 
 // --------------------------------------------------------------------------
@@ -443,6 +486,92 @@ test('once the wait is over, right credentials pass one after another and at onc
     assert.equal((await middleware(wrong)).status, 401)
     assert.equal((await right()).status, 429)
   })
+})
+
+test('a count is forgotten ten minutes after the last wrong attempt, wait included', async () => {
+  await withAuth({ WEBUI_AUTH_TOKEN: 'secret' }, async () => {
+    const send = (token: string) =>
+      middleware(requestFor('http://x/api/mcp', { authorization: `Bearer ${token}` }))
+    // Ten wrong ones, the last of them ten and a half minutes ago.
+    const long = Date.now() - 630_000
+    for (let made = 0; made < 10; made++) noteFailure('direct', long)
+    // One more wrong one is then the first of a new count, so nobody waits.
+    assert.equal((await send('no')).status, 401)
+    assert.equal((await send('secret')).status, 200)
+    assert.equal(lockedFor('direct'), 0)
+
+    // Nine and a half minutes ago is within the ten: the count goes on, and the wait starts again.
+    clearFailures('direct')
+    const recent = Date.now() - 570_000
+    for (let made = 0; made < 10; made++) noteFailure('direct', recent)
+    assert.equal((await send('secret')).status, 200)
+    assert.equal((await send('no')).status, 401)
+    assert.equal((await send('secret')).status, 429)
+
+    // The ten minutes run from the last wrong attempt, not from the first.
+    clearFailures('direct')
+    const start = Date.now() - 900_000
+    for (let made = 0; made < 9; made++) noteFailure('direct', start + made * 60_000)
+    assert.equal((await send('no')).status, 401)
+    assert.equal((await send('secret')).status, 429)
+  })
+})
+
+test('senders with one wrong attempt each do not push out a sender that is waiting', () => {
+  const now = Date.now()
+  const names: string[] = ['waiting']
+  try {
+    for (let made = 0; made < 10; made++) noteFailure('waiting', now)
+    assert.ok(lockedFor('waiting', now) > 0)
+    // More senders than are kept, each with one wrong attempt.
+    for (let sender = 0; sender < 6000; sender++) {
+      names.push(`one-${sender}`)
+      noteFailure(`one-${sender}`, now)
+    }
+    assert.ok(lockedFor('waiting', now) > 0)
+    // It is the oldest of the others that went: the first is gone, the last is kept.
+    // So nine more make ten for the last, and only nine for the first.
+    for (let made = 0; made < 9; made++) {
+      noteFailure('one-0', now)
+      noteFailure('one-5999', now)
+    }
+    assert.ok(lockedFor('one-5999', now) > 0)
+    assert.equal(lockedFor('one-0', now), 0)
+    noteFailure('one-0', now)
+    assert.ok(lockedFor('one-0', now) > 0)
+    assert.ok(lockedFor('waiting', now) > 0)
+  } finally {
+    for (const name of names) clearFailures(name)
+  }
+})
+
+test('a sender that is waiting is pushed out only when every sender kept is waiting', () => {
+  const now = Date.now()
+  const names: string[] = []
+  try {
+    for (let sender = 0; sender < 5000; sender++) {
+      names.push(`held-${sender}`)
+      for (let made = 0; made < 10; made++) noteFailure(`held-${sender}`, now + sender)
+    }
+    names.push('new')
+    noteFailure('new', now + 5000)
+    // The oldest wait made room; every other one still holds.
+    assert.equal(lockedFor('held-0', now + 5000), 0)
+    assert.ok(lockedFor('held-1', now + 5000) > 0)
+    assert.ok(lockedFor('held-4999', now + 5000) > 0)
+    // A wait that is over counts as not waiting, and goes before one that is not.
+    names.push('later')
+    noteFailure('later', now + 5000)
+    assert.ok(lockedFor('held-1', now + 5000) > 0)
+    noteFailure('new', now + 5000)
+    // `new` was the one dropped, so this was its first attempt again: nine more to a wait.
+    for (let made = 0; made < 8; made++) noteFailure('new', now + 5000)
+    assert.equal(lockedFor('new', now + 5000), 0)
+    noteFailure('new', now + 5000)
+    assert.ok(lockedFor('new', now + 5000) > 0)
+  } finally {
+    for (const name of names) clearFailures(name)
+  }
 })
 
 test('a Forwarded header names a host that must be allowed too', async () => {

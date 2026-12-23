@@ -156,6 +156,7 @@ export function VerifierPanel({
               >
                 <SelectTrigger
                   id="ai-preset"
+                  className="select-wrap"
                   aria-describedby={describedBy('ai-preset', { help: Boolean(current?.note) })}
                 >
                   <SelectValue />
@@ -221,8 +222,28 @@ export function VerifierPanel({
                   onChange={(event) => {
                     setModel(event.target.value)
                     setMissing((current) => ({ ...current, model: undefined }))
+                    // Typing opens the suggestions; choosing one closes them.
+                    if (models.length && !models.includes(event.target.value))
+                      event.target.dataset.listOpen = 'true'
+                    else delete event.target.dataset.listOpen
                   }}
                   list="ai-models"
+                  // The browser's list of suggestions may be open after an arrow key or
+                  // typing. The dialog reads this mark and leaves the first Escape to
+                  // the list, so closing the suggestions does not close the dialog and
+                  // lose what was entered. The next Escape closes the dialog.
+                  onKeyDown={(event) => {
+                    const field = event.currentTarget
+                    if (event.key === 'Escape' || event.key === 'Enter')
+                      delete field.dataset.listOpen
+                    else if (
+                      (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+                      models.length
+                    )
+                      field.dataset.listOpen = 'true'
+                  }}
+                  onFocus={(event) => delete event.currentTarget.dataset.listOpen}
+                  onBlur={(event) => delete event.currentTarget.dataset.listOpen}
                   placeholder="gpt-4o-mini"
                   autoComplete="off"
                   spellCheck={false}
@@ -241,14 +262,20 @@ export function VerifierPanel({
                   pending={busy === 'models'}
                   onClick={() =>
                     void run('models', false, async () => {
-                      const body = await action<{ models: string[] }>('ai-models', form)
-                      setModels(body.models)
-                      if (body.models.length === 1) {
-                        setModel(body.models[0])
+                      const body = await action<{ models?: unknown } | null>('ai-models', form)
+                      // An answer without a list of names is treated as an empty list.
+                      const listed = Array.isArray(body?.models)
+                        ? body.models.filter(
+                            (id): id is string => typeof id === 'string' && id.length > 0,
+                          )
+                        : []
+                      setModels(listed)
+                      if (listed.length === 1) {
+                        setModel(listed[0])
                         setResult('1 model available. It is now in the Model field.')
-                      } else if (body.models.length) {
+                      } else if (listed.length) {
                         setResult(
-                          `${formatCount(body.models.length, 'model')} available. Type part of a name in Model to choose one.`,
+                          `${formatCount(listed.length, 'model')} available. Type part of a name in Model to choose one.`,
                         )
                         // The field's text is selected, so typing replaces it
                         // and the list narrows to what is typed. A provider

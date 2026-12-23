@@ -46,7 +46,9 @@ export function SettingGroup({
         <h2 id={headingId} tabIndex={-1} className="section-title mb-1">
           {title}
         </h2>
-        {description ? <p className="form-help max-w-[44ch]">{description}</p> : null}
+        {description ? (
+          <p className="form-help max-w-[60ch] lg:max-w-[44ch]">{description}</p>
+        ) : null}
       </div>
       <div className="group-list">{children}</div>
     </section>

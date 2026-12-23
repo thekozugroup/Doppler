@@ -160,6 +160,7 @@ export function RulesPanel({
               >
                 <SelectTrigger
                   id="rules-preset"
+                  className="select-wrap"
                   aria-describedby={describedBy('rules-preset', { help: true })}
                 >
                   <SelectValue />

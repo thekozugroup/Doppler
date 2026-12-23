@@ -231,7 +231,7 @@ export function PlaylistsPage() {
           )
         }
       >
-        <div className="flex flex-wrap gap-2">
+        <div className="header-actions flex flex-wrap gap-2">
           {/* In place before the first answer, and inactive until then, so the header does not
               change size when the answer arrives. Removed only when nothing is downloaded. */}
           {!data || downloads > 0 ? (

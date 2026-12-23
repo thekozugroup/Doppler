@@ -1,5 +1,6 @@
 'use client'
 
+import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
@@ -69,7 +70,20 @@ export function PlaylistCard({ entry, offline }: { entry: Entry; offline: boolea
             </span>
           ) : null}
         </span>
-        <span className={cn('status card-status', status.tone)}>{status.label}</span>
+        <span className={cn('status card-status', status.tone)}>
+          {/* A line breaks between the parts first: "5 to decide · 2 ready to apply" is not cut inside one. */}
+          <span>
+            {status.label.split(' · ').map((part, index, parts) => (
+              <React.Fragment key={index}>
+                <span className="inline-block">
+                  {part}
+                  {index < parts.length - 1 ? ' ·' : ''}
+                </span>
+                {index < parts.length - 1 ? ' ' : ''}
+              </React.Fragment>
+            ))}
+          </span>
+        </span>
         <NavArrowRight className="card-arrow" />
       </Link>
     </li>

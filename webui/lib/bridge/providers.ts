@@ -1,6 +1,7 @@
 import { artworkUrl } from './artwork.ts'
 import { unreachable } from './errors.ts'
 import { qualifiers } from './era.ts'
+import { isVersionNote } from './matching.ts'
 import type { Credentials } from './storage.ts'
 import { readCredentials, readQuota, saveCredentials, spendQuota } from './storage.ts'
 import type { Playlist, Provider, Track } from './types.ts'
@@ -406,6 +407,9 @@ const youtubeArtwork = (item: YouTubeItem) =>
   artworkUrl((item.snippet?.thumbnails?.medium || item.snippet?.thumbnails?.default)?.url)
 // What follows a dash when it describes the version and is not the song's
 // name: "Bohemian Rhapsody - Remastered 2011", "Song - Live", "Song - Official Video".
+// These are the pressing and video notes. The words that name another
+// recording ("Sped Up", "Unplugged", "Reprise") come from the matcher's own
+// list through `isVersionNote`, so the two cannot drift apart.
 const VERSION_NOTE = new RegExp(
   `^(${[
     String.raw`((19|20)\d{2} )?(digital(ly)? )?remaster(ed)?( (19|20)\d{2})?( version)?`,
@@ -449,7 +453,9 @@ export function youtubeTrack(item: YouTubeItem, escaped = false): Track {
   // an artist and a song. The channel is then the artist. A left-hand part
   // that is the channel's own name is always the artist.
   const split =
-    found && (sameName(found[1], channel) || !VERSION_NOTE.test(found[2].trim()))
+    found &&
+    (sameName(found[1], channel) ||
+      !(VERSION_NOTE.test(found[2].trim()) || isVersionNote(found[2])))
       ? found
       : undefined
   return {
