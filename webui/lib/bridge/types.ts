@@ -82,10 +82,11 @@ export interface Pair {
   syncedAt?: string
   error?: string
   /**
-   * The library rules changed after the last check, so what it found (changes
-   * that waited were discarded) no longer holds. Unset by the next check that finishes.
+   * The library rules, or the options of this sync, changed after the last
+   * check, so what it found (changes that waited were discarded) no longer
+   * holds. Unset by the next check that finishes.
    */
-  stale?: 'rules'
+  stale?: 'rules' | 'options'
   /**
    * The waiting changes an automatic run last reported as "Nothing applied",
    * so the same line is not written to Activity on every run.
@@ -112,6 +113,8 @@ export interface Issue {
   was?: Track
   /** What the entry is now. Absent for `unavailable`. */
   now?: Track
+  /** The recording of a withdrawn entry nobody can name: there is no `was` to hold it. */
+  recordingId?: string
   verdict?: Verdict
   /** Possible replacements, filled in on request to spare API quota. */
   candidates: Track[]

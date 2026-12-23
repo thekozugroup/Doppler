@@ -2184,8 +2184,9 @@ test('after the rules change, a playlist is not called in sync until it is check
     plans: [planOf({ state: 'applied' })],
     events: [],
   })
-  await saveRules(before)
+  await saveRules({ ...before, flag: { ...before.flag, live: !before.flag.live } })
   const state = await readState()
+  await saveRules(before)
   assert.deepEqual(
     [state.plans.length, state.pairs.map((item) => item.stale)],
     [1, ['rules', undefined]],
@@ -2236,7 +2237,7 @@ test('replace_entry on the Apple Music playlist that is copied from says the old
     const answer = JSON.parse(result.content[0].text)
     assert.equal(
       answer.remove_old_entry_by_hand,
-      'Apple Music does not let apps remove playlist tracks. Ask the person to remove the old track in Apple Music. It is not listed again: tell the person now.',
+      'Apple Music does not let apps remove playlist tracks. Ask the person to remove “Other” in Apple Music. It is not listed again: tell the person now.',
     )
     // The old entry is indeed nowhere in the plan that follows.
     assert.deepEqual([answer.removals, answer.problems], [[], []])
@@ -2330,7 +2331,7 @@ test('a refusal says that nothing was done only when nothing was', async () => {
     assert.equal(result.isError, true)
     assert.equal(
       result.content[0].text,
-      'A playlist has changed since the last check. Call check_sync, then apply again.',
+      'A playlist has changed since the last check. Call check_sync, then apply again. The new plan needs the person’s approval again.',
     )
     assert.deepEqual(
       lists.yt1.map((item) => item.id),
@@ -2399,4 +2400,301 @@ test('after a replacement, "try again" is said of the check, not of the replacem
     )
   })
   await saveState({ pairs: [], plans: [], events: [] })
+})
+
+// --- Round 11 --------------------------------------------------------------------
+
+test('after the rules change, every answer about a playlist says so, whatever plan is saved', async () => {
+  const { entryStatus } = await import('../lib/entries.ts')
+  const RULES_CHANGED = 'The library rules changed since the last check. Call check_sync.'
+  const checked = pair({ checkedAt: new Date().toISOString() })
+  const read = async (name: string, args: Json = {}) =>
+    JSON.parse((await callTool(name, args)).content[0].text)
+  const before = await readRules()
+  const other = { rules: { flag: { live: !before.flag.live } }, approved_by_user: true }
+  await allowWrites(async () => {
+    for (const state of ['applied', 'applying'] as const) {
+      await saveState({ pairs: [{ ...checked }], plans: [planOf({ state })], events: [] })
+      const saved = await read('set_rules', other)
+      // The answer names the playlists to check again.
+      assert.deepEqual([saved.saved, saved.check_again], [true, ['a']])
+      assert.equal(fitsFull('set_rules', saved), null)
+      // The plan that no longer waits is kept, and is not what get_decisions answers.
+      assert.equal((await readState()).plans.length, 1)
+      const decisions = await read('get_decisions', { pair_id: 'a' })
+      assert.deepEqual([decisions.plan_id, decisions.message], [null, RULES_CHANGED], state)
+      assert.equal(
+        (await read('list_playlists')).playlists.find((item: Json) => item.pair_id === 'a').status,
+        RULES_CHANGED,
+      )
+      assert.deepEqual(
+        (await read('get_status')).issues
+          .filter((item: Json) => item.pair_id === 'a')
+          .map((item: Json) => item.kind),
+        ['rules_changed'],
+      )
+      await saveRules(before)
+    }
+    // An apply that failed is the more pressing thing, on every surface alike.
+    const failed = planOf({ state: 'failed', error: 'The service did not answer.' })
+    await saveState({ pairs: [{ ...checked }], plans: [failed], events: [] })
+    await read('set_rules', other)
+    assert.equal((await readState()).pairs[0].stale, 'rules')
+    const decisions = await read('get_decisions', { pair_id: 'a' })
+    assert.deepEqual([decisions.plan_id, decisions.state], ['plan', 'failed'])
+    assert.deepEqual(
+      (await read('get_status')).issues
+        .filter((item: Json) => item.pair_id === 'a')
+        .map((item: Json) => item.kind),
+      ['sync_apply_failed'],
+    )
+    assert.equal(
+      (await read('list_playlists')).playlists.find((item: Json) => item.pair_id === 'a').status,
+      'Last apply failed',
+    )
+    await saveRules(before)
+  })
+  // One order for the card, list_playlists and get_status: a failure, then a
+  // download in progress, then the change of rules, then tracks Apple lacks.
+  const stale = { ...checked, stale: 'rules' as const, downloadUrl: 'https://x.example/pl.abc' }
+  const entry = (status: PlaylistView['status'], extra: Partial<PlaylistView> = {}) => ({
+    key: 'pair:a',
+    href: '',
+    name: 'Radio',
+    pair: stale,
+    playlist: playlist({ status, ...extra }),
+  })
+  const kindsOf = (status: PlaylistView['status']) =>
+    findIssues({ ...healthy, pairs: [stale], playlists: [playlist({ status, missingCount: 1 })] })
+      .map((item) => item.kind)
+      .sort()
+  assert.equal(listStatus(entry('failed'), false), 'Last download failed')
+  assert.deepEqual(kindsOf('failed'), ['download_failed', 'rules_changed'])
+  const running = entry('running', { progress: { current: 1, total: 4 } })
+  assert.equal(listStatus(running, false), 'Downloading 1 of 4')
+  assert.equal(listStatus(running, true), 'Download interrupted')
+  assert.deepEqual(kindsOf('running'), ['rules_changed'])
+  assert.equal(listStatus(entry('partial'), false), RULES_CHANGED)
+  assert.equal(entryStatus(entry('partial')).label, 'Rules changed · check again')
+  assert.deepEqual(kindsOf('partial'), ['rules_changed', 'tracks_missing'])
+  assert.equal(listStatus(entry('complete'), false), RULES_CHANGED)
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('saving the rules as they are changes nothing, and saving them twice marks once', async () => {
+  const { locked } = await import('../lib/bridge/storage.ts')
+  const checked = pair({ checkedAt: new Date().toISOString() })
+  const waiting = planOf({ additions: [{ source: song('2'), candidates: [] }] })
+  const before = await readRules()
+  const stateFile = path.join(directory, 'bridge', 'state.json')
+  const rulesFile = path.join(directory, 'bridge', 'rules.json')
+  const written = async (file: string) => (await fs.stat(file).catch(() => null))?.mtimeMs
+  await saveState({ pairs: [checked], plans: [waiting], events: [] })
+  const files = [await written(stateFile), await written(rulesFile)]
+  await allowWrites(async () => {
+    // From an agent: the same values, by the tool that is marked idempotent.
+    for (const same of [
+      { flag: { live: before.flag.live } },
+      { blocked: before.blocked },
+      { yearFrom: before.yearFrom ?? null },
+    ]) {
+      const result = await callTool('set_rules', { rules: same, approved_by_user: true })
+      assert.notEqual(result.isError, true, result.content[0].text)
+      const answer = JSON.parse(result.content[0].text)
+      assert.deepEqual([answer.saved, answer.check_again], [true, []])
+      assert.deepEqual(answer.rules, before)
+    }
+    // From the web UI: the route saves what the form holds, inside the lock.
+    assert.deepEqual(await locked(() => saveRules(before)), before)
+    assert.deepEqual(await locked(() => saveRules(JSON.parse(JSON.stringify(before)))), before)
+    const state = await readState()
+    assert.deepEqual(
+      [state.plans.map((plan) => plan.id), state.pairs[0].stale],
+      [['plan'], undefined],
+    )
+    assert.deepEqual([await written(stateFile), await written(rulesFile)], files)
+    // A change discards what waits and marks the playlist. The same change
+    // a second time is then no change.
+    const change = { rules: { flag: { live: !before.flag.live } }, approved_by_user: true }
+    const first = JSON.parse((await callTool('set_rules', change)).content[0].text)
+    assert.deepEqual(first.check_again, ['a'])
+    const marked = await readState()
+    assert.deepEqual([marked.plans, marked.pairs[0].stale], [[], 'rules'])
+    const at = await written(stateFile)
+    const second = JSON.parse((await callTool('set_rules', change)).content[0].text)
+    // The playlist still waits for its check, and is still named.
+    assert.deepEqual([second.saved, second.check_again], [true, ['a']])
+    assert.equal(await written(stateFile), at)
+    // Changed back, the rules are other rules than the ones the mark was made
+    // under, and the last check is no more known to hold: the mark stays.
+    await callTool('set_rules', {
+      rules: { flag: { live: before.flag.live } },
+      approved_by_user: true,
+    })
+    assert.equal((await readState()).pairs[0].stale, 'rules')
+  })
+  assert.deepEqual(await readRules(), before)
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('the rules are not saved while a check or an apply is running', async () => {
+  const { locked } = await import('../lib/bridge/storage.ts')
+  const checked = pair({ checkedAt: new Date().toISOString() })
+  const waiting = planOf({ additions: [{ source: song('2'), candidates: [] }] })
+  const before = await readRules()
+  const changed = { ...before, flag: { ...before.flag, live: !before.flag.live } }
+  await saveState({ pairs: [checked], plans: [waiting], events: [] })
+  await allowWrites(async () => {
+    // A check and an apply hold the lock for as long as they run.
+    await locked(async () => {
+      const result = await callTool('set_rules', {
+        rules: { flag: { live: changed.flag.live } },
+        approved_by_user: true,
+      })
+      assert.equal(result.isError, true)
+      assert.match(result.content[0].text, /Another check or change is still running/)
+      // The web UI saves through the same lock.
+      await assert.rejects(
+        locked(() => saveRules(changed)),
+        /Another check or change is still running/,
+      )
+    })
+  })
+  assert.deepEqual(await readRules(), before)
+  const state = await readState()
+  assert.deepEqual([state.plans.length, state.pairs[0].stale], [1, undefined])
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('after the options of a sync change, it is not called in sync until it is checked again', async () => {
+  const { entryStatus } = await import('../lib/entries.ts')
+  const { changeOptions } = await import('../lib/bridge/storage.ts')
+  const OPTIONS_CHANGED = 'The sync options changed since the last check. Call check_sync.'
+  const lists = { 'p.1': [song('1')], yt1: [song('1')] }
+  const read = async (name: string, args: Json = {}) =>
+    JSON.parse((await callTool(name, args)).content[0].text)
+  const row = async () =>
+    (await read('list_playlists')).playlists.find((item: Json) => item.pair_id === 'a')
+  /** What the web UI's Options form does with one saved change. */
+  const update = async (change: (pair: Pair) => void) => {
+    const state = await readState()
+    const discarded = changeOptions(state, state.pairs[0], () => change(state.pairs[0]))
+    await saveState(state)
+    return discarded
+  }
+  const fresh = () =>
+    saveState({
+      pairs: [pair({ checkedAt: new Date().toISOString(), mode: 'add', skipped: ['9'] })],
+      plans: [planOf({ state: 'applied' })],
+      events: [],
+    })
+  // What changes nothing a check proposes leaves the check as it is.
+  await fresh()
+  for (const same of [
+    (item: Pair) => (item.name = 'Renamed'),
+    (item: Pair) => (item.interval = 7200),
+    (item: Pair) => (item.enabled = false),
+    (item: Pair) => (item.downloadUrl = 'https://music.apple.com/us/playlist/mix/pl.abc'),
+    (item: Pair) => (item.mode = 'add'),
+    (item: Pair) => (item.auto = undefined),
+    (item: Pair) => (item.eraCheck = true),
+    (item: Pair) => delete item.accepted,
+  ])
+    assert.equal(await update(same), false)
+  let state = await readState()
+  assert.deepEqual([state.plans.length, state.pairs[0].stale], [1, undefined])
+  // Each of these does.
+  for (const [name, change] of [
+    ['mode', (item: Pair) => (item.mode = 'mirror')],
+    ['auto', (item: Pair) => (item.auto = 'additions')],
+    ['rules check', (item: Pair) => (item.eraCheck = false)],
+    ['skipped tracks', (item: Pair) => delete item.skipped],
+  ] as Array<[string, (item: Pair) => void]>) {
+    await fresh()
+    assert.equal(await update(change), true, name)
+    state = await readState()
+    assert.deepEqual([state.plans, state.pairs[0].stale], [[], 'options'], name)
+  }
+  // Every surface says it, in its own words.
+  assert.deepEqual(entryStatus({ key: 'pair:a', href: '', name: 'Radio', pair: state.pairs[0] }), {
+    tone: '',
+    label: 'Options changed · check again',
+    attention: false,
+  })
+  assert.deepEqual([(await row()).status, (await row()).needs_attention], [OPTIONS_CHANGED, false])
+  const decisions = await read('get_decisions', { pair_id: 'a' })
+  assert.deepEqual([decisions.plan_id, decisions.message], [null, OPTIONS_CHANGED])
+  assert.deepEqual(
+    (await read('get_status')).issues
+      .filter((item: Json) => item.pair_id === 'a')
+      .map((item: Json) => [item.kind, item.actor, item.severity, item.message, item.next]),
+    [
+      [
+        'options_changed',
+        'agent',
+        'info',
+        'The sync options changed since “Radio” was last checked, so what that check found no longer holds.',
+        'Call check_sync for this synced playlist.',
+      ],
+    ],
+  )
+  // A sync that was never checked has no check to be untrue.
+  await saveState({ pairs: [pair({ mode: 'add' })], plans: [], events: [] })
+  await update((item) => (item.mode = 'mirror'))
+  assert.equal((await readState()).pairs[0].stale, undefined)
+  // A change of rules on top is the one that is named; a failed check keeps
+  // the mark, and the next check that finishes ends it.
+  await fresh()
+  await update((item) => (item.mode = 'mirror'))
+  const failed = await callTool(
+    'check_sync',
+    { pair_id: 'a' },
+    services(lists, { reads: 'yt1' }).factory,
+  )
+  assert.equal(failed.isError, true)
+  assert.equal((await readState()).pairs[0].stale, 'options')
+  assert.equal((await row()).status, 'Last check failed')
+  const before = await readRules()
+  await saveRules({ ...before, flag: { ...before.flag, live: !before.flag.live } })
+  assert.equal((await readState()).pairs[0].stale, 'rules')
+  await saveRules(before)
+  const plan = await callTool('check_sync', { pair_id: 'a' }, services(lists).factory)
+  assert.notEqual(plan.isError, true, plan.content[0].text)
+  assert.equal((await readState()).pairs[0].stale, undefined)
+  assert.equal((await row()).status, 'In sync')
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('one change is ready, several are, and the search tools name the same allowance', () => {
+  const ready = (count: number) =>
+    findIssues({
+      ...healthy,
+      pairs: [pair()],
+      plans: [
+        planOf({
+          additions: Array.from({ length: count }, (_, at) => ({
+            source: song(String(at)),
+            target: song(String(at)),
+            candidates: [],
+          })),
+        }),
+      ],
+    }).map((item) => [item.kind, item.message])
+  assert.deepEqual(ready(1), [
+    ['changes_ready', '“Radio” has 1 change, none need a decision. It is ready to apply.'],
+  ])
+  assert.deepEqual(ready(2), [
+    ['changes_ready', '“Radio” has 2 changes, none need a decision. They are ready to apply.'],
+  ])
+  const describes = (name: string) => TOOLS.find((tool) => tool.name === name)!.description
+  for (const name of ['find_replacements', 'search_service'])
+    assert.match(describes(name), /one of the agent’s 12 searches an hour/, name)
+  assert.match(
+    describes('set_rules'),
+    /call check_sync for each synced playlist afterwards: `check_again` lists their pair_ids/,
+  )
+  assert.equal(
+    forAgent('A playlist has changed since the last check. Select Check now, then apply again.'),
+    'A playlist has changed since the last check. Call check_sync, then apply again. The new plan needs the person’s approval again.',
+  )
 })

@@ -29,6 +29,7 @@ import { jsonWithEtag } from '@/lib/etag'
 import { secureCookie } from '@/lib/redirect'
 import { beginOAuth, OAUTH_COOKIE, OAUTH_COOKIE_PATH } from '@/lib/bridge/oauth'
 import {
+  changeOptions,
   disconnect,
   locked,
   readCredentials,
@@ -256,11 +257,15 @@ export async function POST(request: Request) {
           const state = await readState()
           const pair = state.pairs.find((p) => p.id === id)
           if (!pair) throw new Error('That sync no longer exists. Reload the page.')
-          if (body.mode === 'add' || body.mode === 'mirror') pair.mode = body.mode
-          if ('auto' in body) pair.auto = autoMode(body.auto)
-          if (typeof body.eraCheck === 'boolean') pair.eraCheck = body.eraCheck
-          if (body.clearSkipped === true) delete pair.skipped
-          if (body.clearAccepted === true) delete pair.accepted
+          // Such a change makes the last check untrue: its preview goes, and
+          // the sync is marked until it is checked again.
+          changeOptions(state, pair, () => {
+            if (body.mode === 'add' || body.mode === 'mirror') pair.mode = body.mode
+            if ('auto' in body) pair.auto = autoMode(body.auto)
+            if (typeof body.eraCheck === 'boolean') pair.eraCheck = body.eraCheck
+            if (body.clearSkipped === true) delete pair.skipped
+            if (body.clearAccepted === true) delete pair.accepted
+          })
           if (body.download === true && !pair.downloadUrl) {
             const appleId = pair.source === 'apple' ? pair.sourceId : pair.destinationId
             const playlist = (await (await providerFor('apple')).listPlaylists()).find(
@@ -268,8 +273,6 @@ export async function POST(request: Request) {
             )
             pair.downloadUrl = await linkDownload(pair, playlist?.url)
           } else if (body.download === false) delete pair.downloadUrl
-          // Options change what a check would propose, so the old preview goes.
-          state.plans = state.plans.filter((p) => p.pairId !== id)
           await saveState(state)
         })
         return json({ saved: true })
@@ -308,14 +311,8 @@ export async function POST(request: Request) {
       }
       case 'rules-save': {
         // Rules change what every check decides, so no check may be running.
-        const rules = await locked(async () => {
-          const saved = await saveRules(body.rules)
-          const state = await readState()
-          // A preview made under the old rules must not stay actionable.
-          state.plans = state.plans.filter((plan) => plan.state !== 'pending')
-          await saveState(state)
-          return saved
-        })
+        // Saving discards the previews made under the old rules.
+        const rules = await locked(() => saveRules(body.rules))
         return json({ rules })
       }
       case 'repair': {
