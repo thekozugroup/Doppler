@@ -282,11 +282,12 @@ test('an automatic mirror removes nothing while a track to add is still to decid
     ['yn', 'ys'],
   )
   assert.deepEqual(destination.removed, ['e-perfect'])
+  // The flagged acoustic entry went with the removal, so it is no longer a
+  // problem to decide.
   state = await readState()
-  assert.equal(
-    state.events[0].message,
-    'Automatically added 2 tracks, removed 1 track. 1 to decide.',
-  )
+  assert.equal(state.events[0].message, 'Automatically added 2 tracks, removed 1 track.')
+  assert.deepEqual(state.plans[0].issues, [])
+  assert.equal(state.plans[0].state, 'applied')
 })
 
 test('a track already on the destination under a video title or a shorter credit is not a change', async () => {
@@ -492,6 +493,205 @@ test('a replacement on a service that cannot remove says so, with the new previe
   assert.equal(result.recheckFailed, undefined)
   assert.equal(result.plan?.state, 'pending')
   assert.deepEqual(source.removed, [])
+  // The old source entry waits to be removed by hand. Until then it is not
+  // a problem again and is not copied over; the replacement has its place.
+  assert.deepEqual(
+    result.plan?.issues?.filter((item) => item.side === 'source'),
+    [],
+  )
+  assert.deepEqual([result.plan?.additions, result.plan?.removals], [[], []])
+  const memory = await readMemory(pair.id)
+  assert.equal(memory.links.a2, 'ya')
+  assert.deepEqual(memory.replaced, [{ side: 'source', entryId: 'e1', id: 'a', by: 'a2' }])
+  await assert.rejects(
+    engine.repairIssue(result.plan!.id, result.plan!.issues![0]?.id || 'none', 'a2', factory),
+    /no longer listed|already in the playlist|Choose a replacement/,
+  )
+  assert.equal(source.added.length, 1)
+})
+
+/** A pair that copies to Apple Music, where the old "Alpha" is from a compilation. */
+const toApple = () => {
+  const source = new Fake([
+    track('ya', 'Alpha', { entryId: 's1' }),
+    track('yb', 'Beta', { entryId: 's2' }),
+  ])
+  const destination = new Fake(
+    [
+      track('a', 'Alpha', { entryId: 'd1', album: 'Greatest Hits', releaseDate: '1990' }),
+      track('b', 'Beta', { entryId: 'd2', album: 'Second', releaseDate: '1984' }),
+    ],
+    [track('a2', 'Alpha', { album: 'First', releaseDate: '1984' })],
+  )
+  destination.freeSearch = true
+  destination.search = async () => destination.catalog
+  const factory = async (provider: string) => (provider === 'youtube' ? source : destination)
+  return { source, destination, factory }
+}
+
+test('where the old entry cannot be removed, it becomes a removal to make by hand', async () => {
+  for (const mode of ['mirror', 'add'] as const) {
+    await save({ source: 'youtube', mode })
+    const { destination, factory } = toApple()
+    destination.canRemove = false
+    // Apple Music adds at the end, whatever position is asked for.
+    destination.add = async (_id, target) => {
+      destination.added.push({ id: target.id })
+      destination.records.push({ ...target, entryId: `entry-${target.id}` })
+    }
+    const plan = await engine.previewPair(pair.id, factory)
+    assert.deepEqual(plan.removals, [])
+    const issue = plan.issues!.find((item) => item.side === 'destination')!
+    assert.equal(issue.kind, 'not-original')
+    assert.equal(issue.now?.id, 'a')
+    assert.equal(issue.suggestedId, 'a2')
+    const result = await engine.repairIssue(plan.id, issue.id, 'a2', factory)
+    assert.equal(result.manualRemoval, true)
+    assert.deepEqual(
+      destination.records.map((item) => item.id),
+      ['a', 'b', 'a2'],
+    )
+    // The old entry is the one to remove, by hand; the replacement is not an
+    // extra, and nothing is left to decide about the old entry.
+    const next = result.plan!
+    assert.deepEqual(
+      next.removals.map((item) => item.id),
+      ['a'],
+      mode,
+    )
+    assert.match(next.blocked || '', /^Apple Music does not let apps remove playlist tracks\./)
+    assert.equal(/additions only/.test(next.blocked || ''), false)
+    assert.deepEqual(next.issues, [])
+    assert.deepEqual(next.additions, [])
+    assert.equal(next.unchanged, 2)
+    const memory = await readMemory(pair.id)
+    assert.equal(memory.links.ya, 'a2')
+    assert.deepEqual(memory.replaced, [{ side: 'destination', entryId: 'd1', id: 'a', by: 'a2' }])
+    const rows = engine.compare(memory).rows
+    assert.deepEqual(
+      rows.map((row) => [row.state, row.source?.id, row.destination?.id]),
+      [
+        ['moved', 'ya', 'a2'],
+        ['same', 'yb', 'b'],
+        ['extra', undefined, 'a'],
+      ],
+    )
+    // A later check says the same, and still offers nothing to replace.
+    const again = await engine.previewPair(pair.id, factory)
+    assert.deepEqual(
+      again.removals.map((item) => item.id),
+      ['a'],
+    )
+    assert.deepEqual(again.issues, [])
+    assert.equal(destination.added.length, 1)
+    // Once the person has removed the old entry, the pair is in sync.
+    destination.records = destination.records.filter((item) => item.id !== 'a')
+    const done = await engine.previewPair(pair.id, factory)
+    assert.deepEqual(
+      [done.removals, done.additions, done.issues, done.blocked],
+      [[], [], [], undefined],
+    )
+    assert.equal((await readMemory(pair.id)).replaced, undefined)
+  }
+})
+
+test('a replacement that is already in the playlist is refused, and nothing is written', async () => {
+  await save({ source: 'youtube' })
+  const { destination, factory } = toApple()
+  destination.canRemove = false
+  // The playlist already holds the recording that would be suggested.
+  destination.records.push(track('a2', 'Alpha', { entryId: 'd3', album: 'First' }))
+  const plan = await engine.previewPair(pair.id, factory)
+  const issue = plan.issues!.find((item) => item.now?.id === 'a')!
+  // The search lists it all the same, as it would for a plan read before.
+  const state = await readState()
+  state.plans[0].issues!.find((item) => item.id === issue.id)!.candidates = [...destination.catalog]
+  await saveState(state)
+  await assert.rejects(
+    engine.repairIssue(plan.id, issue.id, 'a2', factory),
+    /^Error: That recording is already in the playlist\. Nothing was done\.$/,
+  )
+  assert.deepEqual(destination.added, [])
+  assert.equal((await readState()).plans[0].id, plan.id)
+})
+
+test('where the old entry can be removed, a replacement is made in place and ends in sync', async () => {
+  await save({ source: 'apple' })
+  const { source, destination } = toApple()
+  const factory = factoryFor(source, destination)
+  const plan = await engine.previewPair(pair.id, factory)
+  const issue = plan.issues!.find((item) => item.side === 'destination')!
+  const result = await engine.repairIssue(plan.id, issue.id, 'a2', factory)
+  assert.equal(result.manualRemoval, false)
+  assert.deepEqual(destination.added, [{ id: 'a2', position: 0 }])
+  assert.deepEqual(destination.removed, ['d1'])
+  assert.deepEqual(
+    destination.records.map((item) => item.id),
+    ['a2', 'b'],
+  )
+  const next = result.plan!
+  assert.deepEqual(
+    [next.removals, next.additions, next.issues, next.blocked, next.outOfOrder],
+    [[], [], [], undefined, 0],
+  )
+  const memory = await readMemory(pair.id)
+  assert.equal(memory.links.ya, 'a2')
+  assert.equal(memory.replaced, undefined)
+})
+
+test('a problem track is replaced where it is now, after an apply moved it', async () => {
+  const source = new Fake([track('b', 'Beta'), track('c', 'Gamma')])
+  const destination = new Fake(
+    [
+      track('yx', 'Extra', { entryId: 'e0' }),
+      track('yb', 'Beta', { entryId: 'e1', album: 'Greatest Hits', releaseDate: '1990' }),
+    ],
+    [
+      track('yb2', 'Beta', { album: 'First', releaseDate: '1984' }),
+      track('yc', 'Gamma', { album: 'Third', releaseDate: '1984' }),
+    ],
+  )
+  destination.freeSearch = true
+  destination.search = async (wanted: Track) =>
+    destination.catalog.filter((item) => item.title === wanted.title)
+  const factory = factoryFor(source, destination)
+  const plan = await engine.previewPair(pair.id, factory)
+  assert.equal(plan.issues![0].position, 1)
+  // The apply removes "Extra", so the flagged entry moves up one place.
+  assert.deepEqual(await engine.applyPlan(plan.id, factory), { added: 1, removed: 1, left: 0 })
+  const state = await readState()
+  assert.equal(state.plans[0].state, 'pending')
+  assert.equal(state.plans[0].issues![0].position, 0)
+  await engine.repairIssue(state.plans[0].id, state.plans[0].issues![0].id, 'yb2', factory)
+  assert.deepEqual(destination.removed, ['e0', 'e1'])
+  assert.deepEqual(
+    destination.records.map((item) => item.id),
+    ['yb2', 'yc'],
+  )
+})
+
+test('problem tracks left after an apply that could not be read again are not called applied', async () => {
+  const source = new Fake([track('a', 'Alpha'), track('b', 'Beta')])
+  const destination = new Fake(
+    [track('ya', 'Alpha', { entryId: 'e1', album: 'Greatest Hits', releaseDate: '1990' })],
+    [track('yb', 'Beta', { album: 'Album' })],
+  )
+  const factory = factoryFor(source, destination)
+  const plan = await engine.previewPair(pair.id, factory)
+  assert.equal(plan.issues?.length, 1)
+  destination.failTracksAfterAdd = true
+  assert.deepEqual(await engine.applyPlan(plan.id, factory), { added: 1, removed: 0, left: 0 })
+  const state = await readState()
+  assert.equal(state.plans[0].state, 'failed')
+  assert.equal(
+    state.plans[0].error,
+    'Added 1 track and removed 0 tracks, but the playlist could not be read again afterwards. 1 problem track still waits. Select Check now.',
+  )
+  assert.equal(
+    state.events[0].message,
+    'Added 1 track, removed 0 tracks. The playlist could not be read again afterwards. Select Check now.',
+  )
+  assert.equal(state.events[0].status, 'error')
 })
 
 // --- The lock ------------------------------------------------------------------

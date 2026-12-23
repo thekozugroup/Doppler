@@ -391,7 +391,10 @@ test('arguments that do not fit the schema are refused by name', async () => {
     await errorOf('read_log', { lines: 'abc' }),
     /lines must be an integer, not a string/,
   )
-  assert.match(await errorOf('read_log', { lines: 1.5 }), /lines must be an integer/)
+  assert.match(
+    await errorOf('read_log', { lines: 1.5 }),
+    /lines must be an integer, not a fraction\./,
+  )
   assert.match(await errorOf('read_log', { lines: 0 }), /lines must be between 1 and 400/)
   assert.match(await errorOf('read_log', { lines: 401 }), /lines must be between 1 and 400/)
   // A range with one end names that end.
@@ -433,7 +436,12 @@ test('arguments that do not fit the schema are refused by name', async () => {
   )
   assert.match(
     await errorOf('set_rules', { rules: { yearFrom: '1990' }, approved_by_user: true }),
-    /rules\.yearFrom must be an integer or null/,
+    /rules\.yearFrom must be an integer or null, not a string\./,
+  )
+  // A number that is not whole is called what it is.
+  assert.match(
+    await errorOf('set_rules', { rules: { yearFrom: 1990.5 }, approved_by_user: true }),
+    /rules\.yearFrom must be an integer or null, not a fraction\. Nothing was done\.$/,
   )
 })
 
@@ -1421,8 +1429,17 @@ test('set_rules refuses a year outside 1880 to 2200, and a first year after the 
 // --- Output schemas -------------------------------------------------------------
 
 type Json = Record<string, unknown>
+/** Where a schema may leave fields unnamed: the top of a result another tool's schema documents. */
+const OPEN_AT = 'answer'
+/** The tools whose schema names a few fields of the plan and leaves the rest to get_decisions. */
+const PLAN_TOOLS = ['check_sync', 'find_replacements', 'search_recordings', 'decide']
+/** Each tool whose schema leaves fields unnamed, and the tool whose schema lists them. */
+const DOCUMENTED_BY: Record<string, string> = {
+  ...Object.fromEntries(PLAN_TOOLS.map((name) => [name, 'get_decisions'])),
+  set_rules: 'get_rules',
+}
 /** What of JSON Schema the output schemas use. Returns the first thing that does not fit. */
-function schemaProblem(schema: Json, value: unknown, at = 'result'): string | null {
+function schemaProblem(schema: Json, value: unknown, at = 'result', top = at): string | null {
   const actual =
     value === null
       ? 'null'
@@ -1439,22 +1456,52 @@ function schemaProblem(schema: Json, value: unknown, at = 'result'): string | nu
     return `${at} is ${JSON.stringify(value)}, not one of ${schema.enum.join(', ')}`
   if (actual === 'array') {
     for (const [index, item] of (value as unknown[]).entries()) {
-      const problem = schemaProblem(schema.items as Json, item, `${at}[${index}]`)
+      const problem = schemaProblem(schema.items as Json, item, `${at}[${index}]`, top)
       if (problem) return problem
     }
   }
   if (actual === 'object') {
     const properties = (schema.properties || {}) as Record<string, Json>
-    if (schema.additionalProperties !== false) return `${at} allows fields its schema does not name`
+    // Only the result itself may leave fields unnamed, and only by saying so:
+    // the tools that answer with a plan name a few fields and point to get_decisions.
+    const open = schema.additionalProperties === true && at === OPEN_AT
     for (const key of (schema.required as string[]) || [])
       if (!(key in (value as Json))) return `${at}.${key} is required and missing`
+    // A map (the rules' `flag`) gives one schema for every value.
+    const each = schema.additionalProperties
+    const map = each && typeof each === 'object' ? (each as Json) : null
+    // The result itself says that it has no other fields. An object inside it
+    // does not say so, and is held to the fields it names all the same.
+    if (at === top && schema.additionalProperties !== false && !open)
+      return `${at} allows fields its schema does not name`
     for (const [key, item] of Object.entries(value as Json)) {
-      if (!properties[key]) return `${at}.${key} is not in the schema`
-      const problem = schemaProblem(properties[key], item, `${at}.${key}`)
+      if (!properties[key]) {
+        if (open) continue
+        if (!map) return `${at}.${key} is not in the schema`
+        const problem = schemaProblem(map, item, `${at}.${key}`, top)
+        if (problem) return problem
+        continue
+      }
+      const problem = schemaProblem(properties[key], item, `${at}.${key}`, top)
       if (problem) return problem
     }
   }
   return null
+}
+
+/** A result whose schema leaves fields unnamed, held against the full schema it points to. */
+function fitsFull(name: string, result: Json): string | null {
+  // What decide and set_rules add to it; their own schemas name these.
+  const {
+    replaced: _replaced,
+    remove_old_entry_by_hand: _byHand,
+    check_again: _again,
+    saved: _saved,
+    ...rest
+  } = result
+  const from = DOCUMENTED_BY[name]
+  const full = TOOLS.find((tool) => tool.name === from)!.outputSchema!
+  return schemaProblem(full, rest, `${name} as ${from} documents it`)
 }
 
 test('every tool whose result is an object has an output schema its results fit', async () => {
@@ -1471,7 +1518,11 @@ test('every tool whose result is an object has an output schema its results fit'
     assert.ok(schema, `${name} has an outputSchema`)
     assert.equal(schema.type, 'object', name)
     assert.ok(result.structuredContent, `${name} gives structuredContent`)
-    assert.equal(schemaProblem(schema, result.structuredContent, name), null)
+    const open = name in DOCUMENTED_BY
+    assert.equal(schema.additionalProperties, open, name)
+    assert.equal(schemaProblem(schema, result.structuredContent, open ? OPEN_AT : name), null)
+    // What such a tool leaves unnamed is held against the schema it points to.
+    if (open) assert.equal(fitsFull(name, result.structuredContent), null, name)
     seen.add(name)
     return result.structuredContent as Json
   }
@@ -1591,6 +1642,7 @@ test('every tool whose result is an object has an output schema its results fit'
       schemaProblem(
         TOOLS.find((tool) => tool.name === 'decide')!.outputSchema!,
         result.structuredContent,
+        OPEN_AT,
       ),
       null,
     )
@@ -1629,4 +1681,231 @@ test('every tool whose result is an object has an output schema its results fit'
   assert.match(schemaProblem(schema, { ...good, extra: 1 }) || '', /extra is not in the schema/)
   assert.match(schemaProblem(schema, { ...good, added: '1' }) || '', /added is string/)
   assert.match(schemaProblem(schema, { applied: true }) || '', /required and missing/)
+  // A schema that leaves fields unnamed still holds the ones it names.
+  const open = TOOLS.find((tool) => tool.name === 'decide')!.outputSchema!
+  assert.equal(schemaProblem(open, { plan_id: null, more: 1 }, OPEN_AT), null)
+  assert.match(schemaProblem(open, { more: 1 }, OPEN_AT) || '', /plan_id is required and missing/)
+  assert.match(schemaProblem(open, { plan_id: 7 }, OPEN_AT) || '', /plan_id is integer/)
+})
+
+// --- Round 7 --------------------------------------------------------------------
+
+test('the fields of a plan are listed once in tools/list, which stays under 26 KB', () => {
+  const size = Buffer.byteLength(JSON.stringify(TOOLS))
+  assert.ok(size < 26_000, `tools/list is ${size} bytes`)
+  const lists = (tool: (typeof TOOLS)[number]) =>
+    JSON.stringify(tool.outputSchema || {}).includes('matched_target_id')
+  assert.deepEqual(
+    TOOLS.filter(lists).map((tool) => tool.name),
+    ['get_decisions'],
+  )
+  for (const name of PLAN_TOOLS) {
+    const tool = TOOLS.find((item) => item.name === name)!
+    assert.match(tool.description, /The answer has the shape get_decisions documents\./, name)
+    assert.deepEqual((tool.outputSchema as { required: string[] }).required.slice(0, 1), [
+      'plan_id',
+    ])
+  }
+})
+
+test('a plan that cannot be applied always says why, and apply_changes refuses it', async () => {
+  const problem = {
+    id: 'i1',
+    side: 'destination' as const,
+    kind: 'unavailable' as const,
+    position: 0,
+    candidates: [],
+  }
+  const fresh = () => new Date().toISOString()
+  const onlyProblems = () => planOf({ createdAt: fresh(), issues: [problem] })
+  const nothing = () => planOf({ createdAt: fresh() })
+  const ONLY =
+    'Nothing to apply: only problem tracks are left. Decide keep_entry or replace_entry for each.'
+  const cases: Array<[() => Plan, string]> = [
+    [onlyProblems, ONLY],
+    [nothing, 'Nothing is waiting.'],
+  ]
+  for (const [make, reason] of cases) {
+    const described = describePlan(pair(), make())
+    assert.equal(described.can_apply, false)
+    assert.equal(described.cannot_apply_because, reason)
+  }
+  // One that can be applied gives no reason.
+  const ready = planOf({
+    createdAt: fresh(),
+    additions: [{ source: song('1'), target: song('t1'), candidates: [song('t1')] }],
+  })
+  assert.equal(describePlan(pair(), ready).can_apply, true)
+  assert.equal(describePlan(pair(), ready).cannot_apply_because, undefined)
+  // Every other plan that cannot be applied has a reason too.
+  for (const plan of [
+    planOf({ createdAt: fresh(), state: 'applied' }),
+    planOf({ issues: [problem] }),
+    planOf({ createdAt: fresh(), additions: [{ source: song('1'), candidates: [] }] }),
+    { ...onlyByHand, createdAt: fresh() },
+  ]) {
+    const described = describePlan(toApple, plan)
+    assert.equal(described.can_apply, false)
+    assert.equal(typeof described.cannot_apply_because, 'string')
+  }
+  assert.equal(
+    describePlan(
+      pair(),
+      planOf({ createdAt: fresh(), additions: [{ source: song('1'), candidates: [] }] }),
+    ).cannot_apply_because,
+    '1 of the additions still needs a decision.',
+  )
+  assert.equal(
+    describePlan(
+      pair(),
+      planOf({
+        createdAt: fresh(),
+        additions: ['1', '2'].map((id) => ({ source: song(id), candidates: [] })),
+      }),
+    ).cannot_apply_because,
+    '2 of the additions still need a decision.',
+  )
+
+  await allowWrites(async () => {
+    for (const [make, reason] of cases) {
+      await saveState({ pairs: [pair()], plans: [make()], events: [] })
+      const made = services({ 'p.1': [], yt1: [] })
+      const result = await callTool(
+        'apply_changes',
+        { plan_id: 'plan', approved_by_user: true },
+        made.factory,
+      )
+      assert.equal(result.isError, true)
+      assert.equal(result.content[0].text, `${reason} Nothing was done.`)
+      assert.equal('structuredContent' in result, false)
+      // No service was asked, and the plan is as it was.
+      assert.deepEqual(made.made, [])
+      const [saved] = (await readState()).plans
+      assert.deepEqual([saved.id, saved.state], ['plan', 'pending'])
+    }
+  })
+  const apply = TOOLS.find((tool) => tool.name === 'apply_changes')?.description || ''
+  assert.match(apply, /only by-hand removals, only problem tracks, or nothing at all/)
+})
+
+test('apply_changes says to call check_sync when the playlist could not be read again', async () => {
+  const { describeApplied } = await import('../lib/mcp/tools.ts')
+  const description = TOOLS.find((tool) => tool.name === 'get_decisions')?.description || ''
+  assert.ok(
+    description.includes(
+      '`applied` (the additions and removals were made and nothing is left to decide)',
+    ),
+  )
+  assert.ok(
+    description.includes(
+      '`failed` (the last apply stopped, or the playlist could not be read again afterwards; call check_sync)',
+    ),
+  )
+  const problem = {
+    id: 'i1',
+    side: 'destination' as const,
+    kind: 'unavailable' as const,
+    position: 0,
+    candidates: [],
+  }
+  // The saved plan is `failed`: no plan_id, and the next step is a new check.
+  await saveState({
+    pairs: [pair()],
+    plans: [planOf({ state: 'failed', issues: [problem] })],
+    events: [],
+  })
+  assert.deepEqual(await describeApplied({ added: 1, removed: 0, left: 0 }, 'a'), {
+    applied: true,
+    added: 1,
+    removed: 0,
+    changes_left: 0,
+    problems_left: 1,
+    removals_by_hand: undefined,
+    pair_id: 'a',
+    plan_id: undefined,
+    next: 'The playlist could not be read again after the apply. Call check_sync: 1 problem track is still listed and can be decided after it.',
+  })
+  await saveState({
+    pairs: [pair()],
+    plans: [
+      planOf({
+        state: 'failed',
+        additions: [{ source: song('3'), target: song('3'), candidates: [song('3')] }],
+      }),
+    ],
+    events: [],
+  })
+  const left = await describeApplied({ added: 1, removed: 0, left: 1 }, 'a')
+  assert.deepEqual(
+    [left.changes_left, left.problems_left, left.plan_id, left.next],
+    [1, 0, undefined, 'The playlist could not be read again after the apply. Call check_sync.'],
+  )
+
+  // Through the engine: the one addition is made, then the playlist cannot be
+  // read, with a problem track left. The plan is `failed`, not `applied`.
+  const lists = { 'p.1': [song('1'), song('2')], yt1: [song('1')] }
+  await saveState({
+    pairs: [pair()],
+    plans: [
+      planOf({
+        createdAt: new Date().toISOString(),
+        sourceHash: fingerprint(lists['p.1']),
+        destinationHash: fingerprint(lists.yt1),
+        additions: [{ source: song('2'), target: song('2'), candidates: [song('2')] }],
+        issues: [{ ...problem, candidates: [song('9')] }],
+      }),
+    ],
+    events: [],
+  })
+  const real = services(lists).factory
+  let reads = 0
+  const once: typeof real = async (name) => {
+    const service = await real(name)
+    return {
+      ...service,
+      tracks: async (id) => {
+        if (id === 'yt1' && ++reads > 1) throw new Error('The service did not answer.')
+        return service.tracks(id)
+      },
+    }
+  }
+  await allowWrites(async () => {
+    const result = await callTool(
+      'apply_changes',
+      { plan_id: 'plan', approved_by_user: true },
+      once,
+    )
+    assert.notEqual(result.isError, true, result.content[0].text)
+    const answer = JSON.parse(result.content[0].text)
+    assert.deepEqual(answer, {
+      applied: true,
+      added: 1,
+      removed: 0,
+      changes_left: 0,
+      problems_left: 1,
+      pair_id: 'a',
+      next: 'The playlist could not be read again after the apply. Call check_sync: 1 problem track is still listed and can be decided after it.',
+    })
+    const read = JSON.parse((await callTool('get_decisions', { pair_id: 'a' })).content[0].text)
+    assert.equal(read.state, 'failed')
+    assert.equal(read.can_apply, false)
+    assert.equal(read.cannot_apply_because, 'These changes are out of date. Call check_sync.')
+    assert.deepEqual(read.problems[0].decisions, [])
+  })
+})
+
+test('a decision that waits is the person’s, and the next step says to ask them', () => {
+  const plan = planOf({ additions: [{ source: song('1'), candidates: [] }] })
+  const [issue] = findIssues({ ...healthy, pairs: [pair()], plans: [plan] })
+  assert.deepEqual([issue.kind, issue.actor], ['decisions_waiting', 'user'])
+  assert.equal(
+    issue.next,
+    'Show the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide.',
+  )
+  const [off] = findIssues({ ...healthy, pairs: [pair()], plans: [plan], writes: false })
+  assert.match(off.next, /with decide \(needs the switch under Settings → Agents\)\.$/)
+  // Saving the same rules twice leaves the same rules.
+  const annotations = TOOLS.find((tool) => tool.name === 'set_rules')?.annotations
+  assert.equal(annotations?.idempotentHint, true)
+  assert.equal(annotations?.destructiveHint, true)
 })

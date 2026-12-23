@@ -34,6 +34,10 @@ const WHAT = {
   save: 'The decision model was not saved.',
 }
 
+/** Whether the browser has a suggestion to show for the text: a listed model contains it. */
+const suggests = (models: string[], typed: string) =>
+  models.some((id) => id.toLowerCase().includes(typed.toLowerCase()))
+
 export function VerifierPanel({
   status,
   presets,
@@ -222,8 +226,11 @@ export function VerifierPanel({
                   onChange={(event) => {
                     setModel(event.target.value)
                     setMissing((current) => ({ ...current, model: undefined }))
-                    // Typing opens the suggestions; choosing one closes them.
-                    if (models.length && !models.includes(event.target.value))
+                    // Typing opens the suggestions only when one can show: a listed
+                    // model contains the text. Choosing one closes them. Text that
+                    // matches nothing opens no list, so Escape must close the dialog.
+                    const typed = event.target.value
+                    if (suggests(models, typed) && !models.includes(typed))
                       event.target.dataset.listOpen = 'true'
                     else delete event.target.dataset.listOpen
                   }}
@@ -238,7 +245,7 @@ export function VerifierPanel({
                       delete field.dataset.listOpen
                     else if (
                       (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
-                      models.length
+                      suggests(models, field.value)
                     )
                       field.dataset.listOpen = 'true'
                   }}

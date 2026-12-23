@@ -46,7 +46,8 @@
   | A sign-in the service has revoked | The message says to disconnect and reconnect |
 - **MCP: removals the service cannot make.** `get_decisions` marks them
   `by_hand` and adds a note. `apply_changes` returns `changes_left` and, when
-  changes remain, the new `plan_id`. A check with only such removals is the
+  changes remain, the new `plan_id` (also when problem tracks remain; see the
+  round 6 corrections). A check with only such removals is the
   issue `removals_by_hand`, for the person, and is no longer reported as ready
   to apply.
 - **MCP: smaller corrections.**
@@ -150,8 +151,28 @@
   coloured mark: grey for the same on both, yellow for a track waiting for a
   decision, green to add, red to remove. A legend above the list gives the
   counts in words.
-- Settings: the Saved indicator is fixed in the lower right corner of the
-  window, so nothing moves when it appears.
+- Settings: the Saved note is fixed to the window (lower right on a wide
+  screen, lower left from 1024 to 1359 px, centred above the tab bar below
+  that), so nothing moves when it appears.
+- Sign in: a Show/Hide button beside the access token.
+- The apply bar says what Apply would write ("1 addition is ready.").
+- Unavailable tracks: the help names the service the tracks stay on. When
+  both services list unavailable tracks it reads "They stay in both
+  playlists."
+- Settings: one Try again asks again for everything the page reads.
+- Activity: "The log could not be loaded."
+- After Apply, when problem tracks are still listed, focus goes to the
+  "Changes to review" heading and stays there. Before, it went to the top of
+  the page, and a later decision moved it to the track list.
+- The headings "Add to …", "Remove from …" and "Remove these yourself in …"
+  keep their words and the service name together on a narrow screen. Before,
+  at 320 px they stood in separate columns.
+- Settings, a service that could not be disconnected: "You are still signed
+  in, because the web UI did not answer. Try again."
+- Decision model: after List models, Escape closes the dialog at the first
+  press when the text typed matches no listed model.
+- Playlist cards below 360 px: the status has a line of its own under the
+  facts, so "Waiting for first download" stays on one line.
 - Add playlist: on a device with a mouse the link field has focus when the
   dialog opens.
 - `GET /api/settings` is sent with `Cache-Control: no-store`.
@@ -236,13 +257,26 @@
   | Before | Now |
   | --- | --- |
   | `apply_changes` answered `problems_left: 0` when no additions or removals were left, although problem tracks were still listed | `problems_left` counts the problem tracks that are still listed, whether or not changes are left. An apply that leaves problem tracks no longer closes the check: the plan stays `pending` under a new `plan_id`, the playlist keeps its "to decide" count in the web UI, in `get_status` and in `list_playlists`, and `next` reads "N problem tracks are still listed. Call get_decisions, then decide keep_entry or replace_entry for each, approved by the person." |
-  | `get_decisions` listed `decisions` and `tools` for the items of a plan that is not `pending`, although `decide` and the searches refuse such a plan | Both lists are empty when `state` is not `pending`. The description of `applied` says that problem tracks may still be listed and need `check_sync` first |
+  | `get_decisions` listed `decisions` and `tools` for the items of a plan that is not `pending`, although `decide` and the searches refuse such a plan | Both lists are empty when `state` is not `pending`. After an apply that leaves problem tracks the plan stays `pending`, so they can still be decided. When the playlist cannot be read again after the apply, the plan is `failed`, and `check_sync` is needed before anything else |
   | `decide` with `keep_entry` returned the plan under the same `plan_id` | It gives the plan a new `plan_id`, as the other decisions do. The id given to the call is then void. In the web UI, keeping a problem track as it is renews the id in the same way |
   | `set_rules` refused a year out of range, or a first year after the last, with the sentences of the Settings form | The schema gives `yearFrom` and `yearTo` a minimum of 1880 and a maximum of 2200. The refusals are "rules.yearFrom must be between 1880 and 2200. Nothing was done." and "rules.yearFrom must not be after rules.yearTo. Nothing was done." |
   | A number out of a range with both ends was refused with one end ("lines must be 1 or more") | The refusal gives the range: "lines must be between 1 and 400." |
   | A check that failed on the YouTube daily allowance was an issue with `actor: "user"`, although its `next` is a step for the agent (wait, then `check_sync`) | `actor` is `agent` |
   | "Try a different model." and "Try a larger or newer model." reached `notes[]` as written for the person | Each starts with "Tell the person: " |
   | Tools had no `outputSchema`, and `serverInfo` no `title` | Every tool whose result is an object has an `outputSchema` that its `structuredContent` fits (all but `read_log` and `check_downloads`, which answer in text). `serverInfo.title` is "Gamdl" |
+- **MCP: round 7 corrections.**
+
+  | Before | Now |
+  | --- | --- |
+  | A plan with only problem tracks, or with nothing on it, had `can_apply: false` and no `cannot_apply_because` | `cannot_apply_because` is "Nothing to apply: only problem tracks are left. Decide keep_entry or replace_entry for each." or "Nothing is waiting." |
+  | `apply_changes` on such a plan answered `applied: true` with nothing added or removed | It is refused (`isError`) with the same sentence and " Nothing was done." No service is asked |
+  | The fields of a plan were listed in the `outputSchema` of five tools, which made `tools/list` 43 KB | Only `get_decisions` lists them. `check_sync`, `find_replacements`, `search_recordings` and `decide` name `plan_id` and a few fixed fields, allow the others, and say "The answer has the shape get_decisions documents." `set_rules` does the same with `get_rules`. An object inside a result no longer repeats `additionalProperties: false`, and the kinds of recording are explained once, by `get_rules`. `tools/list` is 26 KB |
+  | `decisions[]` of an addition and of a problem track had one schema with all five decisions | Each has its own: three for an addition, two for a problem track |
+  | After an apply, a playlist that could not be read again left the plan `applied` when only problem tracks were left | The plan is `failed`. `apply_changes` answers with no `plan_id` and `next`: "The playlist could not be read again after the apply. Call check_sync." `applied` always means nothing is left to decide |
+  | "1 of the additions still need a decision." | "1 of the additions still needs a decision." |
+  | A number with a fraction where a whole number is wanted: "must be an integer or null, not a number." | "…, not a fraction." |
+  | The issue `decisions_waiting` had `actor: "user"` and a `next` that began with a tool call | `next` is "Show the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide." |
+  | `set_rules` had no `idempotentHint` | `idempotentHint` is true: the same call twice saves the same rules |
 - **Sign-in wait: the 10 minutes run from the last wrong attempt.** Before,
   they ran from the end of a 60-second wait, so after a wait the count was
   kept for 11 minutes.
@@ -314,7 +348,8 @@
   (`GET /api/playlists/tracks?url=`).
 - **Automatic sync.** A pair can add verified tracks, or add and remove,
   without review. Anything uncertain or flagged still waits. Automatic
-  removals stop when one check would remove more than a quarter of a playlist.
+  removals stop when one check would remove more than a quarter of a playlist
+  (and more than five tracks).
 - **Problems list.** Entries a service withdrew or swapped for a different
   recording are reported with what they used to be, and can be replaced on
   the playlist's page. A withdrawn entry is never treated as a removal.
@@ -330,6 +365,24 @@
 
 ### Fixed
 
+- A replacement is refused when the chosen recording is already in the
+  playlist: "That recording is already in the playlist. Nothing was done."
+- A problem track is replaced at its current place when an apply since the
+  check moved it, and a problem track that an apply removed is no longer
+  listed.
+- When the playlist cannot be read again after an apply and only problem
+  tracks are left, the changes are shown as failed, not as applied.
+- A YouTube title such as "Depeche Mode - Stripped (Official Video)" on the
+  artist's VEVO or "Official" channel is read as artist and song.
+- "Pt. 2", "Part 2", "Part II" and "Part Two" are read as the same part
+  number. A guest that both titles credit is a guest: "Unholy (with Kim
+  Petras)" matches "Unholy (feat. Kim Petras)". A sharp or flat sign after a
+  note letter is part of the title: "Nocturne in C# Minor" is not "Nocturne
+  in C Minor". "×" separates artist names. "(With Myself)" and "(with
+  Friends)" are never read as a guest.
+- Replacing a problem track on an Apple Music playlist: the old entry, not
+  the replacement, is listed for you to remove, it is no longer listed as a
+  problem, and the same replacement cannot be added twice.
 - Videos with non-English or compound notes ((Video Oficial), (Clip
   Officiel), (Audio Only), [Remastered in 4K]) were listed as missing although
   already in the playlist.

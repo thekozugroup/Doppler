@@ -28,6 +28,10 @@ const fits = (value: unknown, type: string): boolean => {
 
 const article = (word: string) => (/^[aeiou]/.test(word) ? `an ${word}` : `a ${word}`)
 
+/** What was given, in words. A number where a whole number is wanted is a fraction. */
+const given = (value: unknown, wanted: string[]) =>
+  typeOf(value) === 'number' && wanted.includes('integer') ? 'a fraction' : article(typeOf(value))
+
 function checkValue(value: unknown, schema: Schema, path: string): string | null {
   if ('const' in schema) return null
   const types = Array.isArray(schema.type)
@@ -36,7 +40,7 @@ function checkValue(value: unknown, schema: Schema, path: string): string | null
       ? [schema.type]
       : []
   if (types.length && !types.some((type) => fits(value, type)))
-    return `${path} must be ${types.map((type) => (type === 'null' ? 'null' : article(type))).join(' or ')}, not ${article(typeOf(value))}.`
+    return `${path} must be ${types.map((type) => (type === 'null' ? 'null' : article(type))).join(' or ')}, not ${given(value, types)}.`
   if (Array.isArray(schema.enum) && !schema.enum.includes(value))
     return `${path} must be one of: ${schema.enum.join(', ')}.`
   if (typeof value === 'number') {

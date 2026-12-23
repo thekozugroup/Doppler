@@ -81,7 +81,7 @@ function SignOutRow() {
       </Row>
       {failed ? (
         <p role="alert" className="form-error pb-3.5">
-          You are still signed in. Gamdl did not answer. Try again.
+          You are still signed in, because the web UI did not answer. Try again.
         </p>
       ) : null}
     </>

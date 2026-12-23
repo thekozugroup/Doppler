@@ -103,12 +103,23 @@ const LIST = (items: unknown) => ({ type: 'array', items })
 /** The years the library rules accept (YEAR_MIN and YEAR_MAX in lib/bridge/rules.ts). */
 const YEARS = { minimum: 1880, maximum: 2200 }
 
+/**
+ * An object inside a result. Its fields are all named, as the tests hold every
+ * result to; `additionalProperties: false` is said once, on the result itself,
+ * because saying it on every object inside made tools/list 600 bytes longer.
+ */
+const part = (properties: Record<string, unknown>, required: string[] = []) => ({
+  type: 'object',
+  properties,
+  required,
+})
+
 const TRACK_FIELDS = { title: STRING, artist: STRING, album: STRING, release_date: STRING }
-const TRACK_OUT = obj({ id: STRING, ...TRACK_FIELDS }, ['id', 'title', 'artist'])
+const TRACK_OUT = part({ id: STRING, ...TRACK_FIELDS }, ['id', 'title', 'artist'])
 const STATUS_OUT = obj(
   {
     ok: BOOLEAN,
-    downloader: obj(
+    downloader: part(
       {
         running: BOOLEAN,
         last_seen: OR_NULL('string'),
@@ -117,9 +128,9 @@ const STATUS_OUT = obj(
       },
       ['running', 'last_seen', 'state', 'downloads_checked_every_seconds'],
     ),
-    sign_ins: obj(
+    sign_ins: part(
       {
-        apple_music_downloads: obj(
+        apple_music_downloads: part(
           {
             how: STRING,
             present: BOOLEAN,
@@ -129,14 +140,14 @@ const STATUS_OUT = obj(
           },
           ['how', 'present', 'expired', 'expires', 'days_left'],
         ),
-        apple_music_sync: obj({ how: STRING, connected: BOOLEAN }, ['how', 'connected']),
-        youtube_music_sync: obj({ how: STRING, connected: BOOLEAN }, ['how', 'connected']),
+        apple_music_sync: part({ how: STRING, connected: BOOLEAN }, ['how', 'connected']),
+        youtube_music_sync: part({ how: STRING, connected: BOOLEAN }, ['how', 'connected']),
       },
       ['apple_music_downloads', 'apple_music_sync', 'youtube_music_sync'],
     ),
     decision_model: OR_NULL('string'),
     library_rules: STRING,
-    youtube_music_requests_today: obj(
+    youtube_music_requests_today: part(
       {
         used_estimate: { type: 'number' },
         daily_allowance: { type: 'number' },
@@ -147,7 +158,7 @@ const STATUS_OUT = obj(
     agents_may_make_changes: BOOLEAN,
     playlists: INTEGER,
     issues: LIST(
-      obj(
+      part(
         {
           kind: STRING,
           severity: { type: 'string', enum: ['error', 'warning', 'info'] },
@@ -177,7 +188,7 @@ const STATUS_OUT = obj(
 const PLAYLISTS_OUT = obj(
   {
     playlists: LIST(
-      obj(
+      part(
         {
           name: STRING,
           pair_id: STRING,
@@ -195,10 +206,10 @@ const PLAYLISTS_OUT = obj(
   },
   ['playlists'],
 )
-const DECISIONS = LIST({
-  type: 'string',
-  enum: ['choose_recording', 'keep_recording', 'skip_track', 'keep_entry', 'replace_entry'],
-})
+/** The decisions decide accepts for a track to add, and for a problem track. */
+const ADDITION_DECISIONS = ['choose_recording', 'keep_recording', 'skip_track']
+const PROBLEM_DECISIONS = ['keep_entry', 'replace_entry']
+const ONE_OF = (values: string[]) => LIST({ type: 'string', enum: values })
 /** The fields describePlan gives. */
 const PLAN_FIELDS = {
   pair_id: STRING,
@@ -212,15 +223,15 @@ const PLAN_FIELDS = {
   notes: LIST(STRING),
   unchanged: INTEGER,
   additions: LIST(
-    obj(
+    part(
       {
         source_id: STRING,
-        track: obj(TRACK_FIELDS, ['title', 'artist']),
+        track: part(TRACK_FIELDS, ['title', 'artist']),
         add_to: STRING,
         matched_target_id: STRING,
         chosen_by_decision_model: BOOLEAN,
         candidates: LIST(TRACK_OUT),
-        verdict: obj(
+        verdict: part(
           {
             status: { type: 'string', enum: ['verified', 'clean', 'suspect'] },
             by: { type: 'string', enum: ['rules', 'model'] },
@@ -232,16 +243,16 @@ const PLAN_FIELDS = {
           ['status', 'by', 'issues'],
         ),
         needs_decision: BOOLEAN,
-        decisions: DECISIONS,
+        decisions: ONE_OF(ADDITION_DECISIONS),
       },
       ['source_id', 'track', 'add_to', 'candidates', 'needs_decision', 'decisions'],
     ),
   ),
   removals: LIST(
-    obj({ track: TRACK_OUT, remove_from: STRING, by_hand: BOOLEAN }, ['track', 'remove_from']),
+    part({ track: TRACK_OUT, remove_from: STRING, by_hand: BOOLEAN }, ['track', 'remove_from']),
   ),
   problems: LIST(
-    obj(
+    part(
       {
         issue_id: STRING,
         kind: { type: 'string', enum: ['unavailable', 'changed', 'not-original'] },
@@ -253,32 +264,51 @@ const PLAN_FIELDS = {
         searched: BOOLEAN,
         candidates: LIST(TRACK_OUT),
         suggested_target_id: STRING,
-        decisions: DECISIONS,
+        decisions: ONE_OF(PROBLEM_DECISIONS),
         tools: LIST(STRING),
       },
       ['issue_id', 'kind', 'service', 'position', 'searched', 'candidates', 'decisions', 'tools'],
     ),
   ),
 }
-const PLAN_REQUIRED = Object.keys(PLAN_FIELDS).filter((key) => key !== 'cannot_apply_because')
-/** A plan as check_sync gives it. */
-const PLAN_OUT = obj({ plan_id: STRING, ...PLAN_FIELDS }, ['plan_id', ...PLAN_REQUIRED])
-/** get_decisions: a plan, or `plan_id: null` with `message` when no plan is saved. */
+/**
+ * get_decisions: a plan, or `plan_id: null` with `message` when no plan is
+ * saved. This is the one place tools/list gives the fields of a plan. The
+ * other tools that answer with a plan name only the fields below, and their
+ * descriptions point here: five copies of the plan made the list 43 KB, and it is held under 26 KB by a test.
+ */
 const DECISIONS_OUT = obj({ plan_id: OR_NULL('string'), message: STRING, ...PLAN_FIELDS }, [
   'pair_id',
   'playlist',
   'plan_id',
 ])
+/** Said by every tool that answers with a plan and does not list its fields. */
+const PLAN_SHAPE = 'The answer has the shape get_decisions documents.'
+/** A plan whose fields get_decisions lists: only the fields named here are fixed. */
+const planShape = (properties: Record<string, unknown>, required: string[]) => ({
+  ...obj(properties, required),
+  additionalProperties: true,
+})
+/** A plan as check_sync gives it: always a whole one. */
+const PLAN_OUT = planShape(
+  {
+    plan_id: STRING,
+    pair_id: STRING,
+    playlist: STRING,
+    state: PLAN_FIELDS.state,
+    can_apply: BOOLEAN,
+  },
+  ['plan_id', 'pair_id', 'playlist', 'state', 'can_apply'],
+)
 /** A search on a plan: the plan under its new plan_id. */
-const CHANGED_PLAN_OUT = obj({ plan_id: STRING, ...PLAN_FIELDS }, ['plan_id'])
+const CHANGED_PLAN_OUT = planShape({ plan_id: STRING }, ['plan_id'])
 /** decide: the plan, and for replace_entry what was done. plan_id is null when the check after a replacement failed. */
-const DECIDED_OUT = obj(
+const DECIDED_OUT = planShape(
   {
     replaced: BOOLEAN,
     remove_old_entry_by_hand: STRING,
     check_again: STRING,
     plan_id: OR_NULL('string'),
-    ...PLAN_FIELDS,
   },
   ['plan_id'],
 )
@@ -287,7 +317,7 @@ const SEARCH_OUT = obj(
     service: STRING,
     query: STRING,
     recordings: LIST(
-      obj({ id: STRING, ...TRACK_FIELDS, rule_issues: LIST(STRING) }, [
+      part({ id: STRING, ...TRACK_FIELDS, rule_issues: LIST(STRING) }, [
         'id',
         'title',
         'artist',
@@ -299,12 +329,10 @@ const SEARCH_OUT = obj(
 )
 const RULES_FIELDS = {
   summary: STRING,
-  rules: obj(
+  rules: part(
     {
-      flag: obj(
-        Object.fromEntries(RULE_INFO.map((rule) => [rule.id, BOOLEAN])),
-        RULE_INFO.map((rule) => rule.id),
-      ),
+      // One true or false for each kind in kinds[].
+      flag: { type: 'object', additionalProperties: BOOLEAN },
       yearFrom: INTEGER,
       yearTo: INTEGER,
       blocked: LIST(STRING),
@@ -313,7 +341,7 @@ const RULES_FIELDS = {
     ['flag', 'blocked', 'custom'],
   ),
   kinds: LIST(
-    obj({ id: STRING, name: STRING, means: STRING, flagged: BOOLEAN }, [
+    part({ id: STRING, name: STRING, means: STRING, flagged: BOOLEAN }, [
       'id',
       'name',
       'means',
@@ -323,10 +351,11 @@ const RULES_FIELDS = {
   note: STRING,
 }
 const RULES_OUT = obj(RULES_FIELDS, Object.keys(RULES_FIELDS))
-const RULES_SAVED_OUT = obj({ saved: BOOLEAN, ...RULES_FIELDS }, [
-  'saved',
-  ...Object.keys(RULES_FIELDS),
-])
+/** set_rules: `saved` with what get_rules gives, whose schema lists the fields. */
+const RULES_SAVED_OUT = {
+  ...obj({ saved: BOOLEAN, summary: STRING }, ['saved', 'summary']),
+  additionalProperties: true,
+}
 const APPLIED_OUT = obj(
   {
     applied: BOOLEAN,
@@ -369,7 +398,7 @@ export const TOOLS: ToolDefinition[] = [
       'additions[].matched_target_id is the id of the candidate that would be added; candidates[] holds every recording to choose from, the matched one included.',
       'verdict.status is `verified` (the decision model confirmed the recording follows the library rules), `clean` (the built-in checks found nothing against it) or `suspect` (it is flagged by the rules; verdict.issues says which, and it needs the person’s decision).',
       'verdict.by is `rules` (the built-in checks) or `model` (the decision model).',
-      'state is `pending` (waiting to be applied), `applying` (an apply was interrupted; call check_sync), `applied` (the additions and removals were made and nothing is left to decide) or `failed` (the last apply stopped; call check_sync).',
+      'state is `pending` (waiting to be applied), `applying` (an apply was interrupted; call check_sync), `applied` (the additions and removals were made and nothing is left to decide) or `failed` (the last apply stopped, or the playlist could not be read again afterwards; call check_sync).',
       'removals[].by_hand is true when the service cannot remove playlist tracks (Apple Music): apply_changes does not make that removal, the person does, in Apple Music.',
       'problems[].kind is `unavailable` (the service no longer offers the track), `changed` (the entry now plays a different recording than it did) or `not-original` (the entry is a recording the library rules flag). `was` is the track as it was, `now` the track as it is.',
       'problems[].position is the track’s place in the playlist, counted from 1.',
@@ -398,8 +427,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'check_sync',
     title: 'Check a synced playlist now',
-    description:
-      'Reads both playlists of a synced playlist again and works out what a sync would change. It writes nothing to either service. Use it to retry a failed check or refresh changes older than 30 minutes. It replaces the previous plan and returns the new one, in the form get_decisions returns.',
+    description: `Reads both playlists of a synced playlist again and works out what a sync would change. It writes nothing to either service. Use it to retry a failed check or refresh changes older than 30 minutes. It replaces the previous plan and returns the new one. ${PLAN_SHAPE}`,
     inputSchema: obj({ pair_id: PAIR_ID }, ['pair_id']),
     // It reads both music services, and each call can bring a different plan.
     outputSchema: PLAN_OUT,
@@ -428,8 +456,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'find_replacements',
     title: 'Search for replacements',
-    description:
-      'Searches the service for other recordings that could replace a problem track, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead (for example the song with its original album) and keeps the earlier candidates. A search on YouTube Music costs 100 of the day’s units (get_status shows the allowance); a search on Apple Music costs none. A call counts as one of the agent’s searches for the hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or issue_id is not counted. Returns the plan with a new plan_id; the plan_id given to this call is then void.',
+    description: `Searches the service for other recordings that could replace a problem track, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead (for example the song with its original album) and keeps the earlier candidates. A search on YouTube Music costs 100 of the day’s units (get_status shows the allowance); a search on Apple Music costs none. A call counts as one of the agent’s searches for the hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or issue_id is not counted. Returns the plan with a new plan_id; the plan_id given to this call is then void. ${PLAN_SHAPE}`,
     inputSchema: obj(
       {
         plan_id: PLAN_ID,
@@ -448,8 +475,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'search_recordings',
     title: 'Search for the recording to add',
-    description:
-      'Searches the service that is copied to (copy_to_service) again for the recording a track to add should use, and adds the results to its candidates. Without query it runs a wider search for the track; with query it searches for those words. It changes no playlist and leaves the chosen recording as it is. A search on YouTube Music costs 100 of the day’s units (get_status shows the allowance); a search on Apple Music costs none. A call counts as one of the agent’s searches for the hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or source_id is not counted. Returns the plan with a new plan_id.',
+    description: `Searches the service that is copied to (copy_to_service) again for the recording a track to add should use, and adds the results to its candidates. Without query it runs a wider search for the track; with query it searches for those words. It changes no playlist and leaves the chosen recording as it is. A search on YouTube Music costs 100 of the day’s units (get_status shows the allowance); a search on Apple Music costs none. A call counts as one of the agent’s searches for the hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or source_id is not counted. Returns the plan with a new plan_id. ${PLAN_SHAPE}`,
     inputSchema: obj(
       {
         plan_id: PLAN_ID,
@@ -497,44 +523,37 @@ export const TOOLS: ToolDefinition[] = [
     name: 'set_rules',
     title: 'Change the library rules',
     description:
-      'Changes the library rules. Give under `rules` only the parts to change; everything left out stays as it is. A call whose `rules` names nothing to change is refused. In `flag`, give only the kinds to change. A list (`blocked`, `custom`) replaces the whole saved list. `blocked` takes at most 50 entries of at most 60 characters, `custom` at most 20 of at most 300; a call over these limits is refused. `yearFrom` and `yearTo` take a year from 1880 to 2200, and `yearFrom` must not be after `yearTo`; set to null, either removes that limit. Call only after the person approved the new rules. Refused unless agents are allowed to make changes in Settings. Pending changes are discarded, so call check_sync afterwards.',
+      'Changes the library rules. Give under `rules` only the parts to change; everything left out stays as it is. A call whose `rules` names nothing to change is refused. In `flag`, give only the kinds to change. A list (`blocked`, `custom`) replaces the whole saved list. `blocked` takes at most 50 entries of at most 60 characters, `custom` at most 20 of at most 300; a call over these limits is refused. `yearFrom` and `yearTo` take a year from 1880 to 2200, and `yearFrom` must not be after `yearTo`; set to null, either removes that limit. Call only after the person approved the new rules. Refused unless agents are allowed to make changes in Settings. Pending changes are discarded, so call check_sync afterwards. The answer is `saved: true` with the rules in the shape get_rules documents.',
     inputSchema: obj(
       {
         rules: obj({
           flag: {
-            ...obj(
-              Object.fromEntries(
-                RULE_INFO.map((rule) => [rule.id, { type: 'boolean', description: rule.hint }]),
-              ),
-            ),
+            ...obj(Object.fromEntries(RULE_INFO.map((rule) => [rule.id, BOOLEAN]))),
             description:
-              'Kinds of recording: true flags the kind, false allows it. Kinds left out keep their setting.',
+              'Kinds of recording: true flags the kind, false allows it. Kinds left out keep their setting. get_rules says what each kind means, under kinds[].',
           },
           yearFrom: {
             type: ['integer', 'null'],
             ...YEARS,
-            description:
-              'Earliest original release year allowed, 1880 to 2200. null for no limit. Must not be after yearTo.',
+            description: 'Earliest original release year allowed. null for no limit.',
           },
           yearTo: {
             type: ['integer', 'null'],
             ...YEARS,
-            description:
-              'Latest original release year allowed, 1880 to 2200. null for no limit. Must not be before yearFrom.',
+            description: 'Latest original release year allowed. null for no limit.',
           },
           blocked: {
             type: 'array',
             maxItems: 50,
             items: { type: 'string', maxLength: 60 },
             description:
-              'Words that flag a recording when its title, artist or album contains one. Replaces the saved list. At most 50 entries of at most 60 characters.',
+              'Words that flag a recording when its title, artist or album contains one.',
           },
           custom: {
             type: 'array',
             maxItems: 20,
             items: { type: 'string', maxLength: 300 },
-            description:
-              'Rules in the person’s own words, applied by the decision model only. Replaces the saved list. At most 20 entries of at most 300 characters.',
+            description: 'Rules in the person’s own words, applied by the decision model only.',
           },
         }),
         approved_by_user: APPROVED,
@@ -543,7 +562,13 @@ export const TOOLS: ToolDefinition[] = [
     ),
     // It changes a file of this installation, and reaches no outside service.
     outputSchema: RULES_SAVED_OUT,
-    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    // The same call a second time saves the same rules.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   {
     name: 'decide',
@@ -555,14 +580,14 @@ export const TOOLS: ToolDefinition[] = [
       'skip_track: do not add source_id. Remembered.',
       'keep_entry: leave problem track issue_id as it is. Remembered.',
       'replace_entry: replace problem track issue_id with candidate target_id. This writes to the playlist at once, then checks both playlists again. It returns `replaced: true` with the plan of that new check and its new plan_id. When the check after the replacement fails, it returns `replaced: true`, `plan_id: null` and `check_again`: the track was replaced, the old plan_id is void, so call check_sync and do not replace the entry a second time. `remove_old_entry_by_hand` is set when the old track stays in the playlist (Apple Music) and the person has to remove it.',
-      'Each item in get_decisions lists the decisions it accepts. The other four decisions return the plan with a new plan_id.',
+      `Each item in get_decisions lists the decisions it accepts. The other four decisions return the plan with a new plan_id. ${PLAN_SHAPE}`,
     ].join(' '),
     inputSchema: obj(
       {
         plan_id: PLAN_ID,
         decision: {
           type: 'string',
-          enum: ['choose_recording', 'keep_recording', 'skip_track', 'keep_entry', 'replace_entry'],
+          enum: [...ADDITION_DECISIONS, ...PROBLEM_DECISIONS],
         },
         source_id: {
           ...SOURCE_ID,
@@ -588,7 +613,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'apply_changes',
     title: 'Apply the changes the person approved',
     description:
-      'Adds and removes the tracks of a plan on the playlist that is copied to (copy_to_service). Removals marked by_hand are not made: Apple Music does not let apps remove playlist tracks, so only the additions are applied and the person removes those tracks in Apple Music. Returns how many tracks were added and removed, `changes_left` (additions and removals still waiting, by-hand removals included; problem tracks are not among them), `problems_left` (problem tracks still listed for keep_entry or replace_entry, counted whether or not changes are left) and, when changes or problem tracks are left, the new plan_id: the plan then stays `pending`. Call only after the person saw the list from get_decisions and approved it. Refused unless agents are allowed to make changes in Settings, while tracks are undecided, when the plan is older than 30 minutes, or when it holds nothing but by-hand removals.',
+      'Adds and removes the tracks of a plan on the playlist that is copied to (copy_to_service). Removals marked by_hand are not made: Apple Music does not let apps remove playlist tracks, so only the additions are applied and the person removes those tracks in Apple Music. Returns how many tracks were added and removed, `changes_left` (additions and removals still waiting, by-hand removals included; problem tracks are not among them), `problems_left` (problem tracks still listed for keep_entry or replace_entry, counted whether or not changes are left) and, when changes or problem tracks are left, the new plan_id: the plan then stays `pending`. Call only after the person saw the list from get_decisions and approved it. Refused unless agents are allowed to make changes in Settings, while tracks are undecided, when the plan is older than 30 minutes, or when it holds nothing apply_changes can make: only by-hand removals, only problem tracks, or nothing at all. When the playlist could not be read again afterwards, the plan is `failed` and `next` says to call check_sync.',
     inputSchema: obj({ plan_id: PLAN_ID, approved_by_user: APPROVED }, [
       'plan_id',
       'approved_by_user',
@@ -695,9 +720,19 @@ function rulesChange(given: unknown): boolean {
 export const REMOVALS_BY_HAND =
   'Removals are not made: Apple Music does not let apps remove playlist tracks. apply_changes adds the additions only; the person removes the listed tracks in Apple Music.'
 
+/** Why apply_changes has nothing to write for a plan with only problem tracks. */
+export const ONLY_PROBLEMS_LEFT =
+  'Nothing to apply: only problem tracks are left. Decide keep_entry or replace_entry for each.'
+/** Why apply_changes has nothing to write for a plan with nothing on it. */
+export const NOTHING_WAITING = 'Nothing is waiting.'
+
 /** A plan as an agent needs it: what would change, and what each decision is called. */
 export function describePlan(pair: Pair, plan: Plan, now = Date.now()) {
   const undecided = plan.additions.filter((match) => !additionReady(match)).length
+  // What apply_changes would write: removals the service cannot make are not among it.
+  const writable = plan.blocked
+    ? plan.additions.length
+    : plan.additions.length + plan.removals.length
   const fresh = now - Date.parse(plan.createdAt) <= PLAN_MAX_AGE_MS
   const leading = providerName(pair.source)
   const following = providerName(otherProvider(pair.source))
@@ -711,21 +746,21 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now()) {
     copy_to_service: following,
     checked_at: plan.createdAt,
     state: plan.state,
-    can_apply:
-      plan.state === 'pending' &&
-      fresh &&
-      !undecided &&
-      (plan.blocked ? plan.additions.length : plan.additions.length + plan.removals.length) > 0,
+    can_apply: plan.state === 'pending' && fresh && !undecided && writable > 0,
     cannot_apply_because:
       plan.state !== 'pending'
         ? 'These changes are out of date. Call check_sync.'
         : !fresh
           ? 'These changes are more than 30 minutes old. Call check_sync before applying.'
           : undecided
-            ? `${undecided} of the additions still need a decision.`
-            : plan.blocked && !plan.additions.length
-              ? forAgent(plan.blocked)
-              : undefined,
+            ? `${undecided} of the additions still ${undecided === 1 ? 'needs' : 'need'} a decision.`
+            : writable
+              ? undefined
+              : plan.blocked && plan.removals.length
+                ? forAgent(plan.blocked)
+                : plan.issues?.length
+                  ? ONLY_PROBLEMS_LEFT
+                  : NOTHING_WAITING,
     notes: [
       plan.blocked && plan.removals.length ? REMOVALS_BY_HAND : '',
       plan.removalsHeld
@@ -852,6 +887,10 @@ export async function describeApplied(
   const byHand = rest?.blocked ? rest.removals.length : 0
   // Problem tracks are not among `left`: apply_changes does not act on them.
   const problems = saved?.issues?.length || 0
+  // The tracks were written, but the playlist could not be read again
+  // afterwards, so nothing more can be decided or applied before a new check.
+  const unread = saved?.state === 'failed'
+  const listed = `${problems === 1 ? '1 problem track is' : `${problems} problem tracks are`} still listed.`
   return {
     applied: true,
     added: result.added,
@@ -859,16 +898,17 @@ export async function describeApplied(
     changes_left: result.left,
     problems_left: problems,
     removals_by_hand: byHand || undefined,
-    pair_id: rest || problems ? pairId : undefined,
+    pair_id: rest || problems || unread ? pairId : undefined,
     plan_id: rest?.id,
-    next: result.left
-      ? byHand && byHand === result.left && !problems
-        ? 'Ask the person to remove the tracks listed under removals in get_decisions in Apple Music, then call check_sync.'
-        : 'Call get_decisions to see what is still waiting.'
-      : problems
-        ? // The plan is closed only when the playlist could not be read again.
-          `${problems === 1 ? '1 problem track is' : `${problems} problem tracks are`} still listed. ${rest ? 'Call get_decisions' : 'Call check_sync'}, then decide keep_entry or replace_entry for each, approved by the person.`
-        : undefined,
+    next: unread
+      ? `The playlist could not be read again after the apply. Call check_sync${problems ? `: ${listed.slice(0, -1)} and can be decided after it` : ''}.`
+      : result.left
+        ? byHand && byHand === result.left && !problems
+          ? 'Ask the person to remove the tracks listed under removals in get_decisions in Apple Music, then call check_sync.'
+          : 'Call get_decisions to see what is still waiting.'
+        : problems
+          ? `${listed} ${rest ? 'Call get_decisions' : 'Call check_sync'}, then decide keep_entry or replace_entry for each, approved by the person.`
+          : undefined,
   }
 }
 
@@ -1110,8 +1150,14 @@ export async function callTool(
           )
         const planId = str(args.plan_id)
         if (name === 'apply_changes') {
-          const pairId = (await readState()).plans.find((item) => item.id === planId)?.pairId
-          return text(await describeApplied(await applyPlan(planId, services), pairId))
+          const state = await readState()
+          const plan = state.plans.find((item) => item.id === planId)
+          const pair = state.pairs.find((item) => item.id === plan?.pairId)
+          // A plan with nothing to write is refused, not answered as applied.
+          const why = plan && pair ? describePlan(pair, plan).cannot_apply_because : undefined
+          if (why === ONLY_PROBLEMS_LEFT || why === NOTHING_WAITING)
+            return refused(`${why} Nothing was done.`)
+          return text(await describeApplied(await applyPlan(planId, services), plan?.pairId))
         }
         const source = str(args.source_id)
         const issue = str(args.issue_id)

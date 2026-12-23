@@ -94,7 +94,7 @@ test('rules are cleaned, described and keyed', () => {
   assert.throws(() => cleanRules({ yearFrom: 12 }), /year between/)
   assert.equal(presetOf(DEFAULT_RULES)?.id, 'original')
   assert.equal(presetOf(cleaned), undefined)
-  assert.match(describeRules(cleaned), /from 1980 · 1 blocked word · 1 of your own rule$/)
+  assert.match(describeRules(cleaned), /from 1980 · 1 blocked word · 1 rule of your own$/)
   assert.notEqual(rulesKey(cleaned), rulesKey(DEFAULT_RULES))
   assert.equal(rulesEmpty(DEFAULT_RULES), false)
   assert.equal(rulesEmpty(rules({ flag: RULE_PRESETS.find((p) => p.id === 'none')!.flag })), true)

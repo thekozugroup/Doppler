@@ -16,6 +16,7 @@ import {
   saveMemory,
   saveState,
   type Memory,
+  type Replaced,
 } from './storage.ts'
 import {
   additionCertain,
@@ -110,9 +111,32 @@ function align(
   })
 }
 
+/** Whether `track` is the old entry of a replacement the service could not finish. */
+const isReplaced = (item: Replaced, side: Replaced['side'], track: Track) =>
+  item.side === side && (item.entryId ? track.entryId === item.entryId : track.id === item.id)
+/**
+ * The replacements still waiting for a person: the old entry and the
+ * recording added in its place are both still in the playlist. Once the
+ * person has removed either, the entry is judged like any other again.
+ */
+function standing(memory: Memory, source: Track[], destination: Track[]): Replaced[] {
+  return (Array.isArray(memory.replaced) ? memory.replaced : []).filter((item) => {
+    const tracks = item.side === 'source' ? source : destination
+    return (
+      tracks.some((track) => isReplaced(item, item.side, track)) &&
+      tracks.some((track) => track.id === item.by && !isReplaced(item, item.side, track))
+    )
+  })
+}
+
 export function compare(memory: Memory): Comparison {
+  // A source entry that was replaced, and waits to be removed by hand, is no
+  // longer part of what the playlist should hold.
+  const replaced = standing(memory, memory.source, memory.destination)
   const source = memory.source.filter(
-    (track) => !track.unavailable || track.title !== 'Unavailable track',
+    (track) =>
+      (!track.unavailable || track.title !== 'Unavailable track') &&
+      !replaced.some((item) => isReplaced(item, 'source', track)),
   )
   const { destination } = memory
   const matched = align(source, destination, memory.links)
@@ -192,12 +216,19 @@ export async function analyse(
   // Unavailable entries the user chose to keep as they are. They are still
   // counted below, because they still affect which removals are safe.
   const kept = new Set(pair.accepted || [])
+  // Entries a person replaced where the service cannot remove them. The
+  // decision was made: they are not matched, not checked and not reported
+  // again. On the destination they are listed as removals to make by hand.
+  const replaced = standing(old, sourceRaw, destinationRaw)
+  const awaitsRemoval = (side: Issue['side'], track: Track) =>
+    replaced.some((item) => isReplaced(item, side, track))
   // An entry the service withdrew keeps the identity it had at the last
   // check, so it still lines up with its counterpart and is never re-added
   // or mistaken for a removal.
   const restore = (tracks: Track[], before: Track[], side: Issue['side']) =>
     tracks.map((track, position) => {
       const was = remembered(track, before)
+      if (awaitsRemoval(side, track)) return track.unavailable ? withdrawn(track, was) : track
       if (track.unavailable) {
         if (!track.entryId || !kept.has(keptEntry(side, track.entryId)))
           issues.push({
@@ -232,7 +263,8 @@ export async function analyse(
   const links = { ...old.links }
   const searches: NonNullable<Memory['searches']> = {}
   const searched = options.searched || {}
-  const remaining = [...destinationTracks]
+  const byHand = destinationTracks.filter((track) => awaitsRemoval('destination', track))
+  const remaining = destinationTracks.filter((track) => !byHand.includes(track))
   const additions: Plan['additions'] = []
   let unchanged = 0
   // Once the service's daily allowance is spent, the remaining tracks are
@@ -243,7 +275,7 @@ export async function analyse(
     unchanged++
   }
   for (const track of sourceTracks) {
-    if (skipped.has(track.id)) continue
+    if (skipped.has(track.id) || awaitsRemoval('source', track)) continue
     // An unidentified dead entry cannot be searched for; it is reported only.
     if (track.unavailable && track.title === 'Unavailable track') continue
     let index = remaining.findIndex((candidate) => sameTrack(track, candidate))
@@ -322,6 +354,7 @@ export async function analyse(
       tracks.forEach((track, position) => {
         if (
           !track.unavailable &&
+          !awaitsRemoval(side, track) &&
           !accepted.has(track.id) &&
           !flagged.has(`${side}:${track.entryId}`)
         )
@@ -439,9 +472,13 @@ export async function analyse(
   // An unidentified dead source entry may be the counterpart of a
   // destination track, so nothing is removed while one exists.
   const removalsHeld = pair.mode === 'mirror' && unidentified > 0 && remaining.length > 0
-  const removals = pair.mode === 'mirror' && !removalsHeld ? remaining : []
+  // The old entry of a replacement is a removal the person asked for, so it
+  // is listed whatever the mode, and is never held back.
+  const removals = [...byHand, ...(pair.mode === 'mirror' && !removalsHeld ? remaining : [])]
   const live = sourceTracks.filter(
-    (track) => !(track.unavailable && track.title === 'Unavailable track'),
+    (track) =>
+      !(track.unavailable && track.title === 'Unavailable track') &&
+      !awaitsRemoval('source', track),
   )
   const order = align(live, destinationTracks, links).filter((at): at is number => at !== undefined)
   const plan: Plan = {
@@ -462,7 +499,7 @@ export async function analyse(
     state: 'pending',
     blocked:
       removals.length && !destination.canRemove
-        ? 'Apple Music does not let apps remove playlist tracks. Remove the listed tracks in Apple Music, then select Check now, or change this sync to additions only.'
+        ? `Apple Music does not let apps remove playlist tracks. Remove the listed tracks in Apple Music, then select Check now${pair.mode === 'mirror' && removals.length > byHand.length ? ', or change this sync to additions only' : ''}.`
         : undefined,
   }
   return {
@@ -476,6 +513,7 @@ export async function analyse(
       verdicts,
       rulesKey: key,
       searches,
+      replaced: replaced.length ? replaced : undefined,
     },
   }
 }
@@ -747,6 +785,18 @@ const issueOf = (plan: Plan, issueId: string): Issue => {
     throw new Error('That problem is no longer listed. Select Check now to see the current list.')
   return issue
 }
+/**
+ * Where the entry of `issue` is in `tracks` now, or -1 when it is not there.
+ * An entry with nothing to tell it by is taken at the place the check saw it.
+ */
+function entryAt(issue: Issue, tracks: Track[]): number {
+  const known = Boolean(issue.entryId || issue.now)
+  const fits = (track: Track | undefined) =>
+    Boolean(track) &&
+    (issue.entryId ? track!.entryId === issue.entryId : !issue.now || track!.id === issue.now.id)
+  if (fits(tracks[issue.position])) return issue.position
+  return known ? tracks.findIndex(fits) : -1
+}
 const sideOf = (pair: Pair, side: Issue['side']) =>
   side === 'source'
     ? { provider: pair.source, playlistId: pair.sourceId }
@@ -917,10 +967,21 @@ export async function repairIssue(
       throw new Error(
         'The playlist has changed since the last check. Select Check now, then try again.',
       )
-    const old = current[issue.position]
+    // A second copy is never what a replacement means. This is also what
+    // stops the same replacement from being made twice.
+    if (current.some((track) => track.id === target.id))
+      throw new Error('That recording is already in the playlist. Nothing was done.')
+    // The entry is found again by what it is, not only by where it was: an
+    // apply since the check may have moved it.
+    const position = entryAt(issue, current)
+    if (position < 0)
+      throw new Error(
+        'The playlist has changed since the last check. Select Check now, then try again.',
+      )
+    const old = current[position]
     try {
       // Add before removing: a failed add must not cost the playlist a track.
-      await provider.add(playlistId, target, issue.position)
+      await provider.add(playlistId, target, position)
       if (provider.canRemove && old) await provider.remove(playlistId, old)
     } catch (error) {
       const message = `Could not replace “${(issue.was || issue.now)?.title || 'the track'}”. ${explain(error, 'The service did not answer.')}`
@@ -936,6 +997,12 @@ export async function repairIssue(
     )
     const manualRemoval = !provider.canRemove
     try {
+      await rememberReplacement(pair, issue, position, old, target, manualRemoval)
+    } catch {
+      // The playlist was changed; what is remembered about it is a help for
+      // the next check, and must not turn the replacement into a failure.
+    }
+    try {
       return { plan: await check(state, pair, factory), manualRemoval }
     } catch (error) {
       // The playlist was changed. Failing here would tell the person, or an
@@ -947,6 +1014,49 @@ export async function repairIssue(
       }
     }
   })
+}
+/**
+ * Keep what a replacement means for the next check: the new recording is the
+ * counterpart of whatever the old entry was matched to, and an old entry the
+ * service could not remove waits for the person to remove it.
+ */
+async function rememberReplacement(
+  pair: Pair,
+  issue: Issue,
+  position: number,
+  old: Track | undefined,
+  target: Track,
+  manualRemoval: boolean,
+): Promise<void> {
+  const memory = await readMemory(pair.id)
+  const waiting = standing(memory, memory.source, memory.destination)
+  // The memory holds both playlists as the plan read them, entry for entry.
+  const live = memory.source
+    .map((_, index) => index)
+    .filter((index) => !waiting.some((item) => isReplaced(item, 'source', memory.source[index])))
+  const matched = align(
+    live.map((index) => memory.source[index]),
+    memory.destination,
+    memory.links,
+  )
+  if (issue.side === 'destination') {
+    const from = matched.indexOf(position)
+    if (from >= 0) memory.links[memory.source[live[from]].id] = target.id
+  } else {
+    const at = matched[live.indexOf(position)]
+    const counterpart = at === undefined ? memory.links[old?.id || ''] : memory.destination[at].id
+    if (counterpart) memory.links[target.id] = counterpart
+  }
+  if (old) {
+    // An entry that was itself a replacement hands its place on.
+    const earlier = (Array.isArray(memory.replaced) ? memory.replaced : []).map((item) =>
+      item.side === issue.side && item.by === old.id ? { ...item, by: target.id } : item,
+    )
+    memory.replaced = manualRemoval
+      ? [...earlier, { side: issue.side, entryId: old.entryId, id: old.id, by: target.id }]
+      : earlier
+  }
+  await saveMemory(pair.id, memory)
 }
 
 /**
@@ -1096,6 +1206,14 @@ export async function applyPlan(
         )
         memory.checkedAt = pair.syncedAt
         plan.destinationHash = fingerprint(after)
+        // Adding and removing moves entries. A problem keeps pointing at its
+        // own entry, and one whose entry is gone is no longer a problem.
+        plan.issues = plan.issues?.filter((issue) => {
+          if (issue.side !== 'destination') return true
+          const at = entryAt(issue, after)
+          if (at >= 0) issue.position = at
+          return at >= 0
+        })
       }
       // Problem tracks nobody has decided on keep the check open too: calling
       // it applied would take them off every list until the next check.
@@ -1104,11 +1222,16 @@ export async function applyPlan(
         plan.state = 'pending'
         plan.id = randomUUID()
         plan.unchanged += added
-      } else if (left) {
+      } else if (left || problems) {
         // Without the new reading the rest cannot be applied safely, and
-        // calling the changes applied would hide what is left.
+        // calling the changes applied would hide what is left: changes, or
+        // problem tracks nobody has decided on.
         plan.state = 'failed'
-        plan.error = `Added ${formatCount(added, 'track')} and removed ${formatCount(removed, 'track')}, but the playlist could not be read again afterwards. ${formatCount(left, 'change')} still ${left === 1 ? 'waits' : 'wait'}. Select Check now.`
+        const rest = [
+          left ? formatCount(left, 'change') : '',
+          problems ? formatCount(problems, 'problem track') : '',
+        ].filter(Boolean)
+        plan.error = `Added ${formatCount(added, 'track')} and removed ${formatCount(removed, 'track')}, but the playlist could not be read again afterwards. ${rest.join(' and ')} still ${left + problems === 1 ? 'waits' : 'wait'}. Select Check now.`
       } else plan.state = 'applied'
       // What is left is counted the way the page counts it.
       const decide =

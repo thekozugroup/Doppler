@@ -199,7 +199,7 @@ derived from a guess, and it stops working when the credentials change. A
 browser that passes Basic auth is given the cookie too.
 
 Wrong credentials are counted in memory, in one map shared by the proxy and the
-sign-in route (`noteFailure` and `lockedFor` in `proxy.ts`). The count is cleared only after 10 minutes without a wrong one, measured from the last wrong one (each entry keeps its time); until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. A restart of the web UI clears it too. The map keeps at most 5,000 senders: when a new one needs room, the oldest that is not in a wait is dropped, and one that is in a wait only when all are. All senders share one count. With
+sign-in route (`noteFailure` and `lockedFor` in `proxy.ts`). The count is cleared only after 10 minutes without a wrong one, measured from the last wrong one (each entry keeps its time); until then each further wrong one starts another 60-second wait. A wrong one sent during a wait is not checked and does not restart the 10 minutes. A correct sign-in does not clear it. A restart of the web UI clears it too. The map keeps at most 5,000 senders: when a new one needs room, the oldest that is not in a wait is dropped, and one that is in a wait only when all are. All senders share one count. With
 `WEBUI_TRUST_PROXY=1` the count is per client, taken from the last entry of
 `X-Forwarded-For`, which is the one the reverse proxy adds (`clientOf` in
 `proxy.ts`). The sign-in form posts to `app/sign-in/submit/route.ts` (its logic is in `lib/sign-in.ts`; `app/sign-in/out/route.ts` drops the cookie), which uses the same

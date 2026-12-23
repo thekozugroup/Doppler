@@ -35,7 +35,7 @@ const candidateLabel = (track: Track) =>
 /**
  * `service` is the name of the service the tracks are on, or both names; `one`
  * says it is a single name. `other` names where the tracks stay: the other
- * service of the pair, or both when both list such tracks.
+ * service of the pair. When both list such tracks, they stay in both playlists.
  */
 const ISSUE_GROUPS: Array<{
   kind: Issue['kind']
@@ -46,7 +46,7 @@ const ISSUE_GROUPS: Array<{
     kind: 'unavailable',
     title: 'No longer available',
     help: (service, one, other) =>
-      `${service} still ${one ? 'lists' : 'list'} these tracks but can no longer play them. They are not removed from ${other}. Replace one, or select Stop listing this.`,
+      `${service} still ${one ? 'lists' : 'list'} these tracks but can no longer play them. ${one ? `They are not removed from ${other}.` : 'They stay in both playlists.'} Replace one, or select Stop listing this.`,
   },
   {
     kind: 'changed',
@@ -655,7 +655,10 @@ export function Review({
         {plan.additions.length > 0 ? (
           <section aria-labelledby="add-title">
             <h3 id="add-title" className="review-heading">
-              Add to <span translate="no">{destination}</span>
+              {/* One flex item, so the words and the name wrap as one text. */}
+              <span>
+                Add to <span translate="no">{destination}</span>
+              </span>
               <GroupCount count={plan.additions.length} />
             </h3>
             <ul className="group-list">
@@ -675,20 +678,25 @@ export function Review({
         {plan.removals.length > 0 ? (
           <section aria-labelledby="remove-title">
             <h3 id="remove-title" className="review-heading">
-              {byHand ? 'Remove these yourself in ' : 'Remove from '}
-              <span translate="no">{destination}</span>
+              <span>
+                {byHand ? 'Remove these yourself in ' : 'Remove from '}
+                <span translate="no">{destination}</span>
+              </span>
               <GroupCount count={plan.removals.length} />
             </h3>
             <p className="form-help pb-3">
-              No longer on <span translate="no">{source}</span>.{' '}
               {byHand ? (
                 <>
-                  <span translate="no">{destination}</span> does not let apps remove playlist
-                  tracks. Remove them there, then select Check now. To sync additions only, change
-                  this in Sync options.
+                  No longer on <span translate="no">{source}</span>, or replaced by you with another
+                  recording. <span translate="no">{destination}</span> does not let apps remove
+                  playlist tracks. Remove them there, then select Check now. To sync additions only,
+                  change this in Sync options.
                 </>
               ) : (
-                'To keep one, add it back there, then select Check now.'
+                <>
+                  No longer on <span translate="no">{source}</span>. To keep one, add it back there,
+                  then select Check now.
+                </>
               )}
             </p>
             <ul className="group-list">
@@ -712,19 +720,15 @@ export function Review({
           return (
             <section key={group.kind} aria-labelledby={`issues-${group.kind}`}>
               <h3 id={`issues-${group.kind}`} className="review-heading">
-                {group.title}
+                <span>{group.title}</span>
                 <GroupCount count={items.length} />
               </h3>
               <p className="form-help pb-3">
                 {group.help(
                   sides.join(' and '),
                   sides.length === 1,
-                  // Tracks one service lists stay on the other; with both, neither loses any.
-                  sides.length === 1
-                    ? sides[0] === source
-                      ? destination
-                      : source
-                    : `${source} or ${destination}`,
+                  // Tracks one service lists stay on the other.
+                  sides[0] === source ? destination : source,
                 )}
               </p>
               <ul className="group-list">

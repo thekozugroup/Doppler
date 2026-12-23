@@ -289,7 +289,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         actor: 'user',
         ...about,
         message: `“${pair.name}” has ${reviewSummary(plan)}.`,
-        next: `Call get_decisions, put each choice to the person, and record only the choices they approve with decide${needsSwitch}.`,
+        next: `Show the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide${needsSwitch}.`,
       })
     else if (changes > 0)
       issues.push({
