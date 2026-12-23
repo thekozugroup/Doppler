@@ -42,6 +42,7 @@ const {
   config,
   hostAllowed,
   clearFailures,
+  clientOf,
 } = await import(pathToFileURL(patched).href)
 // Wrong credentials in one test must not lock out the next.
 beforeEach(() => clearFailures('direct'))
@@ -336,20 +337,55 @@ test('hosts the owner names are served, and a sign-in makes the check unnecessar
     assert.equal((await middleware(request)).status, 200)
   })
 })
-test('repeated wrong credentials are made to wait, and a first visit is not counted', async () => {
+test('wrong credentials are made to wait, and the right one always passes', async () => {
   await withAuth({ WEBUI_AUTH_TOKEN: 'secret' }, async () => {
-    const wrong = () =>
-      middleware(requestFor('http://x/api/bridge', { authorization: 'Bearer nope' }))
+    const wrong = (extra: Record<string, string> = {}) =>
+      middleware(requestFor('http://x/api/bridge', { authorization: 'Bearer nope', ...extra }))
     for (let attempt = 0; attempt < 10; attempt++) assert.equal((await wrong()).status, 401)
     const locked = await wrong()
     assert.equal(locked.status, 429)
     assert.ok(Number(locked.headers['Retry-After']) > 0)
-    // Even the right token waits out the lock.
+    // A header anyone can write does not open a fresh count.
+    assert.equal((await wrong({ 'x-forwarded-for': '203.0.113.9' })).status, 429)
+    // The owner is never kept out by someone else's guesses.
     const right = requestFor('http://x/api/bridge', { authorization: 'Bearer secret' })
-    assert.equal((await middleware(right)).status, 429)
-    clearFailures('direct')
     assert.equal((await middleware(right)).status, 200)
+    clearFailures('direct')
+    // A first visit without a credential is not an attempt.
     for (let visit = 0; visit < 15; visit++)
       assert.equal((await middleware(requestFor('http://x/api/bridge'))).status, 401)
+  })
+})
+test('attempts are counted per client only behind a proxy the owner declared', () => {
+  const saved = process.env.WEBUI_TRUST_PROXY
+  try {
+    delete process.env.WEBUI_TRUST_PROXY
+    assert.equal(clientOf('203.0.113.9'), 'direct')
+    process.env.WEBUI_TRUST_PROXY = '1'
+    // The last entry is the one the proxy added; earlier ones are the sender's.
+    assert.equal(clientOf('1.2.3.4, 203.0.113.9'), '203.0.113.9')
+    assert.equal(clientOf(null), 'direct')
+  } finally {
+    if (saved === undefined) delete process.env.WEBUI_TRUST_PROXY
+    else process.env.WEBUI_TRUST_PROXY = saved
+  }
+})
+test('a host name is checked as a browser would send it, and so is a forwarded one', async () => {
+  for (const host of ['evil.example#.local', 'a,b.local', '[evil', 'evil.example.'])
+    assert.equal(hostAllowed(host), false, host)
+  for (const host of ['nas.local.', '[fe80::1]:3000', 'NAS.Local:8080'])
+    assert.equal(hostAllowed(host), true, host)
+  await withAuth({}, async () => {
+    // A catch-all proxy passed the page's own name along and replaced Host.
+    const rebound = requestFor('http://x/api/bridge', {
+      host: 'webui:3000',
+      'x-forwarded-host': 'evil.example',
+    })
+    assert.equal((await middleware(rebound)).status, 421)
+    const local = requestFor('http://x/api/bridge', {
+      host: 'webui:3000',
+      'x-forwarded-host': 'nas.local',
+    })
+    assert.equal((await middleware(local)).status, 200)
   })
 })

@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { WarningCircle, WarningTriangle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import type { StatusSnapshot } from '@/lib/api'
-import { formatCount, formatRelativeInline } from '@/lib/format'
+import { COOKIES_EXPIRING_DAYS, formatCount, formatRelativeInline } from '@/lib/format'
 
 /*
  * The "why is it not downloading?" notice.
@@ -100,7 +100,10 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
     }
   }
 
-  if (typeof cookies.daysUntilExpiry === 'number' && cookies.daysUntilExpiry < 7) {
+  if (
+    typeof cookies.daysUntilExpiry === 'number' &&
+    cookies.daysUntilExpiry < COOKIES_EXPIRING_DAYS
+  ) {
     return {
       title: 'Apple Music sign-in expires soon',
       detail: `${cookies.daysUntilExpiry <= 0 ? 'The cookies expire today.' : `The cookies expire in about ${formatCount(cookies.daysUntilExpiry, 'day')}.`} Replacing them now avoids a gap in downloads.`,

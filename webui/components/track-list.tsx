@@ -24,22 +24,30 @@ export interface TrackItem {
 /** What each colour means, in the words used by the lists further down. */
 const STATE_LABEL: Record<SongState, string> = {
   conflict: 'to decide',
-  add: 'to add',
-  remove: 'to remove',
+  add: 'ready to add',
+  remove: 'ready to remove',
   moved: 'in a different position',
   only: 'on one service only',
   same: 'the same on both',
 }
 
 /** What the marks on the rows mean, with how many tracks each applies to. */
-export function TrackLegend({ rows }: { rows: SongRow[] }) {
+export function TrackLegend({
+  rows,
+  byHand = false,
+}: {
+  rows: SongRow[]
+  /** The person makes the removals, so they are not counted as ready. */
+  byHand?: boolean
+}) {
   const counts = countStates(rows)
   return (
     <ul className="track-legend">
       {SONG_STATES.filter((state) => counts[state] > 0).map((state) => (
         <li key={state}>
           <i data-state={state} aria-hidden="true" />
-          <span className="tnum">{counts[state]}</span> {STATE_LABEL[state]}
+          <span className="tnum">{counts[state]}</span>{' '}
+          {state === 'remove' && byHand ? 'to remove yourself' : STATE_LABEL[state]}
         </li>
       ))}
     </ul>

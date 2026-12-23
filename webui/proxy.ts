@@ -61,10 +61,15 @@ export function hostAllowed(host: string | null): boolean {
   if (listed.includes('*')) return true
   if (!host) return false
   const name = hostName(host)
+  // A browser only sends letters, digits, dots and hyphens, or a bracketed
+  // IPv6 address. Anything else did not come from an address bar.
+  if (!/^[a-z0-9.-]+$/.test(name) && !/^\[[0-9a-f:.]+\]$/.test(name)) return false
   if (listed.includes(name)) return true
   if (baseUrl() && hostName(baseUrl()!.host) === name) return true
   // An address is not a name a page can make point elsewhere.
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(name) || name.startsWith('[')) return true
+  // A fully qualified local name ("nas.local.") is the same name.
+  if (name.endsWith('.')) return hostAllowed(name.slice(0, -1))
   // Single-label names (localhost, nas, a compose service) and the suffixes
   // reserved for private networks cannot be registered by an outsider.
   if (!name.includes('.')) return /^[a-z0-9-]+$/.test(name)
@@ -77,8 +82,16 @@ export function hostAllowed(host: string | null): boolean {
 const MAX_FAILURES = 10
 const LOCK_MS = 60_000
 const failures = new Map<string, { count: number; until: number }>()
-const clientOf = (request: NextRequest) =>
-  (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'direct'
+/**
+ * Whose attempts are counted together. X-Forwarded-For is whatever the sender
+ * wrote unless a reverse proxy put it there, so it is only read when the owner
+ * says there is one (WEBUI_TRUST_PROXY=1), and then the last entry, which is
+ * the one that proxy added. Otherwise every sender shares one count.
+ */
+export const clientOf = (forwarded: string | null): string => {
+  if (!/^(1|true|yes)$/i.test(process.env.WEBUI_TRUST_PROXY || '')) return 'direct'
+  return (forwarded || '').split(',').pop()!.trim() || 'direct'
+}
 /** Seconds the sender still has to wait, or 0. */
 export function lockedFor(client: string, now = Date.now()): number {
   const entry = failures.get(client)
@@ -192,8 +205,15 @@ export async function proxy(request: NextRequest) {
   const basicConfigured = Boolean(username && password)
 
   if (!token && !basicConfigured) {
-    // Nobody signs in, so the name the request came under is all there is to check.
-    if (hostAllowed(request.headers.get('host'))) return NextResponse.next()
+    // Nobody signs in, so the name the request came under is all there is to
+    // check. A reverse proxy may have replaced Host with its upstream's name;
+    // the name the browser used is then in X-Forwarded-Host, and must pass too.
+    const forwarded = request.headers.get('x-forwarded-host')
+    if (
+      hostAllowed(request.headers.get('host')) &&
+      (!forwarded || forwarded.split(',').every((name) => hostAllowed(name)))
+    )
+      return NextResponse.next()
     return NextResponse.json(
       {
         error:
@@ -205,14 +225,8 @@ export async function proxy(request: NextRequest) {
     )
   }
 
-  const client = clientOf(request)
-  const wait = lockedFor(client)
-  if (wait)
-    return NextResponse.json(
-      { error: `Too many failed sign-in attempts. Try again in ${wait} seconds.` },
-      { status: 429, headers: { 'Retry-After': String(wait) } },
-    )
-
+  // A correct credential always passes: the wait below slows guessing, and
+  // must never keep the owner out while someone else is guessing.
   if (token && (await tokenAllows(request, token))) return NextResponse.next()
 
   if (basicConfigured && (await basicAllows(request, username, password)))
@@ -224,8 +238,16 @@ export async function proxy(request: NextRequest) {
     request.headers.get('authorization') ||
     request.cookies.get(SESSION_COOKIE) ||
     request.nextUrl.searchParams.has('token')
-  )
+  ) {
+    const client = clientOf(request.headers.get('x-forwarded-for'))
+    const wait = lockedFor(client)
+    if (wait)
+      return NextResponse.json(
+        { error: `Too many failed sign-in attempts. Try again in ${wait} seconds.` },
+        { status: 429, headers: { 'Retry-After': String(wait) } },
+      )
     noteFailure(client)
+  }
 
   // A browser asking for a page gets somewhere it can actually sign in. An API
   // client gets a machine-readable refusal.

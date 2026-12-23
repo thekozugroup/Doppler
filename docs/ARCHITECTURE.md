@@ -164,8 +164,9 @@ caches its m3u directory scan on mtime. It never makes an outbound request —
 v1's playlist endpoint scraped `music.apple.com` on a path polled every eight
 seconds, so a slow Apple response made the whole UI feel broken.
 
-Polling adapts: 3s while the downloader is running a download, 15s idle, 60s on
-a hidden tab. Sync state (`GET /api/bridge`) is polled every 15s on a page
+Polling adapts: 3s while the downloader is running a download, 15s idle, and
+not at all on a hidden tab; the status is read again when the tab is shown. An
+answer that is the same as the last one causes no render. Sync state (`GET /api/bridge`) is polled every 15s on a page
 that shows it, every 60s otherwise, and not at all on a hidden tab; it is read
 again when the tab is shown. It is ETag'd as well.
 The log view uses Server-Sent Events, with polling as a fallback.
@@ -177,9 +178,19 @@ Authentication is off by default and enabled by setting `WEBUI_AUTH_TOKEN` or
 | Check | When | Answer on failure |
 | --- | --- | --- |
 | A request that changes something comes from the UI's own origin, or from the origin in `WEBUI_BASE_URL` | Always | 403 |
-| The `Host` is an IP address, a local name, the host of `WEBUI_BASE_URL`, or listed in `WEBUI_ALLOWED_HOSTS` | No sign-in is set | 421 |
-| Fewer than 10 failed sign-in attempts from this client, or 60 seconds since the tenth | A sign-in is set | 429 |
-| A valid token, session cookie or Basic credentials | A sign-in is set | 401, or a redirect to `/sign-in` for a page |
+| The `Host` is an IP address, a local name, the host of `WEBUI_BASE_URL`, or listed in `WEBUI_ALLOWED_HOSTS`. A trailing dot is accepted; a name with characters a browser cannot send is refused | No sign-in is set | 421 |
+| Every name in `X-Forwarded-Host`, when the header is present, passes the same list | No sign-in is set | 421 |
+| A valid token, session cookie or Basic credentials. A correct one passes before the count below is looked at | A sign-in is set | Continue to the next row |
+| The request offered a wrong credential, and fewer than 10 wrong ones are counted, or 60 seconds have passed since the tenth | A sign-in is set | 429 |
+| Anything else without a valid credential | A sign-in is set | 401, or a redirect to `/sign-in` for a page |
+
+Wrong credentials are counted in memory. All senders share one count. With
+`WEBUI_TRUST_PROXY=1` the count is per client, taken from the last entry of
+`X-Forwarded-For`, which is the one the reverse proxy adds (`clientOf` in
+`proxy.ts`). The sign-in form posts to `app/sign-in/submit/route.ts`, which uses the same count and makes its own cross-site check, because `/sign-in` is outside the proxy's matcher.
+
+`next.config.js` sets the response headers: the Content-Security-Policy on
+pages only, the other headers on every answer, `/api/` included.
 
 Routes that take JSON read the request body through `lib/body.ts`, which stops
 at a size limit (100 KB by default).
@@ -219,8 +230,8 @@ route.
 
 | Module | Responsibility |
 | --- | --- |
-| `rpc.ts` | The protocol: `initialize`, `ping`, `tools/list`, `tools/call`, and which messages are invalid. |
-| `tools.ts` | The tools. They call the same functions in `lib/bridge/` and `lib/store.ts` as the web UI's routes. |
+| `rpc.ts` | The protocol: `initialize`, `ping`, `tools/list`, `tools/call`, which messages are invalid, and the size limit of a request (100 KB, HTTP 413 above it). |
+| `tools.ts` | The tools. They call the same functions in `lib/bridge/` and `lib/store.ts` as the web UI's routes. Agents get 12 searches an hour in total (`SEARCHES_PER_HOUR`). |
 | `validate.ts` | Checks a call's arguments against the tool's input schema. |
 | `issues.ts` | Turns the system state into the list of issues `get_status` returns, each marked as for the agent or for the person. |
 | `config.ts` | `CONFIG_DIR/mcp.json`: whether agents may record decisions, apply changes and change the rules. |

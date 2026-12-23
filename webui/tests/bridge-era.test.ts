@@ -207,7 +207,7 @@ test('automatic apply adds only verified recordings and holds everything else', 
   assert.equal(plan.removals.length, 1)
   assert.match(
     state.events[0].message,
-    /Automatically added 1 track, removed 0 tracks\. 3 changes waiting for review\./,
+    /^Automatically added 1 track, removed 0 tracks\. 2 to decide, 1 ready to apply\.$/,
   )
   assert.equal((await readMemory(pair.id)).links.one, 'c-one')
 })

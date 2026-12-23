@@ -234,7 +234,7 @@ export function PairForm({
         {appleRemoval ? (
           <p className="form-help">
             Apple Music does not let apps remove playlist tracks. Removals are listed for you to
-            make in Apple Music, and the other changes wait until you have.
+            make in Apple Music.
           </p>
         ) : null}
       </fieldset>
@@ -300,7 +300,7 @@ export function PairForm({
         {pair && kept > 0 ? (
           <SettingSwitch
             label={`Forget ${formatCount(kept, 'remembered decision')}`}
-            description="Tracks you chose never to add, to keep or to stop listing are listed again at the next check. Applies when you save."
+            description="Tracks you chose Never add, Keep this recording or Stop listing this for are listed again at the next check. Applies when you save."
             checked={forget}
             onChange={setForget}
           />
@@ -335,8 +335,8 @@ export function PairForm({
             {/* First, so it is read before anything is changed. */}
             {pair && waiting > 0 ? (
               <p className="inline-note">
-                Saving a change here clears the changes waiting on this playlist. Select Check now
-                afterwards to list them again.
+                Saving a change here clears the listed changes. Select Check now afterwards to list
+                them again.
               </p>
             ) : null}
             {!pair ? (

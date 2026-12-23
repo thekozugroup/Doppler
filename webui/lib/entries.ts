@@ -169,7 +169,7 @@ export const attentionCount = (entries: Entry[]) =>
 
 /** Whether an error is fixed by connecting a service again, so the link to Sync services belongs beside it. */
 export const mentionsReconnect = (text?: string | null) =>
-  /reconnect|not connected|connect (apple|youtube)/i.test(text || '')
+  /disconnect and reconnect|not connected|connect (apple|youtube)/i.test(text || '')
 
 /** The choices of a sync in one line, for the closed Options group: "Additions and removals · you review everything · library rules on". */
 export function optionsSummary(options: {

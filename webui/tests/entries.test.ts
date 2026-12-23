@@ -216,7 +216,15 @@ test('an error about a lost connection gets the link to the sync services', () =
     true,
   )
   assert.equal(mentionsReconnect('Apple Music is not connected.'), true)
+  assert.equal(mentionsReconnect('Reconnect Apple Music to check this playlist.'), true)
   assert.equal(mentionsReconnect('YouTube Music did not answer. Try again.'), false)
+  // Naming the fix only to rule it out is not a reason to offer it.
+  assert.equal(
+    mentionsReconnect(
+      'Today’s search allowance on YouTube Music is used up. Reconnecting does not reset the limit.',
+    ),
+    false,
+  )
   assert.equal(mentionsReconnect(undefined), false)
 })
 

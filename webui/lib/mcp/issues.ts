@@ -1,7 +1,7 @@
 import { applyFailed } from '../bridge/outcome.ts'
 import { providerName, type Pair, type Plan, type Provider } from '../bridge/types.ts'
 import { toDecide, toReview } from '../entries.ts'
-import { formatCount } from '../format.ts'
+import { COOKIES_EXPIRING_DAYS, formatCount } from '../format.ts'
 import type { CookieStatus, PlaylistView } from '../store.ts'
 
 /*
@@ -22,6 +22,7 @@ export interface SystemIssue {
     | 'sync_apply_failed'
     | 'decisions_waiting'
     | 'changes_ready'
+    | 'removals_by_hand'
   severity: 'error' | 'warning' | 'info'
   /** Who can do something about it. */
   actor: 'agent' | 'user'
@@ -54,6 +55,11 @@ export const forAgent = (message: string): string =>
     .replace(/Select Check now/g, 'Call check_sync')
     .replace(/select Check now/g, 'call check_sync')
     .replace(/Reload the page\./g, 'Call list_playlists.')
+    // No tool changes the options of a sync.
+    .replace(
+      /or change this sync to additions only\./g,
+      'or ask the person to change this sync to additions only in the web UI.',
+    )
 
 /** The service's daily allowance is spent. Reconnecting does not help; waiting does. */
 const QUOTA = /daily request limit|daily search allowance|allowance is used up/i
@@ -76,16 +82,28 @@ export function checkFailure(error: string): { actor: 'agent' | 'user'; next: st
   return { actor: 'agent', next: 'Call check_sync for this synced playlist to try again.' }
 }
 
-/** The changes of a pending plan in a few words, the same wherever an agent reads them. */
-export function reviewSummary(plan?: Plan): string {
-  const changes = toReview(plan)
-  if (!changes) return ''
-  const decide = toDecide(plan)
-  return `${formatCount(changes, 'change')}, ${decide === 0 ? 'none need' : decide === 1 ? '1 needs' : `${decide} need`} a decision`
-}
+/** Removals of a pending plan that the service copied to cannot make (Apple Music). The person makes them. */
+export const byHandCount = (plan?: Plan) =>
+  plan?.state === 'pending' && plan.blocked ? plan.removals.length : 0
 
-/** Days before expiry from which the downloads sign-in is reported. */
-const EXPIRING_DAYS = 14
+/**
+ * The changes of a pending plan in a few words, the same wherever an agent
+ * reads them. Removals the person has to make are counted apart: no tool and
+ * no decision makes them.
+ */
+export function reviewSummary(plan?: Plan): string {
+  const byHand = byHandCount(plan)
+  const changes = toReview(plan) - byHand
+  const decide = toDecide(plan)
+  return [
+    changes
+      ? `${formatCount(changes, 'change')}, ${decide === 0 ? 'none need' : decide === 1 ? '1 needs' : `${decide} need`} a decision`
+      : '',
+    byHand ? `${formatCount(byHand, 'removal')} for the person to make in Apple Music` : '',
+  ]
+    .filter(Boolean)
+    .join(', and ')
+}
 
 export function findIssues(input: IssueInput): SystemIssue[] {
   const issues: SystemIssue[] = []
@@ -115,7 +133,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
       message: 'The Apple Music sign-in for downloads has expired.',
       next: 'Ask the person to sign in to music.apple.com in their browser, export cookies.txt again, and upload it under Settings, Apple Music sign-in.',
     })
-  else if (cookies.daysUntilExpiry !== null && cookies.daysUntilExpiry <= EXPIRING_DAYS)
+  else if (cookies.daysUntilExpiry !== null && cookies.daysUntilExpiry < COOKIES_EXPIRING_DAYS)
     issues.push({
       kind: 'download_signin_expiring',
       severity: 'warning',
@@ -181,7 +199,9 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         message: `The last check of “${pair.name}” failed: ${forAgent(pair.error)}`,
       })
     if (plan?.state !== 'pending') continue
-    const changes = plan.additions.length + plan.removals.length
+    const byHand = byHandCount(plan)
+    // What apply_changes would write: removals the service cannot make are not among it.
+    const changes = plan.additions.length + plan.removals.length - byHand
     if (toDecide(plan) > 0)
       issues.push({
         kind: 'decisions_waiting',
@@ -198,7 +218,16 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         actor: 'user',
         ...about,
         message: `“${pair.name}” has ${reviewSummary(plan)}. They are ready to apply.`,
-        next: `Call get_decisions, show the person what would be added and removed, and call apply_changes only after they approve${needsSwitch}.`,
+        next: `Call get_decisions, show the person what would be added and removed, and call apply_changes only after they approve${needsSwitch}.${byHand ? ' apply_changes does not make the removals marked by_hand; the person removes those tracks in Apple Music.' : ''}`,
+      })
+    else if (byHand > 0)
+      issues.push({
+        kind: 'removals_by_hand',
+        severity: 'info',
+        actor: 'user',
+        ...about,
+        message: `“${pair.name}” has ${reviewSummary(plan)}. Apple Music does not let apps remove playlist tracks, so there is nothing to apply.`,
+        next: 'Ask the person to remove the listed tracks in Apple Music, then call check_sync.',
       })
   }
   return issues

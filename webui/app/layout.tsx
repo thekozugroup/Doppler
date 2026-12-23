@@ -3,7 +3,6 @@ import localFont from 'next/font/local'
 import { AppShell } from '@/components/app-shell'
 import { ThemeScript } from '@/components/theme-script'
 import { Toaster } from '@/components/ui/sonner'
-import '@fontsource-variable/lexend-exa/wght.css'
 import './globals.css'
 
 /*
@@ -21,13 +20,14 @@ const openRunde = localFont({
   preload: true,
 })
 
-/* The mono face is for code and key names only, so it is fetched when a page uses it. */
-const geistMono = localFont({
-  src: '../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2',
+/* The heading face is in the first line of every page, so it is preloaded too. */
+const lexendExa = localFont({
+  src: '../node_modules/@fontsource-variable/lexend-exa/files/lexend-exa-latin-wght-normal.woff2',
   weight: '100 900',
-  variable: '--font-geist-mono',
-  preload: false,
-  adjustFontFallback: false,
+  style: 'normal',
+  display: 'swap',
+  variable: '--font-lexend-exa',
+  preload: true,
 })
 
 export const metadata: Metadata = {
@@ -53,7 +53,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${openRunde.variable} ${geistMono.variable}`}
+      className={`${openRunde.variable} ${lexendExa.variable}`}
       suppressHydrationWarning
     >
       <head>

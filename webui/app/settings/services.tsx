@@ -269,13 +269,20 @@ interface AgentSettings {
   protected: boolean
 }
 
-/** The MCP endpoint agents connect to, and whether they may make changes. */
-export function AgentsGroup() {
+export interface AgentStore {
+  state: AgentSettings | null
+  setState(next: AgentSettings): void
+  loadError: string
+  load(): Promise<void>
+}
+
+/**
+ * The agent settings, read once when the page opens. The page holds them, not
+ * the group, so it can wait for the answer before it draws anything.
+ */
+export function useAgentSettings(): AgentStore {
   const [state, setState] = React.useState<AgentSettings | null>(null)
   const [loadError, setLoadError] = React.useState('')
-  const [saveError, setSaveError] = React.useState('')
-  const [address, setAddress] = React.useState('/api/mcp')
-  const [copied, setCopied] = React.useState(false)
   const load = React.useCallback(async () => {
     try {
       setState(await request<AgentSettings>('/api/mcp/settings'))
@@ -285,10 +292,36 @@ export function AgentsGroup() {
     }
   }, [])
   React.useEffect(() => {
-    // The address is this page's own origin, which is only known in the browser.
-    setAddress(`${window.location.origin}/api/mcp`)
     void load()
   }, [load])
+  return { state, setState, loadError, load }
+}
+
+/**
+ * Whether the three groups at the top of Settings have their first answer, or
+ * the reason there is none. Until then the page keeps its placeholder: the
+ * groups would otherwise be drawn one answer at a time, each moving the rest.
+ */
+export function useGroupsReady(agents: AgentStore): boolean {
+  const status = useStatus()
+  const bridge = useBridge(true)
+  return (
+    Boolean(status.data || status.error) &&
+    Boolean(bridge.snapshot || bridge.error) &&
+    Boolean(agents.state || agents.loadError)
+  )
+}
+
+/** The MCP endpoint agents connect to, and whether they may make changes. */
+export function AgentsGroup({ agents }: { agents: AgentStore }) {
+  const { state, setState, loadError, load } = agents
+  const [saveError, setSaveError] = React.useState('')
+  // The address is this page's own origin. The group is drawn only after its
+  // settings were asked for, which happens in the browser, so the origin is known.
+  const [address] = React.useState(() =>
+    typeof window === 'undefined' ? '/api/mcp' : `${window.location.origin}/api/mcp`,
+  )
+  const [copied, setCopied] = React.useState(false)
 
   const setWrites = async (writes: boolean) => {
     if (!state) return
@@ -340,9 +373,9 @@ export function AgentsGroup() {
             })
           }}
         >
-          {copied ? 'Copied' : 'Copy'}
+          Copy
         </Button>
-        <span role="status" className="sr-only">
+        <span role="status" className="text-footnote text-muted-foreground empty:hidden">
           {copied ? 'Copied' : ''}
         </span>
       </div>

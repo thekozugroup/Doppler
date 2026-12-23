@@ -156,14 +156,35 @@ export async function disconnect(provider: Provider): Promise<void> {
 // A single fail-closed lock covers review/apply, OAuth refresh and the worker.
 // The existing forgiving file lock is unsuitable for external playlist writes.
 //
-// The lock is a directory that holds a file naming its owner. A process that
-// stops mid-check leaves the directory behind, so a lock is taken over when
-// its owner is known to be gone: the recorded process is not running on this
-// machine, or the lock is older than any request is allowed to run.
+// The lock is a directory that holds a file naming its owner. While the owner
+// runs it writes the time into that file once a minute. A process that stops
+// mid-check leaves the directory behind, so a lock is taken over when its
+// owner is known to be gone: the recorded process is not running on this
+// machine, or the time in the file has not been refreshed for ten minutes.
 const LOCK_DIR = path.join(BRIDGE_DIR, '.operation-lock')
 const LOCK_OWNER = 'owner.json'
-/** Routes stop after 300 seconds, so no live owner holds the lock this long. */
+/** A lock whose owner has not refreshed it for this long is taken over. */
 export const LOCK_MAX_AGE_MS = 10 * 60_000
+const LOCK_REFRESH_MS = 60_000
+// Only one caller at a time may judge and remove an abandoned lock. This
+// directory marks that caller. Removing takes a few file operations, so a
+// marker this old was left by a process that stopped in the middle.
+const RECLAIM_DIR = `${LOCK_DIR}.reclaim`
+const RECLAIM_MAX_AGE_MS = 60_000
+/**
+ * The clock and the repeating timer of the lock. Tests replace them, because
+ * a test cannot wait ten minutes for a lock to age.
+ */
+export const lockTiming = {
+  now: (): number => Date.now(),
+  /** Call `beat` every `ms` until the returned function is called. */
+  every(beat: () => Promise<void>, ms: number): () => void {
+    const timer = setInterval(() => void beat(), ms)
+    // The timer alone must not keep the process running.
+    timer.unref()
+    return () => clearInterval(timer)
+  },
+}
 interface LockOwner {
   pid: number
   host: string
@@ -193,7 +214,9 @@ async function abandoned(directory: string, owner: LockOwner | null): Promise<bo
   // A lock written before owners were recorded, or one whose owner file is
   // not written yet, has only its age to go by.
   const since = owner ? owner.at : (await fs.stat(directory)).mtimeMs
-  if (Date.now() - since > LOCK_MAX_AGE_MS) return true
+  // A running owner refreshes the time every minute, so an old time means
+  // the owner stopped, even where its process cannot be looked up.
+  if (lockTiming.now() - since > LOCK_MAX_AGE_MS) return true
   if (!owner || owner.host !== os.hostname()) return false
   // After a restart in a container the new process often has the old one's
   // number, so a lock from before this process started is not its own.
@@ -201,18 +224,29 @@ async function abandoned(directory: string, owner: LockOwner | null): Promise<bo
   return !running(owner.pid)
 }
 /**
- * Take over an abandoned lock. The directory is moved aside first, which
- * only one process can do, and is put back if another process had already
- * replaced it with a lock of its own.
+ * Take over an abandoned lock. One caller at a time does this, so two
+ * callers cannot both judge the same old lock and the slower one then remove
+ * the new lock the faster one has just taken.
  */
 async function reclaim(): Promise<boolean> {
   try {
+    await fs.mkdir(RECLAIM_DIR)
+  } catch {
+    const marker = await fs.stat(RECLAIM_DIR).catch(() => null)
+    if (marker && Date.now() - marker.mtimeMs > RECLAIM_MAX_AGE_MS)
+      await fs.rmdir(RECLAIM_DIR).catch(() => undefined)
+    return false
+  }
+  try {
     const judged = await lockOwner(LOCK_DIR)
     if (!(await abandoned(LOCK_DIR, judged))) return false
+    // The directory is moved aside, which only one process can do, and what
+    // was moved is read again. The owner may have finished and another
+    // caller taken a new lock since the first reading; that lock is put back.
     const aside = `${LOCK_DIR}.stale-${process.pid}-${randomUUID()}`
     await fs.rename(LOCK_DIR, aside)
     const moved = await lockOwner(aside)
-    if (moved?.token !== judged?.token) {
+    if (moved?.token !== judged?.token || !(await abandoned(aside, moved))) {
       await fs.rename(aside, LOCK_DIR).catch(() => undefined)
       return false
     }
@@ -221,6 +255,8 @@ async function reclaim(): Promise<boolean> {
   } catch {
     // The lock went away, or changed hands, while it was being looked at.
     return false
+  } finally {
+    await fs.rmdir(RECLAIM_DIR).catch(() => undefined)
   }
 }
 export async function locked<T>(fn: () => Promise<T>): Promise<T> {
@@ -239,14 +275,48 @@ export async function locked<T>(fn: () => Promise<T>): Promise<T> {
     }
   }
   const token = randomUUID()
-  const owner: LockOwner = { pid: process.pid, host: os.hostname(), at: Date.now(), token }
+  const file = path.join(LOCK_DIR, LOCK_OWNER)
+  const record = (): LockOwner => ({
+    pid: process.pid,
+    host: os.hostname(),
+    at: lockTiming.now(),
+    token,
+  })
   try {
-    await fs.writeFile(path.join(LOCK_DIR, LOCK_OWNER), JSON.stringify(owner), { mode: 0o600 })
+    await fs.writeFile(file, JSON.stringify(record()), { mode: 0o600 })
+  } catch (error) {
+    // The directory just made has no owner file. Removing it this way cannot
+    // remove another caller's lock, because a directory with a file in it is
+    // not removed.
+    await fs.rmdir(LOCK_DIR).catch(() => undefined)
+    throw error
+  }
+  // The time is written to a second file and moved into place, so a reader
+  // never finds half a file. It is only written while the lock is still this
+  // caller's: a lock taken over after ten silent minutes is another's.
+  const refresh = async () => {
+    try {
+      if ((await lockOwner(LOCK_DIR))?.token !== token) return
+      const next = `${file}.${token}`
+      await fs.writeFile(next, JSON.stringify(record()), { mode: 0o600 })
+      await fs.rename(next, file)
+    } catch {
+      // A refresh that fails is tried again a minute later.
+    }
+  }
+  let refreshing: Promise<void> = Promise.resolve()
+  const stop = lockTiming.every(() => (refreshing = refresh()), LOCK_REFRESH_MS)
+  try {
     return await fn()
   } finally {
-    // A lock held past its maximum age may have been taken over. It is then
-    // another process's lock and is left alone.
-    const current = await lockOwner(LOCK_DIR)
-    if (!current || current.token === token) await fs.rm(LOCK_DIR, { recursive: true, force: true })
+    stop()
+    // A refresh still being written would otherwise land in the next
+    // caller's lock.
+    await refreshing
+    // The directory is removed only when its file still names this caller.
+    // A missing file or another token means the lock was taken over, or put
+    // in place by someone else, and it is left for its owner or for its age.
+    if ((await lockOwner(LOCK_DIR))?.token === token)
+      await fs.rm(LOCK_DIR, { recursive: true, force: true })
   }
 }

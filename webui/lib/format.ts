@@ -3,6 +3,13 @@
  * the library page as it does in the activity log.
  */
 
+/**
+ * The downloads sign-in is reported as expiring when fewer days than this are
+ * left. The setup notice, the Apple Music sign-in page and get_status of the
+ * MCP endpoint use the same number.
+ */
+export const COOKIES_EXPIRING_DAYS = 7
+
 // The interface is written in English, so dates are too, whatever the browser's language.
 const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 

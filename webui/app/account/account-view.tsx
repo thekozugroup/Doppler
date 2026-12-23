@@ -20,7 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { refreshStatus, useStatus } from '@/hooks/use-status'
 import { api, type CookieState, errorMessage, actionError } from '@/lib/api'
 import { focusContent, restoreLostFocus } from '@/lib/focus'
-import { formatRelativeInline } from '@/lib/format'
+import { COOKIES_EXPIRING_DAYS, formatRelativeInline } from '@/lib/format'
 import { waitingFor } from '@/lib/readiness'
 import { cn } from '@/lib/utils'
 
@@ -124,7 +124,7 @@ export function AccountPage() {
   const expiring =
     typeof state?.daysUntilExpiry === 'number' &&
     state.daysUntilExpiry >= 0 &&
-    state.daysUntilExpiry < 7
+    state.daysUntilExpiry < COOKIES_EXPIRING_DAYS
   const expired = state?.expired ?? false
   const healthy = state?.exists && !expired
 

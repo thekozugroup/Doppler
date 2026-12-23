@@ -1,7 +1,13 @@
 'use client'
 
 import * as React from 'react'
-import { AgentsGroup, ServicesGroup, StatusGroup } from './services'
+import {
+  AgentsGroup,
+  ServicesGroup,
+  StatusGroup,
+  useAgentSettings,
+  useGroupsReady,
+} from './services'
 import { Check } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
@@ -79,6 +85,9 @@ const playlistsIn = (musicFolder: string) => `${musicFolder.replace(/\/$/, '')}/
  */
 export function SettingsPage() {
   const [settings, setSettings] = React.useState<Settings | null>(null)
+  // Read here, so the page is drawn once, when every group has its answer.
+  const agents = useAgentSettings()
+  const groupsReady = useGroupsReady(agents)
   const [loadError, setLoadError] = React.useState('')
   // Saves sent and not yet answered, and whether any has been answered.
   const [pending, setPending] = React.useState(0)
@@ -119,6 +128,19 @@ export function SettingsPage() {
   React.useEffect(() => {
     void load()
   }, [load])
+
+  // A link to one group (/settings#services) lands on it: the group is not in
+  // the page until everything has loaded, so the browser's own jump finds
+  // nothing. Focus goes to its heading, so the next Tab is its first control.
+  const loaded = Boolean(settings) && groupsReady
+  React.useEffect(() => {
+    if (!loaded || !window.location.hash) return
+    const group = document.getElementById(window.location.hash.slice(1))
+    const heading = group?.querySelector<HTMLElement>('h2')
+    if (!group || !heading) return
+    group.scrollIntoView()
+    heading.focus({ preventScroll: true })
+  }, [loaded])
 
   const persist = (requested: Partial<Settings>, typed = false) => {
     const changes = Object.fromEntries(
@@ -307,12 +329,14 @@ export function SettingsPage() {
         </div>
         <StatusGroup />
         <ServicesGroup />
-        <AgentsGroup />
+        <AgentsGroup agents={agents} />
       </div>
     )
   }
 
-  if (!settings) {
+  // The placeholder stays until the settings and the three groups above them
+  // have all answered (or failed), so nothing is inserted above what is shown.
+  if (!settings || !groupsReady) {
     return (
       <div className="page">
         <PageHeader title="Settings" />
@@ -349,7 +373,7 @@ export function SettingsPage() {
 
       <StatusGroup />
       <ServicesGroup />
-      <AgentsGroup />
+      <AgentsGroup agents={agents} />
 
       <SettingGroup title="Schedule">
         <SettingRow

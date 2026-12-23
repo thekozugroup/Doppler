@@ -9,7 +9,7 @@ docker compose exec gamdl-downloader gamdl-sync doctor
 Sample output:
 
 ```
- ✓  gamdl             version 3.8.5
+ ✓  gamdl             version 5.0
  ✓  gamdl options     47 options detected
  ✓  N_m3u8DL-RE       /usr/local/bin/N_m3u8DL-RE
  ✓  ffmpeg            /usr/bin/ffmpeg
@@ -137,15 +137,23 @@ WEBUI_ALLOWED_HOSTS=music.example.com
 ```
 
 Behind a reverse proxy, also forward the original host (nginx:
-`proxy_set_header Host $host;`). Setting `WEBUI_AUTH_TOKEN` or
-`WEBUI_USERNAME`/`WEBUI_PASSWORD` removes the host check, because every
-request then has to sign in.
+`proxy_set_header Host $host;`). When the proxy sends `X-Forwarded-Host`,
+every name in it must be an allowed host too. A name with characters a browser
+cannot send is refused; a trailing dot on an allowed name is accepted. Setting
+`WEBUI_AUTH_TOKEN` or `WEBUI_USERNAME`/`WEBUI_PASSWORD` removes the host
+check, because every request then has to sign in.
 
 **"Too many failed sign-in attempts" (HTTP 429).** After 10 wrong tokens or
-passwords from one client, sign-in attempts are refused for 60 seconds. Wait,
-then use the right token. Clients are told apart by the first address in
-`X-Forwarded-For`; a reverse proxy that does not send it makes all clients
-count as one.
+passwords, further wrong ones are refused for 60 seconds. A correct token or
+password is accepted at once, so use the right one. All senders share one
+count. Behind a reverse proxy that adds `X-Forwarded-For`, set
+`WEBUI_TRUST_PROXY=1` to count each client on its own; the last entry of the
+header is used.
+
+**The token sign-in form answers "This request came from another site" behind
+a reverse proxy.** The proxy replaces `Host`. Forward the original host (nginx:
+`proxy_set_header Host $host;`), or set `WEBUI_BASE_URL` to the address you
+open and restart the web UI.
 
 **"This request came from another site, so it was refused" (HTTP 403).** A
 request that changes something must come from the UI's own address. Behind a
@@ -184,6 +192,23 @@ disabling verification.
 
 ---
 
+## Playlist sync
+
+| Message or symptom | Cause | Fix |
+| --- | --- | --- |
+| "…daily request limit was reached" | The Google project's daily YouTube Data API allowance is used up | Wait for it to reset at midnight Pacific time, then select **Check now**. Reconnecting does not help |
+| "The YouTube Music session expired" | Google no longer accepts the saved sign-in | **Settings → Sync services**: select **Disconnect** for YouTube Music, then **Connect** |
+| "…refused access. Disconnect and reconnect it in Settings" | The service rejected the saved sign-in or its permissions | **Settings → Sync services**: **Disconnect**, then **Connect**, and allow the playlist permissions |
+| "Another check or change is still running" | A check or an apply holds the lock | Try again in a moment. A lock left by a stopped process is taken over at once when that process is gone, otherwise after 10 minutes. If the message persists longer, stop the web UI and watcher, remove `config/bridge/.operation-lock`, and restart |
+| Removals are listed under "Remove these yourself in Apple Music" | Apple's API cannot remove playlist tracks | Remove those tracks in Apple Music, then select **Check now**. **Apply** still adds the tracks to add. To stop listing removals, choose **Additions only** in **Sync options** |
+| An agent's `decide`, `apply_changes` or `set_rules` call is refused | Agents may not make changes | Turn on "Let agents make changes you approved" under **Settings → Agents** |
+| An agent's search is refused | Agents may make 12 searches an hour in total | Wait the minutes the refusal names, or search on the playlist's page |
+
+See [Cross-platform sync](CROSS_PLATFORM_SYNC.md) for what a check and an apply
+do.
+
+---
+
 ## Updates
 
 **gamdl updated and now nothing works.** It should have rolled itself back — the
@@ -193,7 +218,7 @@ for the reason. To pin a known-good version:
 
 ```bash
 # .env
-GAMDL_VERSION=3.8.5
+GAMDL_VERSION=5.0
 AUTO_UPDATE_GAMDL=false
 ```
 

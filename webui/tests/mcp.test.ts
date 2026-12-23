@@ -548,3 +548,181 @@ test('a plan is described once per fact, and tool output is compact JSON', async
   assert.equal(text, JSON.stringify(JSON.parse(text)))
   assert.equal(JSON.parse(text).plan_id, 'plan')
 })
+
+test('an agent gets a fixed number of searches an hour', async () => {
+  const { searchAllowed, SEARCHES_PER_HOUR } = await import('../lib/mcp/tools.ts')
+  const start = Date.now() + 10 * 3_600_000
+  for (let made = 0; made < SEARCHES_PER_HOUR; made++) assert.equal(searchAllowed(start), null)
+  const refusal = searchAllowed(start + 60_000)
+  assert.equal(refusal?.isError, true)
+  assert.match(refusal!.content[0].text, /Try again in \d+ minutes/)
+  assert.equal(searchAllowed(start + 3_600_001), null)
+})
+
+// --- Removals Apple Music does not let an app make ----------------------------
+
+const BLOCKED =
+  'Apple Music does not let apps remove playlist tracks. Remove the listed tracks in Apple Music, then select Check now, or change this sync to additions only.'
+const toApple = pair({ source: 'youtube' })
+const addAndByHand = planOf({
+  additions: [{ source: song('1'), target: song('t1'), candidates: [song('t1')] }],
+  removals: [song('r1'), song('r2')],
+  blocked: BLOCKED,
+})
+const onlyByHand = planOf({ removals: [song('r1'), song('r2')], blocked: BLOCKED })
+
+test('a plan says which removals the person has to make, and apply_changes says what is left', async () => {
+  const { describeApplied, REMOVALS_BY_HAND } = await import('../lib/mcp/tools.ts')
+  const described = describePlan(toApple, addAndByHand)
+  assert.equal(described.can_apply, true)
+  assert.deepEqual(described.notes, [REMOVALS_BY_HAND])
+  assert.deepEqual(
+    described.removals.map((item) => item.by_hand),
+    [true, true],
+  )
+  // A service that can remove says nothing of the kind.
+  const plain = describePlan(pair(), planOf({ removals: [song('r1')] }))
+  assert.deepEqual(plain.notes, [])
+  assert.equal(plain.removals[0].by_hand, undefined)
+
+  // After the additions are applied the removals wait under a new plan_id.
+  await saveState({ pairs: [toApple], plans: [{ ...onlyByHand, id: 'rest' }], events: [] })
+  assert.deepEqual(await describeApplied({ added: 1, removed: 0, left: 2 }, 'a'), {
+    applied: true,
+    added: 1,
+    removed: 0,
+    changes_left: 2,
+    removals_by_hand: 2,
+    pair_id: 'a',
+    plan_id: 'rest',
+    next: 'Ask the person to remove the tracks listed under removals in get_decisions in Apple Music, then call check_sync.',
+  })
+  const done = await describeApplied({ added: 1, removed: 1, left: 0 }, 'a')
+  assert.equal(done.changes_left, 0)
+  assert.equal(done.plan_id, undefined)
+  assert.equal(done.next, undefined)
+  const apply = TOOLS.find((tool) => tool.name === 'apply_changes')
+  assert.match(apply?.description || '', /by_hand are not made/)
+  assert.match(apply?.description || '', /changes_left/)
+})
+
+test('a check with nothing but by-hand removals is not reported as ready to apply', () => {
+  const [issue, ...others] = findIssues({ ...healthy, pairs: [toApple], plans: [onlyByHand] })
+  assert.equal(others.length, 0)
+  assert.equal(issue.kind, 'removals_by_hand')
+  assert.equal(issue.actor, 'user')
+  assert.equal(
+    issue.next,
+    'Ask the person to remove the listed tracks in Apple Music, then call check_sync.',
+  )
+  assert.doesNotMatch(issue.next, /apply_changes/)
+  assert.doesNotMatch(issue.message, /ready to apply/)
+  // With additions as well, only those count as ready.
+  const [ready] = findIssues({ ...healthy, pairs: [toApple], plans: [addAndByHand] })
+  assert.equal(ready.kind, 'changes_ready')
+  assert.match(ready.message, /has 1 change, none need a decision, and 2 removals for the person/)
+  assert.match(ready.next, /does not make the removals marked by_hand/)
+  assert.equal(reviewSummary(onlyByHand), '2 removals for the person to make in Apple Music')
+  assert.equal(describePlan(toApple, onlyByHand).can_apply, false)
+})
+
+test('a request over the size limit is answered 413, not as a parse error', async () => {
+  const { readRequest } = await import('../lib/mcp/rpc.ts')
+  const post = (body: string) => new Request('http://localhost/api/mcp', { method: 'POST', body })
+  assert.deepEqual(await readRequest(post('{"a":1}')), { body: { a: 1 } })
+  assert.deepEqual(await readRequest(post('{')), {
+    status: 400,
+    code: -32700,
+    message: 'Parse error.',
+  })
+  assert.deepEqual(await readRequest(post(JSON.stringify({ pad: 'x'.repeat(100_001) }))), {
+    status: 413,
+    code: -32600,
+    message: 'Request larger than 100 KB.',
+  })
+})
+
+test('get_status counts playlists as list_playlists lists them, and gives no state for a stopped downloader', async () => {
+  const url = 'https://music.apple.com/us/playlist/mix/pl.abc'
+  await fs.writeFile(path.join(directory, 'playlists.txt'), `${url}\n`)
+  // A downloader that stopped while it was syncing.
+  await fs.writeFile(
+    path.join(directory, '.downloader-heartbeat'),
+    JSON.stringify({ ts: 1, iso: '1970-01-01T00:00:01Z', state: 'syncing' }),
+  )
+  await saveState({
+    pairs: [pair({ downloadUrl: url }), pair({ id: 'b', name: 'Other' })],
+    plans: [],
+    events: [],
+  })
+  const status = JSON.parse((await callTool('get_status', {})).content[0].text)
+  const list = JSON.parse((await callTool('list_playlists', {})).content[0].text)
+  // One playlist is both downloaded and synced: two entries, not three.
+  assert.equal(list.length, 2)
+  assert.equal(status.playlists, 2)
+  assert.equal(status.downloader.running, false)
+  assert.equal(status.downloader.state, null)
+  await fs.writeFile(
+    path.join(directory, '.downloader-heartbeat'),
+    JSON.stringify({ ts: Date.now() / 1000, state: 'syncing' }),
+  )
+  const alive = JSON.parse((await callTool('get_status', {})).content[0].text)
+  assert.equal(alive.downloader.state, 'syncing')
+  await fs.rm(path.join(directory, 'playlists.txt'))
+  await fs.rm(path.join(directory, '.downloader-heartbeat'))
+})
+
+test('search_service is not called read-only, since it spends allowance', () => {
+  const tool = TOOLS.find((item) => item.name === 'search_service')
+  assert.equal(tool?.annotations.readOnlyHint, false)
+  assert.doesNotMatch(tool?.description || '', /read-only/i)
+  assert.match(tool?.description || '', /Changes nothing; spends search allowance/)
+})
+
+test('arguments that are a list are refused, arguments left out are none', async () => {
+  const list = await rpc('tools/call', { name: 'get_status', arguments: [] })
+  assert.equal(list?.error?.code, -32602)
+  const words = await rpc('tools/call', { name: 'get_status', arguments: 'x' })
+  assert.equal(words?.error?.code, -32602)
+  const none = await rpc('tools/call', { name: 'get_status' })
+  assert.deepEqual(none?.result?.content, [{ type: 'text', text: 'get_status:{}' }])
+})
+
+test('get_decisions explains the kinds of problem and the states of a plan', () => {
+  const description = TOOLS.find((item) => item.name === 'get_decisions')?.description || ''
+  for (const word of [
+    'unavailable',
+    'changed',
+    'not-original',
+    'pending',
+    'applying',
+    'applied',
+    'failed',
+  ])
+    assert.match(description, new RegExp(`\`${word}\``), word)
+  assert.match(description, /removals\[\]\.by_hand/)
+})
+
+test('the downloads sign-in is reported from the same day the web UI warns', async () => {
+  const { COOKIES_EXPIRING_DAYS } = await import('../lib/format.ts')
+  assert.equal(COOKIES_EXPIRING_DAYS, 7)
+  const withDays = (days: number) =>
+    kinds({ ...healthy, cookies: { ...healthy.cookies, daysUntilExpiry: days } })
+  assert.deepEqual(withDays(7), [])
+  assert.deepEqual(withDays(14), [])
+  assert.deepEqual(withDays(6), ['download_signin_expiring/user'])
+})
+
+test('an agent is not told to change a sync option that no tool changes', async () => {
+  assert.equal(
+    forAgent(BLOCKED),
+    'Apple Music does not let apps remove playlist tracks. Remove the listed tracks in Apple Music, then call check_sync, or ask the person to change this sync to additions only in the web UI.',
+  )
+  assert.equal(describePlan(toApple, onlyByHand).cannot_apply_because, forAgent(BLOCKED))
+  // apply_changes is refused with the same sentence.
+  await saveMcpConfig({ writes: true })
+  await saveState({ pairs: [toApple], plans: [onlyByHand], events: [] })
+  const refusal = await errorOf('apply_changes', { plan_id: 'plan', approved_by_user: true })
+  assert.match(refusal, /ask the person to change this sync to additions only in the web UI\.$/)
+  await saveMcpConfig({ writes: false })
+})

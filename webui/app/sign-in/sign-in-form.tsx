@@ -5,7 +5,6 @@ import * as React from 'react'
 import { Button } from '@/components/ui/button'
 import { describedBy, Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { signIn } from './actions'
 
 export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
   const [token, setToken] = React.useState('')
@@ -30,7 +29,12 @@ export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
     if (!token) return requestAnimationFrame(() => fail('Enter the access token.'))
     setPending(true)
     try {
-      const result = await signIn(token, next)
+      const response = await fetch('/sign-in/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, next }),
+      })
+      const result = (await response.json()) as { target?: string; error?: string }
       if (result.target) window.location.assign(result.target)
       else fail(result.error || 'Sign-in did not work. Try again.')
     } catch {

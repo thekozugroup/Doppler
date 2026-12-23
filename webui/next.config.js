@@ -9,6 +9,7 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // Every answer, /api/ included.
         source: '/:path*',
         headers: [
           // Nothing here should ever be framed — clickjacking a "delete
@@ -21,6 +22,13 @@ const nextConfig = {
             key: 'Permissions-Policy',
             value: 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
           },
+        ],
+      },
+      {
+        // Pages only. An /api/ answer is JSON, never a document, and is read
+        // again every few seconds: the policy would add its length to each one.
+        source: '/((?!api/).*)',
+        headers: [
           {
             // Next needs inline styles and, in dev, eval. The only external
             // origins contacted at runtime are Apple's sign-in script and the
