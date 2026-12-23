@@ -123,7 +123,7 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
           <p className="mt-2 text-footnote">
             {aboutSignIn ? (
               <Link href="/account" className="text-link">
-                Replace the sign-in
+                Replace sign-in
               </Link>
             ) : /\bSettings\b/.test(playlist.lastError) ? (
               <Link href="/settings" className="text-link">

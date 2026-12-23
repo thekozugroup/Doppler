@@ -55,6 +55,39 @@ function Row({
 }
 
 /** Whether the downloader is working and signed in. */
+/** Ends this browser's session. Shown only to a browser that signed in with the access token. */
+function SignOutRow() {
+  const [pending, setPending] = React.useState(false)
+  const [failed, setFailed] = React.useState(false)
+  const signOut = async () => {
+    setPending(true)
+    setFailed(false)
+    try {
+      const response = await fetch('/sign-in/out', { method: 'POST' })
+      if (!response.ok) throw new Error()
+      window.location.assign('/sign-in')
+    } catch {
+      // Still signed in: saying otherwise would be wrong on a shared computer.
+      setPending(false)
+      setFailed(true)
+    }
+  }
+  return (
+    <>
+      <Row name="This browser" tone="status-ok" state="Signed in to Gamdl">
+        <Button variant="ghost" size="sm" pending={pending} onClick={() => void signOut()}>
+          {pending ? 'Signing out…' : 'Sign out'}
+        </Button>
+      </Row>
+      {failed ? (
+        <p role="alert" className="form-error pb-3.5">
+          You are still signed in: the web UI did not answer. Try again.
+        </p>
+      ) : null}
+    </>
+  )
+}
+
 export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
   const { data, error, unreachable } = useStatus()
   const running = data?.summary.running ?? 0
@@ -115,22 +148,7 @@ export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
               </Button>
             </Row>
           ) : null}
-          {signedIn ? (
-            <Row name="This browser" tone="status-ok" state="Signed in to the web UI">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  // The cookie is dropped by the answer; the sign-in page is next either way.
-                  void fetch('/sign-in/out', { method: 'POST' })
-                    .catch(() => undefined)
-                    .then(() => window.location.assign('/sign-in'))
-                }
-              >
-                Sign out
-              </Button>
-            </Row>
-          ) : null}
+          {signedIn ? <SignOutRow /> : null}
         </>
       )}
     </SettingGroup>
@@ -388,9 +406,14 @@ export function AgentsGroup({
             </code>
           </p>
           <p className="form-help mt-1">
-            {state?.protected
-              ? 'Send the web UI token as a Bearer token in the Authorization header.'
-              : 'No token is set, so anything that can reach this address can connect. Set WEBUI_AUTH_TOKEN to require one.'}
+            {state?.protected ? (
+              'Send the web UI token as a Bearer token in the Authorization header.'
+            ) : (
+              <>
+                No token is set, so anything that can reach this address can connect. Set{' '}
+                <code>WEBUI_AUTH_TOKEN</code> to require one.
+              </>
+            )}
           </p>
         </div>
         {/* Always there and as wide as the word, so the button does not move when it shows. */}

@@ -114,25 +114,32 @@ function interval() {
   return downloading ? ACTIVE_MS : IDLE_MS
 }
 
-async function tick() {
+// The read the loop is waiting for. A second call while it is on its way joins it.
+let ticking: Promise<void> | undefined
+
+function tick() {
   // Nothing is read while the tab is hidden: nobody is looking at it. The
   // visibilitychange listener calls this again when the tab is shown.
   if (document.hidden) return
   clearTimeout(timer)
-  await refreshStatus()
-  if (listeners.size > 0 && !document.hidden) timer = setTimeout(tick, interval())
+  ticking ??= refreshStatus().finally(() => {
+    ticking = undefined
+    // One timer at a time, whatever was set while the read was on its way.
+    clearTimeout(timer)
+    if (listeners.size > 0 && !document.hidden) timer = setTimeout(tick, interval())
+  })
 }
 
 // Coming back to the tab reads at once, and starts the loop again.
 function onVisible() {
-  if (!document.hidden) void tick()
+  if (!document.hidden) tick()
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener)
   if (listeners.size === 1) {
     document.addEventListener('visibilitychange', onVisible)
-    void tick()
+    tick()
   }
   return () => {
     listeners.delete(listener)

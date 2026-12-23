@@ -498,6 +498,10 @@ test('an artist’s name is spelled out and keeps every word of it', () => {
     ['Ke$ha', 'Kesha', true],
     ['With Confidence', 'Confidence', false],
     ['Lyrics Born', 'Born', false],
+    ['The The', 'The', false],
+    ['The The', 'the the', true],
+    ['The The', 'The The & Guest', true],
+    ['The Beatles', 'Beatles', true],
     ['Brandy with Monica', 'Brandy & Monica', true],
     ["D'Angelo", 'DAngelo', true],
     ['Me First and the Gimme Gimmes', 'Me First & The Gimme Gimmes', true],
@@ -534,6 +538,52 @@ test('video notes in more languages and forms leave the plain title', () => {
     ['Song w/ Strings', 'Song', false],
     // Cannot be told from a remix by the guest, so it is left for a person.
     ['Song w/ Guest Remix', 'Song', false],
+    // A version note beside a "with" or producer credit is kept, and the
+    // credit alone goes: the key is that of "Song (Remix)".
+    ['Song (with Guest Remix)', 'Song', false],
+    ['Song (with Guest Remix)', 'Song (Remix)', true],
+    ['Song (with Guest - Live)', 'Song', false],
+    ['Song (with Guest - Live)', 'Song (Live)', true],
+    ['Song (with Guest Live)', 'Song (Live)', true],
+    ['Song (with Guest Acoustic)', 'Song', false],
+    ['Song (with Guest Acoustic)', 'Song (Acoustic)', true],
+    ['Song (w/ Guest Remix)', 'Song', false],
+    ['Song (w/ Guest Remix)', 'Song (Remix)', true],
+    ['Song (with Guest Live at Wembley)', 'Song (Live at Wembley)', true],
+    ['Song (with Guest - Remastered Live)', 'Song (Live)', true],
+    ['Song (with Guest - 2011 Remaster)', 'Song', true],
+    ['Song (Prod. X Remix)', 'Song', false],
+    ['Song (Prod. X Remix)', 'Song (Remix)', true],
+    ['Song (Prod. by X - Instrumental)', 'Song', false],
+    ['Song (Prod. by X - Instrumental)', 'Song (Instrumental)', true],
+    ['Song (prod. X instrumental)', 'Song (Instrumental)', true],
+    ['Song (prod. X - Live Session 2)', 'Song', false],
+    ['Song (prod. X) (Remix)', 'Song (Remix)', true],
+    ['Song (Produced by X) [Live]', 'Song', false],
+    // After "feat." and "prod." a name follows, so a version word that is
+    // not at the end belongs to the name.
+    ['Song (feat. Mix Master Mike)', 'Song', true],
+    ['Song (prod. Remix Lab Productions)', 'Song', true],
+    ['Song (prod. Live)', 'Song', true],
+    ['Song (with Little Mix)', 'Song', true],
+    ['Song (with Justin Bieber)', 'Song', true],
+    // After "with" it may be a name or not ("with Live Drums"), so any
+    // other version word keeps the bracket and a person decides.
+    ['Song (with Mix Master Mike)', 'Song', false],
+    ['Song (with Live Aid Choir)', 'Song', false],
+    ['Song (with Live)', 'Song', false],
+    // "with" and words that are no guest: part of the title, or another cut.
+    ['Song (With Intro)', 'Song', false],
+    ['Song w/ Intro', 'Song', false],
+    ['Stay (With Me)', 'Stay', false],
+    ['Dance (With Somebody)', 'Dance', false],
+    ['Alone (With You)', 'Alone', false],
+    ['Song w/ You', 'Song', false],
+    // "w/o" is "without", not "w/" and a guest.
+    ['Song w/o You', 'Song', false],
+    ['Song w/out You', 'Song', false],
+    ['Song (w/o Drums)', 'Song', false],
+    ['Song w/o You', 'Song w/ You', false],
     // Songs that are called what a note says.
     ['Animated', 'Animated (Official Animated Video)', true],
     ['Vertical', 'Vertical (Vertical Video)', true],
@@ -579,6 +629,8 @@ test('a note word is dropped only as a note, never from inside a title', () => {
     ['Official Audio Dreams', 'Dreams', false],
     // At the end, after the title, it is a note.
     ['Song Lyrics', 'Song', true],
+    ['The Lyrics', 'The', false],
+    ['The Lyrics', 'The Lyrics', true],
     ['Song Official Video', 'Song', true],
     ['Song Official Music Video', 'Song', true],
     ['Song Official Lyric Video', 'Song', true],

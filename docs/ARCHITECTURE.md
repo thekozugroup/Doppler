@@ -169,7 +169,8 @@ Polling adapts: 3s while the downloader is running a download, 15s idle, and
 not at all on a hidden tab; the status is read again when the tab is shown. An
 answer that is the same as the last one causes no render. Sync state (`GET /api/bridge`) is polled every 15s on a page
 that shows it, every 60s otherwise, and not at all on a hidden tab; it is read
-again when the tab is shown. It is ETag'd as well.
+again when the tab is shown. When such a page opens and the last read is older
+than 15s, it is read at once. It is ETag'd as well.
 The log view uses Server-Sent Events, with polling as a fallback.
 
 Authentication is off by default and enabled by setting `WEBUI_AUTH_TOKEN` or

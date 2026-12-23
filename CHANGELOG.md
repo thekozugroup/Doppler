@@ -12,7 +12,7 @@
   | Some refusals named controls of the web UI ("Select Search…", "Choose a replacement from the search results.") | They name tools and fields: call `find_replacements` with `query`; `target_id` is not among `candidates[].id`, call `get_decisions`. Refusals about a service that is not connected say to ask the person to connect it under Settings |
   | `check_downloads` and `set_rules` had no `openWorldHint` | `openWorldHint` is `false` for both |
   | `get_decisions` did not explain `can_apply`, `notes`, `searched`, `chosen_by_decision_model` and `kept_by_person` | Its description explains them |
-  | A tool result that is an object was given as JSON text only | It is also given as `structuredContent`, the same object. The text stays. A list or plain text is text only |
+  | A tool result that is an object was given as JSON text only | It is also given as `structuredContent`, the same object. The text stays. A list or plain text is text only (since then `list_playlists` returns an object; see the round 5 corrections) |
   | A JSON-RPC response posted by a client (`result` or `error`, no `method`) was answered with error -32600 | HTTP 202 with no body, like a notification |
 - Activity no longer counts a waiting removal twice, and says once when an
   automatic run applied nothing ("Nothing applied: 2 to decide.").
@@ -149,6 +149,24 @@
   coloured mark: grey for the same on both, yellow for a track waiting for a
   decision, green to add, red to remove. A legend above the list gives the
   counts in words.
+- Settings: the Saved indicator is fixed in the lower right corner of the
+  window, so nothing moves when it appears.
+- Add playlist: on a device with a mouse the link field has focus when the
+  dialog opens.
+- `GET /api/settings` is sent with `Cache-Control: no-store`.
+- A page that shows the sync state reads it at once when its last read is
+  older than 15 seconds.
+- `POST /sign-in/out` drops the session cookie.
+- **MCP: round 5 corrections.**
+
+  | Before | Now |
+  | --- | --- |
+  | `list_playlists` returned a bare list, as text only | It returns `{ "playlists": [...] }`, also as `structuredContent` |
+  | `get_status` gave a negative `days_left` for an expired downloads sign-in | `days_left` is `null` when the sign-in has expired. Otherwise it is the whole days left, rounded down |
+  | `apply_changes` did not say that `changes_left` leaves out problem tracks | It says so, and returns `problems_left`, the number of problem tracks still waiting |
+  | `set_rules` with an empty `rules` answered `saved: true` and discarded the pending changes | It is refused: "rules holds nothing to change. Nothing was done." |
+  | `check_downloads` did not say when no download can succeed | Its answer adds a sentence when the Apple Music sign-in for downloads is missing or expired |
+  | Some sentences told the agent to check the machine's internet connection, a folder's permissions, the decision model's key or URL, or to restore a backup | Each such sentence starts with "Tell the person: ". The `notes[]` of a plan are reworded for an agent as refusals are |
 
 ### Added
 
@@ -307,6 +325,10 @@
   "Official Video" are dropped only as a trailing note or inside a bracket, so
   "Lyrics to Go" keeps its name. An artist whose name starts with "And" is no
   longer matched to the name without it.
+- A version note inside a "(with …)", "(w/ …)" or "(prod. …)" bracket is
+  kept, so "Song (with Guest Remix)" matches "Song (Remix)" and no longer the
+  plain song; "w/o" is read as "without"; "Stay (With Me)", "The Lyrics" and
+  the band "The The" are no longer taken for "Stay", "The" and "The".
 - A lock left by a stopped process is taken over at once, also when its
   process number was reused or an earlier takeover stopped midway.
 - The YouTube request estimate no longer counts requests answered with a rate
@@ -320,7 +342,7 @@
   panel), and their focus ring shows.
 - Windows High Contrast (forced colours): switches, fields, selected options,
   the menu highlight and the current page are visible again.
-- The Recording list in Review is as wide as its field.
+- The Recording list in the changes list on a playlist's page is as wide as its field.
 
 - Activity keeps the "no lines contain …" state while the log is not updating.
 
@@ -335,7 +357,8 @@
   so a long reason no longer squeezes the label or widens the page on a phone.
 - "Playlists at a time" is sent again when its field is left after a failed
   save, and Enter in a Settings field saves without moving focus away.
-- Choosing a recording in Review keeps keyboard focus on its list.
+- Choosing a recording in the changes list on a playlist's page keeps keyboard focus on its
+  list.
 - On narrow screens of middling height, sync dialogs scroll as a whole, so
   their lists are no longer reduced to a few lines above the buttons.
 - The result of "Test connection" and "List models" is scrolled into view.
@@ -349,8 +372,9 @@
   is blocked or the authorization is cancelled.
 - Activity keeps the log lines that arrive while it is paused, and loads the
   history again when the live stream connects after a failed first read.
-- Review holds "Check now" and "Apply" while a service is disconnected, and
-  says when its changes are out of date after a failed apply.
+- The changes list on a playlist's page holds "Check now" and "Apply" while a
+  service is disconnected, and says when its changes are out of date after a
+  failed apply.
 - When a dialog scrolls as a whole, its Close button stays in view.
 - Being sent to Sign in because the session ended now says so.
 - The Sign in page only returns to a path on this site. A crafted link such as
@@ -382,16 +406,18 @@
 - A link cannot put its own sentence into the YouTube Music connection message.
 - Being sent to Sign in keeps the query of the page that was asked for.
 - A malformed decision model base URL is reported under its field.
-- Review no longer offers Apply for changes older than 30 minutes, which the
-  server refuses. It says to select Check now first.
+- The changes list on a playlist's page no longer offers Apply for changes
+  older than 30 minutes, which the server refuses. It says to select Check now
+  first.
 - Removing two playlists in quick succession no longer brings one of them
   back for a moment.
 - An error notification that was put away stays away. A focused notification
   shows a focus ring, and a newer one no longer hides an older one.
 - An answer that is not the web UI's, such as a proxy's sign-in page, is
   reported instead of showing empty pages.
-- In Review on a small screen, the result of an action is scrolled into view.
-  How to undo a skip or a keep is said after one has gone through.
+- In the changes list on a playlist's page on a small screen, the result of an
+  action is scrolled into view. How to undo Never add or Keep this recording is
+  said after one has gone through.
 - After a playlist is added, its row shows the download starting within seconds.
 - The dialog Close button is dimmed while a request keeps the dialog open.
 - The interval settings are selects. Arrow keys in a segmented setting save
@@ -401,7 +427,8 @@
 - On a phone, the Add playlist error sits under the field, above the button.
 - A notification shown as a dialog closes with Escape can be put away again
   and is no longer shown twice.
-- Review no longer moves focus or scrolls its list when the page refreshes.
+- The changes list on a playlist's page no longer moves focus or scrolls
+  when the page refreshes.
 - A failed playlist removal no longer takes focus from a field being typed in.
 - A late status answer no longer brings a removed playlist back.
 - An action answered by something other than the web UI keeps the advice to
@@ -451,10 +478,15 @@
   so everyone signs in once more after this update. All senders share one
   count. With the new
   `WEBUI_TRUST_PROXY=1`, the count is per client, taken from the last entry of
-  `X-Forwarded-For` (the one the reverse proxy adds). An attempt is counted
-  before it is checked, so many sent at once are not all checked.
-- **Sign out.** A browser signed in with the token or password has a **Sign
-  out** button under **Settings → Status → This browser**.
+  `X-Forwarded-For` (the one the reverse proxy adds). The checks of one sender are made one
+  after another, so many sent at once are not all checked, and a right one is
+  never counted. The count is cleared only after 10 minutes without a wrong
+  one; until then each further wrong one starts another 60-second wait. A
+  correct sign-in does not clear it.
+- **Sign out.** A browser that signed in with the access token has a **Sign
+  out** button under **Settings → Status → This browser**. With a user name
+  and password alone the row is not shown, because the browser keeps the
+  password and would sign in again.
 - **Sign-in form behind a reverse proxy.** The token sign-in form now posts to
   a plain route (`/sign-in/submit`). It makes no host check, so a token
   sign-in works under any host name. Its cross-site check passes when the

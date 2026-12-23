@@ -29,7 +29,7 @@ const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gamdl-mcp-'))
 process.env.CONFIG_DIR = directory
 const { callTool, describePlan, listStatus, mergeRules, TOOLS, INSTRUCTIONS } =
   await import('../lib/mcp/tools.ts')
-const { readRules, saveRules, saveState } = await import('../lib/bridge/storage.ts')
+const { readRules, readState, saveRules, saveState } = await import('../lib/bridge/storage.ts')
 const { saveMcpConfig } = await import('../lib/mcp/config.ts')
 after(() => fs.rm(directory, { recursive: true, force: true }))
 
@@ -465,6 +465,17 @@ test('set_rules changes only what it is given', async () => {
   assert.deepEqual(after.blocked, ['karaoke'])
   assert.deepEqual(after.custom, ['No radio edits.'])
 
+  // A call that names nothing to change is refused, and the pending changes stay.
+  await saveState({ pairs: [pair()], plans: [mixed], events: [] })
+  for (const rules of [{}, { flag: {} }]) {
+    assert.equal(
+      await errorOf('set_rules', { rules, approved_by_user: true }),
+      'rules holds nothing to change. Nothing was done.',
+    )
+    assert.deepEqual(await readRules(), after)
+    assert.equal((await readState()).plans.length, 1)
+  }
+
   // A list that is given replaces the saved list.
   await callTool('set_rules', { rules: { blocked: [] }, approved_by_user: true })
   assert.deepEqual((await readRules()).blocked, [])
@@ -594,6 +605,7 @@ test('a plan says which removals the person has to make, and apply_changes says 
     added: 1,
     removed: 0,
     changes_left: 2,
+    problems_left: 0,
     removals_by_hand: 2,
     pair_id: 'a',
     plan_id: 'rest',
@@ -606,6 +618,21 @@ test('a plan says which removals the person has to make, and apply_changes says 
   const apply = TOOLS.find((tool) => tool.name === 'apply_changes')
   assert.match(apply?.description || '', /by_hand are not made/)
   assert.match(apply?.description || '', /changes_left/)
+  assert.match(apply?.description || '', /problem tracks are not among them/)
+  assert.match(apply?.description || '', /problems_left/)
+  assert.equal(done.problems_left, 0)
+
+  // Problem tracks that still wait are counted apart from the changes.
+  const problem = { id: 'i1', side: 'destination' as const, kind: 'unavailable' as const }
+  await saveState({
+    pairs: [toApple],
+    plans: [{ ...onlyByHand, id: 'rest', issues: [{ ...problem, position: 0, candidates: [] }] }],
+    events: [],
+  })
+  const withProblem = await describeApplied({ added: 1, removed: 0, left: 2 }, 'a')
+  assert.equal(withProblem.changes_left, 2)
+  assert.equal(withProblem.problems_left, 1)
+  assert.equal(withProblem.next, 'Call get_decisions to see what is still waiting.')
 })
 
 test('a check with nothing but by-hand removals is not reported as ready to apply', () => {
@@ -658,7 +685,7 @@ test('get_status counts playlists as list_playlists lists them, and gives no sta
     events: [],
   })
   const status = JSON.parse((await callTool('get_status', {})).content[0].text)
-  const list = JSON.parse((await callTool('list_playlists', {})).content[0].text)
+  const list = JSON.parse((await callTool('list_playlists', {})).content[0].text).playlists
   // One playlist is both downloaded and synced: two entries, not three.
   assert.equal(list.length, 2)
   assert.equal(status.playlists, 2)
@@ -924,6 +951,76 @@ test('check_downloads without a url says when the downloader is not running', as
   await fs.rm(beat)
 })
 
+test('check_downloads says when the sign-in for downloads is missing or expired', async () => {
+  const { NO_DOWNLOAD_SIGN_IN } = await import('../lib/mcp/tools.ts')
+  const url = 'https://music.apple.com/us/playlist/mix/pl.abc'
+  await fs.writeFile(path.join(directory, 'playlists.txt'), `${url}\n`)
+  const cookies = path.join(directory, 'cookies.txt')
+  const jar = (expiry: number) =>
+    `.apple.com\tTRUE\t/\tTRUE\t${Math.floor(expiry)}\tmedia-user-token\tx\n`
+  const answers = async () => [
+    (await callTool('check_downloads', {})).content[0].text,
+    (await callTool('check_downloads', { url })).content[0].text,
+  ]
+  const day = 86_400
+  const now = Date.now() / 1000
+
+  await fs.rm(cookies, { force: true })
+  for (const answer of await answers()) assert.ok(answer.endsWith(` ${NO_DOWNLOAD_SIGN_IN}`))
+  await fs.writeFile(cookies, jar(now - day))
+  for (const answer of await answers()) assert.ok(answer.endsWith(` ${NO_DOWNLOAD_SIGN_IN}`))
+  const expired = JSON.parse((await callTool('get_status', {})).content[0].text)
+  assert.equal(expired.sign_ins.apple_music_downloads.expired, true)
+  // No negative count: an expired sign-in has no days left.
+  assert.equal(expired.sign_ins.apple_music_downloads.days_left, null)
+
+  // Two and a half days are two whole days.
+  await fs.writeFile(cookies, jar(now + 2.5 * day))
+  for (const answer of await answers()) assert.doesNotMatch(answer, /missing or expired/)
+  const valid = JSON.parse((await callTool('get_status', {})).content[0].text)
+  assert.equal(valid.sign_ins.apple_music_downloads.expired, false)
+  assert.equal(valid.sign_ins.apple_music_downloads.days_left, 2)
+  assert.match(
+    TOOLS.find((tool) => tool.name === 'get_status')?.description || '',
+    /rounded down, and null when the sign-in has expired/,
+  )
+  await fs.rm(cookies)
+})
+
+test('a sentence for someone at the machine is marked as one to pass on', () => {
+  const key = 'The endpoint rejected the API key. Check the key and its permissions.'
+  assert.equal(
+    forAgent(key),
+    'The endpoint rejected the API key. Tell the person: Check the key and its permissions.',
+  )
+  assert.equal(
+    forAgent(
+      'YouTube Music could not be reached. Check the internet connection of the machine that runs the web UI, then try again.',
+    ),
+    'YouTube Music could not be reached. Tell the person: Check the internet connection of the machine that runs the web UI, then try again.',
+  )
+  assert.match(
+    forAgent(
+      'The web UI is not allowed to write to its config folder. Check the folder’s permissions, then try again.',
+    ),
+    /folder\. Tell the person: Check the folder’s permissions/,
+  )
+  assert.match(
+    forAgent('The saved state.json is invalid. Restore a valid backup before continuing.'),
+    /invalid\. Tell the person: Restore a valid backup/,
+  )
+  // Said once, however often the sentence passes through.
+  assert.equal(forAgent(forAgent(key)), forAgent(key))
+  // A sentence the agent can follow itself is not marked.
+  assert.doesNotMatch(forAgent('Select Check now to try again.'), /Tell the person/)
+
+  // The notes of a plan go through the same rewording.
+  const described = describePlan(pair(), planOf({ verifierError: key }))
+  assert.deepEqual(described.notes, [
+    'The decision model was not used: The endpoint rejected the API key. Tell the person: Check the key and its permissions.',
+  ])
+})
+
 test('set_rules refuses lists and entries longer than the rules keep', async () => {
   const call = (rules: Record<string, unknown>) =>
     errorOf('set_rules', { rules, approved_by_user: true })
@@ -1148,6 +1245,7 @@ test('a result that is an object is also given as structuredContent', async () =
   await saveState({ pairs: [pair()], plans: [mixed], events: [] })
   for (const [name, args] of [
     ['get_status', {}],
+    ['list_playlists', {}],
     ['get_decisions', { pair_id: 'a' }],
     ['get_rules', {}],
   ] as [string, Record<string, unknown>][]) {
@@ -1156,10 +1254,15 @@ test('a result that is an object is also given as structuredContent', async () =
     assert.equal(typeof result.structuredContent, 'object', name)
     assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text), name)
   }
-  // A list, plain text and a refusal are text only.
+  // The list is inside an object, so it has structuredContent too.
   const list = await callTool('list_playlists', {})
-  assert.ok(Array.isArray(JSON.parse(list.content[0].text)))
-  assert.equal('structuredContent' in list, false)
+  assert.deepEqual(Object.keys(JSON.parse(list.content[0].text)), ['playlists'])
+  assert.ok(Array.isArray((list.structuredContent as { playlists: unknown }).playlists))
+  assert.match(
+    TOOLS.find((tool) => tool.name === 'list_playlists')?.description || '',
+    /\{ playlists: \[\.\.\.\] \}/,
+  )
+  // Plain text and a refusal are text only.
   assert.equal('structuredContent' in (await callTool('read_log', {})), false)
   const refusal = await callTool('get_decisions', { pair_id: 'no-such-pair' })
   assert.equal(refusal.isError, true)

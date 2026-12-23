@@ -122,5 +122,6 @@ recognises.
 go back, or your music server will show every playlist twice.
 
 Nothing else is destructive: v2 only adds files to `config/` (`logs/`,
-`control/`, `bridge/`, `mcp.json`, `.session-key`, `.tag-cache.json`, and the
+`control/`, `bridge/`, `mcp.json`, `.session-key`, `.tag-cache.json`,
+`.update-state.json`, and the
 dotfiles that track migrations and heartbeats), and v1 ignores all of them.

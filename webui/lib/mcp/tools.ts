@@ -39,7 +39,13 @@ import { buildEntries, entryStatus, type Entry } from '../entries.ts'
 import { readTextTail } from '../fsx.ts'
 import { DOWNLOADER_LOG } from '../paths.ts'
 import { readSettings } from '../settings.ts'
-import { buildPlaylistViews, heartbeatAlive, readCookieStatus, readHeartbeat } from '../store.ts'
+import {
+  buildPlaylistViews,
+  heartbeatAlive,
+  readCookieStatus,
+  readHeartbeat,
+  type CookieStatus,
+} from '../store.ts'
 import { readMcpConfig } from './config.ts'
 import { findIssues, forAgent, reviewSummary } from './issues.ts'
 import type { ToolDefinition, ToolResult } from './rpc.ts'
@@ -90,7 +96,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'get_status',
     title: 'System status',
     description:
-      'Whether the downloader is running, whether each sign-in is valid and when it expires, and a list of every issue: failed downloads, failed checks, expired sign-ins, and playlists with tracks waiting for a decision. Each issue says who can act on it (`agent` or `user`) and what to do next.',
+      'Whether the downloader is running, whether each sign-in is valid and when it expires (`days_left` is the whole days left, rounded down, and null when the sign-in has expired or gives no date), and a list of every issue: failed downloads, failed checks, expired sign-ins, and playlists with tracks waiting for a decision. Each issue says who can act on it (`agent` or `user`) and what to do next.',
     inputSchema: obj({}),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -98,7 +104,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'list_playlists',
     title: 'List playlists',
     description:
-      'Every playlist with its status. A synced playlist has a pair_id; a downloaded one has a url; one that is both has both. `synced` names the service copied from, then the service copied to. A status such as “7 changes, 5 need a decision” counts the same things as get_status does for that playlist: changes = additions + removals + problem tracks; decisions = undecided additions + problem tracks. Removals the person has to make in Apple Music are not among the changes; they are counted after them (“and 2 removals for the person to make in Apple Music”).',
+      'Every playlist with its status, as `{ playlists: [...] }`. A synced playlist has a pair_id; a downloaded one has a url; one that is both has both. `synced` names the service copied from, then the service copied to. A status such as “7 changes, 5 need a decision” counts the same things as get_status does for that playlist: changes = additions + removals + problem tracks; decisions = undecided additions + problem tracks. Removals the person has to make in Apple Music are not among the changes; they are counted after them (“and 2 removals for the person to make in Apple Music”).',
     inputSchema: obj({}),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -148,7 +154,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'check_downloads',
     title: 'Check downloads now',
     description:
-      'Asks the downloader to check one downloaded playlist (by url), or all of them, now instead of at the next scheduled time. Use it to retry a failed download. The answer says when the downloader is not running; the request is then left for it.',
+      'Asks the downloader to check one downloaded playlist (by url), or all of them, now instead of at the next scheduled time. Use it to retry a failed download. The answer says when the downloader is not running; the request is then left for it. It also says when the Apple Music sign-in for downloads is missing or expired, because nothing downloads until the person renews it.',
     inputSchema: obj({
       url: {
         type: 'string',
@@ -232,7 +238,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'set_rules',
     title: 'Change the library rules',
     description:
-      'Changes the library rules. Give under `rules` only the parts to change; everything left out stays as it is. In `flag`, give only the kinds to change. A list (`blocked`, `custom`) replaces the whole saved list. `blocked` takes at most 50 entries of at most 60 characters, `custom` at most 20 of at most 300; a call over these limits is refused. `yearFrom` or `yearTo` set to null removes that limit. Call only after the person approved the new rules. Refused unless agents are allowed to make changes in Settings. Pending changes are discarded, so call check_sync afterwards.',
+      'Changes the library rules. Give under `rules` only the parts to change; everything left out stays as it is. A call whose `rules` names nothing to change is refused. In `flag`, give only the kinds to change. A list (`blocked`, `custom`) replaces the whole saved list. `blocked` takes at most 50 entries of at most 60 characters, `custom` at most 20 of at most 300; a call over these limits is refused. `yearFrom` or `yearTo` set to null removes that limit. Call only after the person approved the new rules. Refused unless agents are allowed to make changes in Settings. Pending changes are discarded, so call check_sync afterwards.',
     inputSchema: obj(
       {
         rules: obj({
@@ -317,7 +323,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'apply_changes',
     title: 'Apply the changes the person approved',
     description:
-      'Adds and removes the tracks of a plan on the playlist that is copied to (copy_to_service). Removals marked by_hand are not made: Apple Music does not let apps remove playlist tracks, so only the additions are applied and the person removes those tracks in Apple Music. Returns how many tracks were added and removed, `changes_left` (changes still waiting, by-hand removals included) and, when changes are left, the new plan_id. Call only after the person saw the list from get_decisions and approved it. Refused unless agents are allowed to make changes in Settings, while tracks are undecided, when the plan is older than 30 minutes, or when it holds nothing but by-hand removals.',
+      'Adds and removes the tracks of a plan on the playlist that is copied to (copy_to_service). Removals marked by_hand are not made: Apple Music does not let apps remove playlist tracks, so only the additions are applied and the person removes those tracks in Apple Music. Returns how many tracks were added and removed, `changes_left` (additions and removals still waiting, by-hand removals included; problem tracks are not among them), `problems_left` (problem tracks still waiting for keep_entry or replace_entry) and, when changes are left, the new plan_id. Call only after the person saw the list from get_decisions and approved it. Refused unless agents are allowed to make changes in Settings, while tracks are undecided, when the plan is older than 30 minutes, or when it holds nothing but by-hand removals.',
     inputSchema: obj({ plan_id: PLAN_ID, approved_by_user: APPROVED }, [
       'plan_id',
       'approved_by_user',
@@ -331,8 +337,8 @@ const text = (value: unknown): ToolResult => {
   const written = typeof value === 'string' ? value : JSON.stringify(value)
   const result: ToolResult = { content: [{ type: 'text', text: written }] }
   // An object is given a second time as structuredContent (MCP 2025-06-18 and
-  // later), read back from the text so both are the same. A list is not: the
-  // protocol allows only an object there.
+  // later), read back from the text so both are the same. Plain text
+  // (read_log, check_downloads, a refusal) is not.
   if (value && typeof value === 'object' && !Array.isArray(value))
     result.structuredContent = JSON.parse(written)
   return result
@@ -383,6 +389,12 @@ const countedSearch =
   }
 const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 
+/** Added to what check_downloads answers when no download can succeed. */
+export const NO_DOWNLOAD_SIGN_IN =
+  'The Apple Music sign-in for downloads is missing or expired, so nothing will download until the person uploads a new cookies.txt under Settings, Apple Music sign-in.'
+const signInNote = (cookies: CookieStatus) =>
+  !cookies.exists || cookies.expired ? ` ${NO_DOWNLOAD_SIGN_IN}` : ''
+
 const track = (item?: Track) =>
   item && {
     id: item.id,
@@ -402,6 +414,15 @@ export function mergeRules(current: Rules, given: unknown): Record<string, unkno
   const change = (given && typeof given === 'object' ? given : {}) as Record<string, unknown>
   const flags = change.flag && typeof change.flag === 'object' ? change.flag : {}
   return { ...current, ...change, flag: { ...current.flag, ...flags } }
+}
+
+/** Whether a `rules` argument names at least one part to change. An empty `flag` names none. */
+function rulesChange(given: unknown): boolean {
+  if (!given || typeof given !== 'object') return false
+  return Object.entries(given).some(
+    ([key, value]) =>
+      key !== 'flag' || (value && typeof value === 'object' && Object.keys(value).length > 0),
+  )
 }
 
 /** Said wherever a plan lists removals the service that is copied to cannot make. */
@@ -446,8 +467,10 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now()) {
       plan.searchLimited
         ? `${plan.searchLimited} of the tracks to add were not searched for: the service’s daily search allowance is used up. A later check searches for them.`
         : '',
-      forAgent(plan.error || ''),
-    ].filter(Boolean),
+      plan.error || '',
+    ]
+      .filter(Boolean)
+      .map(forAgent),
     unchanged: plan.unchanged,
     additions: plan.additions.map((match) => ({
       source_id: match.source.id,
@@ -550,17 +573,20 @@ export async function describeApplied(
   const state = result.left && pairId ? await readState() : null
   const rest = state?.plans.find((item) => item.pairId === pairId && item.state === 'pending')
   const byHand = rest?.blocked ? rest.removals.length : 0
+  // Problem tracks are not among `left`: apply_changes does not act on them.
+  const problems = rest?.issues?.length || 0
   return {
     applied: true,
     added: result.added,
     removed: result.removed,
     changes_left: result.left,
+    problems_left: problems,
     removals_by_hand: byHand || undefined,
     pair_id: rest ? pairId : undefined,
     plan_id: rest?.id,
     next: !result.left
       ? undefined
-      : byHand && byHand === result.left
+      : byHand && byHand === result.left && !problems
         ? 'Ask the person to remove the tracks listed under removals in get_decisions in Apple Music, then call check_sync.'
         : 'Call get_decisions to see what is still waiting.',
   }
@@ -619,7 +645,8 @@ export async function callTool(
               present: o.cookies.exists,
               expired: o.cookies.expired,
               expires: o.cookies.soonestExpiry,
-              days_left: o.cookies.daysUntilExpiry,
+              // Whole days, rounded down. An expired sign-in has none left.
+              days_left: o.cookies.expired ? null : o.cookies.daysUntilExpiry,
             },
             apple_music_sync: { how: 'MusicKit authorization', connected: o.connections.apple },
             youtube_music_sync: { how: 'Google sign-in (OAuth)', connected: o.connections.youtube },
@@ -639,8 +666,8 @@ export async function callTool(
       }
       case 'list_playlists': {
         const o = await overview()
-        return text(
-          buildEntries(o.playlists, o.state.pairs, o.state.plans).map((entry) => ({
+        return text({
+          playlists: buildEntries(o.playlists, o.state.pairs, o.state.plans).map((entry) => ({
             name: entry.name,
             pair_id: entry.pair?.id,
             url: entry.playlist?.url,
@@ -654,7 +681,7 @@ export async function callTool(
             needs_attention: entryStatus(entry, !o.alive).attention,
             last_checked: entry.pair?.checkedAt ?? entry.playlist?.lastDownloaded ?? null,
           })),
-        )
+        })
       }
       case 'get_decisions': {
         const { pair, plan } = await pairAndPlan(str(args.pair_id))
@@ -695,17 +722,19 @@ export async function callTool(
           if (!known) return refused('That url is not a downloaded playlist. Call list_playlists.')
           await requestSync([known.url])
           return text(
-            o.alive
+            (o.alive
               ? `The downloader was asked to check “${known.name}” now. Call get_status in a minute.`
-              : `The request for “${known.name}” was left for the downloader, which is not running.`,
+              : `The request for “${known.name}” was left for the downloader, which is not running.`) +
+              signInNote(o.cookies),
           )
         }
-        const alive = heartbeatAlive(await readHeartbeat())
+        const [beat, cookies] = await Promise.all([readHeartbeat(), readCookieStatus()])
         await requestSync()
         return text(
-          alive
+          (heartbeatAlive(beat)
             ? 'The downloader was asked to check every playlist now. Call get_status in a minute.'
-            : 'The request to check every playlist was left for the downloader, which is not running.',
+            : 'The request to check every playlist was left for the downloader, which is not running.') +
+            signInNote(cookies),
         )
       }
       case 'find_replacements': {
@@ -763,6 +792,8 @@ export async function callTool(
       case 'get_rules':
         return text(await rulesView())
       case 'set_rules': {
+        if (!rulesChange(args.rules))
+          return refused('rules holds nothing to change. Nothing was done.')
         if (args.approved_by_user !== true)
           return refused(
             'Not done. Show the person the new rules, and call this again with approved_by_user set to true once they approve.',

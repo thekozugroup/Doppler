@@ -108,11 +108,34 @@ export const forAgent = (message: string): string =>
       /Check that the account has an active subscription, then reconnect\./g,
       'Ask the person to check that the account has an active subscription, then to reconnect Apple Music under Settings, Sync services.',
     )
+    // Sentences that ask for something at the machine: its network, its files,
+    // the settings of the decision model. Only the person can do those.
+    .replace(PERSON_ONLY, '$1Tell the person: $2')
     // No tool changes the options of a sync.
     .replace(
       /or change this sync to additions only\./g,
       'or ask the person to change this sync to additions only in the web UI.',
     )
+
+/**
+ * The start of a sentence that only someone at the machine can follow. Each is
+ * a sentence the web UI writes (lib/bridge/errors.ts, ai.ts, oauth.ts,
+ * storage.ts). One already marked is left as it is.
+ */
+const PERSON_ONLY = new RegExp(
+  `(^|[.:!] )(?<!Tell the person: )(${[
+    'Check the internet connection of the machine',
+    'Check the folder’s permissions',
+    'Check the key and its permissions',
+    'Check the URL, and that the machine',
+    'Check the base URL',
+    'Check the OAuth client settings',
+    'Restore a valid backup',
+    'Mount it writable',
+    'Free some space',
+  ].join('|')})`,
+  'g',
+)
 
 /** The service's daily allowance is spent. Reconnecting does not help; waiting does. */
 const QUOTA = /daily request limit|daily search allowance|allowance is used up/i

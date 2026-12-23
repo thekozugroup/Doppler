@@ -155,6 +155,7 @@ const LOCK_MS = 60_000
 const shared = globalThis as unknown as {
   __gamdlFailures?: Map<string, { count: number; until: number }>
   __gamdlSessionKey?: Promise<string>
+  __gamdlQueues?: Map<string, Promise<unknown>>
 }
 const failures = (shared.__gamdlFailures ??= new Map())
 /**
@@ -183,16 +184,30 @@ export function noteFailure(client: string, now = Date.now()): void {
 }
 export const clearFailures = (client: string) => void failures.delete(client)
 /**
- * Takes back the count of an attempt that turned out right. Every attempt is
- * counted before it is checked, so that many sent at once cannot all be
- * checked; the count is not cleared, or one right sign-in would give a
- * guesser sharing the count a fresh start.
+ * Checks one offered credential. The checks of one sender are made one after
+ * the other, so each sees the count the ones before it left: many wrong ones
+ * sent at once cannot all be checked, and a right one is never counted.
+ * Answers whether it was right, and how long the sender has to wait if it was
+ * not looked at.
  */
-export function forgive(client: string, now = Date.now()): void {
-  const entry = failures.get(client)
-  if (!entry) return
-  entry.count -= 1
-  if (entry.count < MAX_FAILURES && entry.until > now) entry.until = now
+export function attempt(
+  client: string,
+  check: () => Promise<boolean>,
+): Promise<{ ok: boolean; wait: number }> {
+  const queues = (shared.__gamdlQueues ??= new Map())
+  const run = async () => {
+    const wait = lockedFor(client)
+    if (wait) return { ok: false, wait }
+    if (await check().catch(() => false)) return { ok: true, wait: 0 }
+    noteFailure(client)
+    return { ok: false, wait: 0 }
+  }
+  const turn = (queues.get(client) ?? Promise.resolve()).then(run, run)
+  queues.set(client, turn)
+  void turn.finally(() => {
+    if (queues.get(client) === turn) queues.delete(client)
+  })
+  return turn
 }
 
 /**
@@ -320,28 +335,27 @@ export async function proxy(request: NextRequest) {
     (request.nextUrl.pathname === STREAM_PATH && request.nextUrl.searchParams.has('token'))
   ) {
     const client = clientOf(request.headers.get('x-forwarded-for'))
-    const wait = lockedFor(client)
+    let byPassword = false
+    const { ok, wait } = await attempt(client, async () => {
+      if (token && (await tokenAllows(request, token))) return true
+      byPassword = basicConfigured && (await basicAllows(request, username, password))
+      return byPassword
+    })
     if (wait)
       return NextResponse.json(
         { error: `Too many failed sign-in attempts. Try again in ${wait} seconds.` },
         { status: 429, headers: { 'Retry-After': String(wait) } },
       )
-    // Counted before it is checked: see forgive().
-    noteFailure(client)
-    if (token && (await tokenAllows(request, token))) {
-      forgive(client)
-      return NextResponse.next()
-    }
-    if (basicConfigured && (await basicAllows(request, username, password))) {
-      forgive(client)
+    if (ok) {
+      const response = NextResponse.next()
       // A browser using the password prompt gets the cookie too, so it is not
       // made to wait later because of someone else's wrong guesses.
-      const response = NextResponse.next()
-      response.cookies.set(
-        SESSION_COOKIE,
-        await sessionValue(),
-        sessionCookie(request.headers.get('x-forwarded-proto')),
-      )
+      if (byPassword)
+        response.cookies.set(
+          SESSION_COOKIE,
+          await sessionValue(),
+          sessionCookie(request.headers.get('x-forwarded-proto')),
+        )
       return response
     }
   }

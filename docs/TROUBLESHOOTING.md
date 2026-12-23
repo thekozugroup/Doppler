@@ -80,8 +80,8 @@ of them a different name in `config/playlist-overrides.json`.
 ## Permissions
 
 **Downloaded files are owned by `root` on the host.** Set `PUID` and `PGID` in
-`.env` to your own IDs (`id -u`, `id -g`) and recreate the containers. Set them
-for **both** services — they share `/config` and must agree on a user.
+`.env` to your own IDs (`id -u`, `id -g`) and recreate the containers. They
+apply to all three containers, which share `/config` and must agree on a user.
 
 Recreate rather than restart: the entrypoint adjusts ownership of the config
 volume *and* the Python environment on start, and the latter is what keeps
