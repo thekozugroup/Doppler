@@ -21,6 +21,7 @@ export interface SystemIssue {
     | 'sync_check_failed'
     | 'sync_apply_failed'
     | 'rules_changed'
+    | 'options_changed'
     | 'decisions_waiting'
     | 'changes_ready'
     | 'removals_by_hand'
@@ -56,6 +57,11 @@ export const forAgent = (message: string): string =>
     .replace(/Select Check now/g, 'Call check_sync')
     .replace(/select Check now/g, 'call check_sync')
     .replace(/Reload the page\./g, 'Call list_playlists.')
+    // What a new check proposes was not what the person approved.
+    .replace(
+      /(Call check_sync, then apply again\.)/g,
+      '$1 The new plan needs the person’s approval again.',
+    )
     // Only the person can remove a track in the service's own app.
     .replace(
       /Remove the listed tracks in ([^,.]+), then call check_sync/g,
@@ -295,13 +301,13 @@ export function findIssues(input: IssueInput): SystemIssue[] {
       })
     // The rules changed since the last check. Whatever a plan that was not
     // waiting says, the playlist needs a new check.
-    else if (pair.stale === 'rules')
+    else if (pair.stale && pair.checkedAt)
       issues.push({
-        kind: 'rules_changed',
+        kind: pair.stale === 'options' ? 'options_changed' : 'rules_changed',
         severity: 'info',
         actor: 'agent',
         ...about,
-        message: `The library rules changed since “${pair.name}” was last checked, so what that check found no longer holds.`,
+        message: `The ${pair.stale === 'options' ? 'sync options' : 'library rules'} changed since “${pair.name}” was last checked, so what that check found no longer holds.`,
         next: 'Call check_sync for this synced playlist.',
       })
     if (plan?.state !== 'pending') continue
@@ -325,7 +331,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         severity: 'info',
         actor: 'user',
         ...about,
-        message: `“${pair.name}” has ${reviewSummary(plan)}. They are ready to apply.`,
+        message: `“${pair.name}” has ${reviewSummary(plan)}. ${changes === 1 ? 'It is' : 'They are'} ready to apply.`,
         next: `Call get_decisions, show the person what would be added and removed, and call apply_changes only after they approve${needsSwitch}.${byHand ? ' apply_changes does not make the removals marked by_hand; the person removes those tracks in Apple Music.' : ''}`,
       })
     else if (byHand > 0)

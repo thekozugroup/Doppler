@@ -2,10 +2,11 @@ import path from 'node:path'
 import os from 'node:os'
 import fs from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { CONFIG_DIR } from '../paths.ts'
 import { atomicWriteJson } from '../fsx.ts'
 import { cleanRules, DEFAULT_RULES, type Rules } from './rules.ts'
-import type { BridgeState, Provider, Track, Verdict } from './types.ts'
+import type { BridgeState, Pair, Provider, Track, Verdict } from './types.ts'
 
 export const BRIDGE_DIR = path.join(CONFIG_DIR, 'bridge')
 const STATE_FILE = path.join(BRIDGE_DIR, 'state.json')
@@ -152,11 +153,12 @@ export async function readRules(): Promise<Rules> {
 /**
  * Save the library rules. Changes that wait were proposed under the old
  * rules, so they are discarded, and every pair that was checked is marked
- * until its next check: "in sync" is no longer known to be true. Call it
- * inside `locked`.
+ * until its next check: "in sync" is no longer known to be true. Saving the
+ * rules as they are changes nothing. Call it inside `locked`.
  */
 export async function saveRules(input: unknown): Promise<Rules> {
   const rules = cleanRules(input)
+  if (isDeepStrictEqual(rules, await readRules())) return rules
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
   await atomicWriteJson(RULES_FILE, rules, 0o600)
   const state = await readState()
@@ -167,6 +169,31 @@ export async function saveRules(input: unknown): Promise<Rules> {
     await saveState(state)
   }
   return rules
+}
+/** The options of a sync that decide what a check proposes, or what is done with it. */
+const optionsKey = (pair: Pair) =>
+  JSON.stringify([
+    pair.mode,
+    pair.auto || '',
+    pair.eraCheck !== false,
+    pair.skipped || [],
+    pair.accepted || [],
+  ])
+/**
+ * Make `change` to the options of `pair`. When it alters what a check
+ * proposes (the mode, what is applied automatically, the rules check, the
+ * remembered decisions), the last check no longer holds: its plan is
+ * discarded and the pair is marked until its next check. A change to anything
+ * else, such as the name or the download, leaves both alone. The caller
+ * saves `state`. True when the pair's plan was discarded.
+ */
+export function changeOptions(state: BridgeState, pair: Pair, change: () => void): boolean {
+  const before = optionsKey(pair)
+  change()
+  if (optionsKey(pair) === before) return false
+  state.plans = state.plans.filter((plan) => plan.pairId !== pair.id)
+  if (pair.checkedAt) pair.stale ??= 'options'
+  return true
 }
 
 // --- YouTube request budget ------------------------------------------------

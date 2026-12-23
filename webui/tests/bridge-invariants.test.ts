@@ -152,8 +152,11 @@ function world(seed: number): World {
   )
   return { pair, source, destination, pick, int, chance, entry }
 }
-/** What a person does in a service's own app: remove, add, move, add a second copy, or the service withdraws. */
-function change(w: World): void {
+/**
+ * What a person does in a service's own app: remove, add, move, add a second
+ * copy, or the service withdraws. True when an entry was withdrawn.
+ */
+function change(w: World): boolean {
   const onSource = w.chance() < 0.5
   const service = onSource ? w.source : w.destination
   const side = onSource ? 's' : 'd'
@@ -185,7 +188,9 @@ function change(w: World): void {
             entryId: track.entryId,
             unavailable: true,
           }
+    return true
   }
+  return false
 }
 
 const sorted = (ids: Array<string | undefined>) => [...ids].sort()
@@ -235,17 +240,38 @@ test('over random playlists, a check and the comparison agree, and a second chec
 })
 
 test('over random playlists, applying never writes to the leading playlist, and what was added is not proposed again', async () => {
-  const seen = { added: 0, shared: 0 }
-  for (let seed = 1000; seed < 1024; seed++) {
+  const seen = { added: 0, shared: 0, withdrawn: 0, replaced: { source: 0, destination: 0 } }
+  for (let seed = 1000; seed < 1048; seed++) {
     const w = world(seed)
     const factory = async (provider: string) =>
       provider === w.pair.source ? w.source : w.destination
     await fs.rm(path.join(directory, 'bridge'), { recursive: true, force: true })
     await saveState({ pairs: [w.pair], plans: [], events: [] })
+    /** What replacements a person asked for wrote to the leading playlist. */
+    const asked: string[] = []
     for (let step = 0; step < 2; step++) {
       const about = `seed ${seed}, step ${step}`
       let plan = await engine.previewPair(w.pair.id, factory)
       agree(plan, await readMemory(w.pair.id), about)
+      // A person replaces a problem track with one of the recordings found
+      // for it, on either playlist. Nothing else writes to the leading one.
+      if (plan.issues?.length && w.chance() < 0.6) {
+        const issue = w.pick(plan.issues)
+        const found = await engine.findReplacements(plan.id, issue.id, factory).catch(() => null)
+        const candidates = found?.issues?.find((item) => item.id === issue.id)?.candidates || []
+        if (found && candidates.length) {
+          const before = w.source.writes.length
+          const result = await engine
+            .repairIssue(found.id, issue.id, w.pick(candidates).id, factory)
+            .catch(() => null)
+          asked.push(...w.source.writes.slice(before))
+          if (result) seen.replaced[issue.side]++
+          if (result?.plan)
+            agree(result.plan, await readMemory(w.pair.id), `${about}, after a replacement`)
+          plan = await engine.previewPair(w.pair.id, factory)
+          agree(plan, await readMemory(w.pair.id), `${about}, checked after a replacement`)
+        }
+      }
       // A person chooses a recording, which may be one that is already there.
       const open = plan.additions.filter((match) => match.candidates.length)
       if (open.length && w.chance() < 0.5) {
@@ -273,7 +299,7 @@ test('over random playlists, applying never writes to the leading playlist, and 
         assert.deepEqual(additionIds(plan), additionIds(left), about)
       const again = await engine.previewPair(w.pair.id, factory)
       assert.deepEqual(additionIds(again), additionIds(plan), about)
-      change(w)
+      if (change(w)) seen.withdrawn++
     }
     // Left alone, an automatic sync stops writing after its first run.
     await engine.runScheduled(w.pair.id, factory).catch(() => undefined)
@@ -281,7 +307,14 @@ test('over random playlists, applying never writes to the leading playlist, and 
     for (let run = 0; run < 2; run++)
       await engine.runScheduled(w.pair.id, factory).catch(() => undefined)
     assert.equal(w.destination.writes.length, settled, `seed ${seed}: a later run wrote again`)
-    assert.deepEqual(w.source.writes, [], `seed ${seed}`)
+    assert.deepEqual(w.source.writes, asked, `seed ${seed}`)
   }
-  assert.ok(seen.added > 20 && seen.shared > 0, JSON.stringify(seen))
+  assert.ok(
+    seen.added > 20 &&
+      seen.shared > 0 &&
+      seen.withdrawn > 3 &&
+      seen.replaced.source > 3 &&
+      seen.replaced.destination > 3,
+    JSON.stringify(seen),
+  )
 })

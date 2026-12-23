@@ -1,6 +1,6 @@
 import { canonicalKey } from './apple-music.ts'
 import { applyFailed } from './bridge/outcome.ts'
-import { additionReady, type Pair, type Plan } from './bridge/types.ts'
+import { additionReady, PLAN_MAX_AGE_MS, type Pair, type Plan } from './bridge/types.ts'
 import { formatCount } from './format.ts'
 import type { PlaylistView } from './store.ts'
 
@@ -94,14 +94,18 @@ export function readyToApply(plan?: Plan): { additions: number; removals: number
 }
 
 /** The one line that says what is waiting: "4 to decide · 2 waiting to apply", or "2 ready to apply". Empty when nothing is. */
-export function waitingLabel(plan?: Plan): string {
+export function waitingLabel(plan?: Plan, now = Date.now()): string {
   const ready = readyToApply(plan)
   const decide = toDecide(plan)
   const byHand = removalsByHand(plan) ? plan!.removals.length : 0
   const apply = ready.additions + ready.removals
   // Apply is unavailable while a track to add is undecided, so what is ready
-  // then waits. A problem track does not hold it back.
-  const held = plan?.state === 'pending' && plan.additions.some((match) => !additionReady(match))
+  // then waits. A problem track does not hold it back. Nor can changes be
+  // applied that are older than a check may be: they wait for a new check.
+  const held =
+    plan?.state === 'pending' &&
+    (plan.additions.some((match) => !additionReady(match)) ||
+      now - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS)
   return [
     decide ? `${decide} to decide` : '',
     apply ? `${apply} ${held ? 'waiting' : 'ready'} to apply` : '',
@@ -123,6 +127,8 @@ export function applyLabel(plan?: Plan): string {
 
 /** The status of a sync whose last check was made under other library rules. */
 export const RULES_CHANGED_LABEL = 'Rules changed · check again'
+/** The status of a sync whose last check was made with other options. */
+export const OPTIONS_CHANGED_LABEL = 'Options changed · check again'
 
 export interface EntryStatus {
   /** One of the `status-*` classes, or empty for no colour. */
@@ -137,7 +143,11 @@ export interface EntryStatus {
 }
 
 /** One status for an entry: the most pressing thing about its sync and its download. */
-export function entryStatus(entry: Entry, downloaderOffline = false): EntryStatus {
+export function entryStatus(
+  entry: Entry,
+  downloaderOffline = false,
+  now = Date.now(),
+): EntryStatus {
   const { pair, plan, playlist } = entry
   if (pair?.error || applyFailed(pair || {}, plan))
     return {
@@ -147,7 +157,7 @@ export function entryStatus(entry: Entry, downloaderOffline = false): EntryStatu
     }
   if (playlist?.status === 'failed')
     return { tone: 'status-bad', label: 'Last download failed', attention: true }
-  const waiting = waitingLabel(plan)
+  const waiting = waitingLabel(plan, now)
   if (waiting) return { tone: 'status-warn', label: waiting, attention: true }
   if (playlist?.status === 'running')
     return downloaderOffline
@@ -160,12 +170,19 @@ export function entryStatus(entry: Entry, downloaderOffline = false): EntryStatu
             : 'Downloading',
           attention: false,
         }
+  // The last check was made under other rules or options, so it no longer
+  // says "in sync". Said before a download that lacks tracks: that stays so,
+  // and this is over with the next check.
+  if (pair?.checkedAt && pair.stale)
+    return {
+      tone: '',
+      label: pair.stale === 'options' ? OPTIONS_CHANGED_LABEL : RULES_CHANGED_LABEL,
+      attention: false,
+    }
   // Tracks Apple does not offer: nothing the person can do about them here.
   if (playlist?.status === 'partial')
     return { tone: '', label: 'Some tracks missing', attention: false }
   if (pair && !pair.checkedAt) return { tone: '', label: 'Not checked yet', attention: false }
-  // The last check was made under other rules, so it no longer says "in sync".
-  if (pair?.stale === 'rules') return { tone: '', label: RULES_CHANGED_LABEL, attention: false }
   if (pair && !pair.enabled) return { tone: '', label: 'Hourly checks paused', attention: false }
   if (!pair && playlist?.status === 'idle')
     return { tone: '', label: 'Waiting for first download', attention: false }

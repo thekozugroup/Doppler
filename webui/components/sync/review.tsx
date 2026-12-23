@@ -470,7 +470,6 @@ export function Review({
   plan,
   pair,
   error,
-  note,
   busy,
   reconnect,
   land,
@@ -479,17 +478,17 @@ export function Review({
   plan: Plan
   pair: Pair
   /**
-   * Where focus goes when the running action ends: `removals` after a
-   * replacement whose old track the person has to remove, so that the track
-   * to remove is what they are taken to.
+   * Where focus goes when the running action ends, when not to the next row.
+   * `removals`: after a replacement whose old track is listed here for the
+   * person to remove, so that the track to remove is what they are taken to.
+   * `note`: the page gives focus to what the action reported, above this
+   * section, so nothing is focused here.
    */
-  land?: 'removals'
+  land?: 'removals' | 'note'
   /** The services to reconnect before anything can be checked or applied. Empty when both are connected. */
   reconnect: string
   /** What the last action here failed with. */
   error: string
-  /** The outcome of the last action taken here, e.g. a replacement. */
-  note: string
   /** The action running on this page, if any. Row actions are named `kind:row`. */
   busy: string
   handlers: ReviewHandlers
@@ -514,29 +513,6 @@ export function Review({
     ? `${readyParts.join(' and ')} ${applying.additions + applying.removals === 1 ? 'is' : 'are'} ready.`
     : ''
   const working = Boolean(busy)
-  // A track skipped or kept is remembered and not offered again. How to undo
-  // that is said once such a decision has gone through here, not before, and
-  // not when it failed.
-  const [remembered, setRemembered] = React.useState<'' | 'listed' | 'gone'>('')
-  const deciding = React.useRef<'listed' | 'gone' | null>(null)
-  const decide =
-    <A extends unknown[]>(handler: (...args: A) => void, after: 'listed' | 'gone' = 'gone') =>
-    (...args: A) => {
-      deciding.current = after
-      handler(...args)
-    }
-  const rowHandlers: ReviewHandlers = {
-    ...handlers,
-    onSkip: decide(handlers.onSkip),
-    onAccept: decide(handlers.onAccept, 'listed'),
-    onKeep: decide(handlers.onKeep),
-  }
-  React.useEffect(() => {
-    if (busy || deciding.current === null) return
-    // A kept recording stays in the list, so success is the action ending without an error.
-    if (!error) setRemembered(deciding.current)
-    deciding.current = null
-  }, [busy, error])
   // After an apply that failed, the saved changes no longer match the
   // playlists. Nothing in the list can be acted on until a new check.
   const stale = plan.state !== 'pending'
@@ -564,14 +540,13 @@ export function Review({
   const root = React.useRef<HTMLElement>(null)
   const heading = React.useRef<HTMLHeadingElement>(null)
   const removeHeading = React.useRef<HTMLHeadingElement>(null)
-  const notes = React.useRef<HTMLDivElement>(null)
-  // What an action reported can be above what is in view. It is brought into
-  // view, so the action is seen to have answered.
+  // What an action failed with can be above what is in view. It is brought
+  // into view, so the action is seen to have answered. What an action did is
+  // said above this section, and the page brings that into view.
   const failure = React.useRef<HTMLParagraphElement>(null)
   React.useEffect(() => {
     if (error) failure.current?.scrollIntoView({ block: 'nearest' })
-    else if (note || remembered) notes.current?.scrollIntoView({ block: 'nearest' })
-  }, [error, note, remembered])
+  }, [error])
   const acted = React.useRef<{ key: string; index: number } | null>(null)
   const wasBusy = React.useRef(false)
   React.useEffect(() => {
@@ -596,13 +571,15 @@ export function Review({
     acted.current = null
     // The old track of a replacement is now listed for the person to remove.
     // Focus goes to that list, not to whichever row moved up, and the page
-    // scrolls no further than needed to show it. The note above is announced
-    // by its own status region.
+    // scrolls no further than needed to show it. The note above this section
+    // is announced by its own status region.
     if (land === 'removals' && removeHeading.current) {
       removeHeading.current.focus({ preventScroll: true })
       removeHeading.current.scrollIntoView({ block: 'nearest' })
       return
     }
+    // The page gives focus to the note, which alone names the track to remove.
+    if (land === 'note') return
     // Focus is moved only if the action took it away from a row here.
     const focused = document.activeElement
     if (!last || (focused && focused !== document.body)) return
@@ -611,8 +588,14 @@ export function Review({
       list.find((item) => item.dataset.row === last.key) ||
       list[Math.min(last.index, list.length - 1)]
     const control = row?.querySelector<HTMLElement>('button, [role="combobox"]')
-    ;(control || heading.current)?.focus()
-  }, [busy, plan, land])
+    // Focusing must not scroll what the action reported out of view: the
+    // control is scrolled to no further than needed, and the page then does
+    // the same for the report above this section.
+    const next = control || heading.current
+    next?.focus({ preventScroll: true })
+    next?.scrollIntoView({ block: 'nearest' })
+    if (error) failure.current?.scrollIntoView({ block: 'nearest' })
+  }, [busy, plan, land, error])
   return (
     <section ref={root} aria-labelledby="decisions-title" className="scroll-mt-20" id="decisions">
       <div className="section-bar">
@@ -627,8 +610,8 @@ export function Review({
           </p>
         </div>
       </div>
-      {/* Always here, so a note that appears after an action is announced. */}
-      <div ref={notes} role="status" className="mb-4 scroll-mt-20 space-y-2 empty:hidden">
+      {/* Always here, so what a check reports about itself is announced when it appears. What an action did is said above this section. */}
+      <div role="status" className="mb-4 space-y-2 empty:hidden">
         {/* Said in its own words under the removals when the person makes them by hand. */}
         {plan.blocked && !byHand ? <p className="inline-note">{plan.blocked}</p> : null}
         {plan.removalsHeld ? (
@@ -650,14 +633,6 @@ export function Review({
             allowance on <span translate="no">{destination}</span> is used up. It resets at midnight
             Pacific time, and the next check after that searches for{' '}
             {plan.searchLimited === 1 ? 'it' : 'them'}.
-          </p>
-        ) : null}
-        {note ? <p className="inline-note">{note}</p> : null}
-        {remembered ? (
-          <p className="form-help">
-            {remembered === 'listed'
-              ? 'Your decision is remembered. To undo it, open Sync options and turn on the Forget switch.'
-              : 'Your decision is remembered, so the track is not listed again. To undo that, open Sync options and turn on the Forget switch.'}
           </p>
         ) : null}
       </div>
@@ -690,7 +665,7 @@ export function Review({
                   index={index}
                   service={destination}
                   busy={rowBusy}
-                  handlers={rowHandlers}
+                  handlers={handlers}
                 />
               ))}
             </ul>
@@ -791,7 +766,7 @@ export function Review({
                     issue={issue}
                     pair={pair}
                     busy={rowBusy}
-                    handlers={rowHandlers}
+                    handlers={handlers}
                   />
                 ))}
               </ul>

@@ -137,8 +137,9 @@ other problem tracks keep their candidates and do not need a second search.
 | You type a search for an entry whose recording is unknown, for example a deleted video | The search and its results are kept by the next check |
 | An entry was withdrawn | Its own recording is not offered as a replacement |
 | An automatic lookup on Apple Music found nothing | It is tried again after a day. Other search results are kept for a week |
-| The library rules changed after the last check | The synced playlist says so until it is checked again |
-| Decisions block **Apply** | The status reads "N waiting to apply", for example "5 to decide · 2 waiting to apply". It reads "N ready to apply" only when **Apply** can be pressed |
+| The library rules changed after the last check | Each synced playlist that has been checked says so until it is checked again: "Rules changed · check again". Saving rules that are identical to the saved ones changes nothing |
+| A sync's options changed after the last check | The same, only for options that affect the plan: "Options changed · check again". Agents get "The sync options changed since the last check. Call check_sync." (issue kind `options_changed`) |
+| A track to add is undecided, or the changes are more than 30 minutes old | The status reads "N waiting to apply", for example "5 to decide · 2 waiting to apply". It reads "N ready to apply" only when **Apply** can be pressed |
 
 **YouTube allowance.** Google gives each project 10,000 units a day and one
 search costs 100. The app counts what it uses (an estimate: it cannot see

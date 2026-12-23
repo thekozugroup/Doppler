@@ -34,7 +34,13 @@ import {
 } from '../bridge/types.ts'
 import { canonicalKey } from '../apple-music.ts'
 import { requestSync } from '../control.ts'
-import { buildEntries, entryStatus, RULES_CHANGED_LABEL, type Entry } from '../entries.ts'
+import {
+  buildEntries,
+  entryStatus,
+  OPTIONS_CHANGED_LABEL,
+  RULES_CHANGED_LABEL,
+  type Entry,
+} from '../entries.ts'
 import { readTextTail } from '../fsx.ts'
 import { DOWNLOADER_LOG } from '../paths.ts'
 import { readSettings } from '../settings.ts'
@@ -47,6 +53,7 @@ import {
 } from '../store.ts'
 import { readMcpConfig } from './config.ts'
 import { findIssues, forAgent, reviewSummary } from './issues.ts'
+import { applyFailed } from '../bridge/outcome.ts'
 import type { ToolDefinition, ToolResult } from './rpc.ts'
 import { checkArguments } from './validate.ts'
 
@@ -364,7 +371,7 @@ const RULES_FIELDS = {
 const RULES_OUT = obj(RULES_FIELDS, Object.keys(RULES_FIELDS))
 /** set_rules: `saved` with what get_rules gives, whose schema lists the fields. */
 const RULES_SAVED_OUT = {
-  ...obj({ saved: BOOLEAN, summary: STRING }, ['saved', 'summary']),
+  ...obj({ saved: BOOLEAN, check_again: LIST(STRING), summary: STRING }, ['saved', 'summary']),
   additionalProperties: true,
 }
 const APPLIED_OUT = obj(
@@ -505,8 +512,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'search_service',
     title: 'Search Apple Music or YouTube Music',
-    description:
-      'Searches a service’s catalogue for words and returns the recordings found, each with album, release date and the library rules it breaks (rule_issues, empty when none). Changes nothing; spends search allowance: each call counts as one of the agent’s searches for the hour, and on YouTube Music uses 100 units of the daily allowance.',
+    description: `Searches a service’s catalogue for words and returns the recordings found, each with album, release date and the library rules it breaks (rule_issues, empty when none). Changes nothing; spends search allowance: each call counts as one of the agent’s ${SEARCHES_PER_HOUR} searches an hour, and on YouTube Music uses 100 units of the daily allowance.`,
     inputSchema: obj(
       {
         service: { type: 'string', enum: ['apple_music', 'youtube_music'] },
@@ -534,14 +540,14 @@ export const TOOLS: ToolDefinition[] = [
     name: 'set_rules',
     title: 'Change the library rules',
     description:
-      'Changes the library rules. Give under `rules` only the parts to change; everything left out stays as it is. A call whose `rules` names nothing to change is refused. A list (`blocked`, `custom`) replaces the whole saved list. `blocked` takes at most 50 entries of at most 60 characters, `custom` at most 20 of at most 300; a call over these limits is refused. `yearFrom` and `yearTo` take a year from 1880 to 2200, and `yearFrom` must not be after `yearTo`; set to null, either removes that limit. Call only after the person approved the new rules. Refused unless agents are allowed to make changes in Settings. Pending changes are discarded, so call check_sync afterwards. The answer is `saved: true` with the rules in the shape get_rules documents.',
+      'Changes the library rules. Give under `rules` only the parts to change; everything left out stays as it is. A call that names nothing to change is refused. A list (`blocked`, `custom`) replaces the whole saved list. `blocked` takes at most 50 entries of at most 60 characters, `custom` at most 20 of at most 300; a call over these limits is refused. `yearFrom` and `yearTo` take a year from 1880 to 2200, and `yearFrom` must not be after `yearTo`; set to null, either removes that limit. Call only after the person approved the new rules. Refused unless agents are allowed to make changes in Settings. Pending changes are discarded, so call check_sync for each synced playlist afterwards: `check_again` lists their pair_ids. The answer also holds `saved: true` and the rules as in get_rules.',
     inputSchema: obj(
       {
         rules: obj({
           flag: {
             ...obj(Object.fromEntries(RULE_INFO.map((rule) => [rule.id, BOOLEAN]))),
             description:
-              'Kinds of recording: true flags the kind, false allows it. Kinds left out keep their setting. get_rules says what each kind means, under kinds[].',
+              'Kinds of recording: true flags the kind, false allows it. get_rules says what each kind means, under kinds[].',
           },
           yearFrom: {
             type: ['integer', 'null'],
@@ -730,6 +736,8 @@ export const REMOVALS_BY_HAND =
 
 /** What a playlist reads once the rules changed, until it is checked again. */
 export const RULES_CHANGED = 'The library rules changed since the last check. Call check_sync.'
+/** The same once the options of the sync changed. */
+export const OPTIONS_CHANGED = 'The sync options changed since the last check. Call check_sync.'
 /** Why apply_changes has nothing to write for a plan with only problem tracks. */
 export const ONLY_PROBLEMS_LEFT =
   'Nothing to apply: only problem tracks are left. Decide keep_entry or replace_entry for each.'
@@ -853,6 +861,7 @@ export function listStatus(entry: Entry, downloaderOffline: boolean): string {
   // The one status that is both a warning and waiting for the person is the review count.
   const waiting = status.tone === 'status-warn' && status.attention
   if (status.label === RULES_CHANGED_LABEL) return RULES_CHANGED
+  if (status.label === OPTIONS_CHANGED_LABEL) return OPTIONS_CHANGED
   return (waiting && reviewSummary(entry.plan)) || status.label
 }
 
@@ -1039,7 +1048,10 @@ export async function callTool(
       }
       case 'get_decisions': {
         const { pair, plan } = await pairAndPlan(str(args.pair_id))
-        if (!plan)
+        // A plan that no longer waits says nothing once the rules or the
+        // options changed. A failed apply is still told: get_status names it.
+        const outdated = pair.stale && plan && plan.state !== 'pending' && !applyFailed(pair, plan)
+        if (!plan || outdated)
           return text({
             pair_id: pair.id,
             playlist: pair.name,
@@ -1050,8 +1062,9 @@ export async function callTool(
                 ? 'This playlist has not been checked yet. Call check_sync.'
                 : pair.stale === 'rules'
                   ? RULES_CHANGED
-                  : // The options of the sync changed, which discards what the check found.
-                    'Nothing is saved from the last check. Call check_sync.',
+                  : pair.stale === 'options'
+                    ? OPTIONS_CHANGED
+                    : 'Nothing is saved from the last check. Call check_sync.',
           })
         return text(describePlan(pair, plan, Date.now(), await readRules()))
       }
@@ -1174,7 +1187,14 @@ export async function callTool(
           )
         // Saving discards the changes that wait, and marks the pairs for a new check.
         await locked(async () => saveRules(mergeRules(await readRules(), args.rules)))
-        return text({ saved: true, ...(await rulesView()) })
+        return text({
+          saved: true,
+          // The synced playlists whose last check was made under other rules.
+          check_again: (await readState()).pairs
+            .filter((pair) => pair.stale === 'rules')
+            .map((pair) => pair.id),
+          ...(await rulesView()),
+        })
       }
       case 'decide':
       case 'apply_changes': {
@@ -1220,6 +1240,10 @@ export async function callTool(
           case 'keep_entry':
             return text(await afterChange(await keepIssue(planId, need(issue, 'issue_id'))))
           case 'replace_entry': {
+            const entry = (await readState()).plans
+              .find((item) => item.id === planId)
+              ?.issues?.find((item) => item.id === issue)
+            const old = entry?.now?.title || entry?.was?.title
             const result = await repairIssue(
               planId,
               need(issue, 'issue_id'),
@@ -1231,7 +1255,7 @@ export async function callTool(
               // Nothing was added: the chosen recording was already in the playlist.
               kept_existing: result.keptExisting,
               remove_old_entry_by_hand: result.manualRemoval
-                ? `Apple Music does not let apps remove playlist tracks. Ask the person to remove the old track in Apple Music.${result.side === 'source' ? ' It is not listed again: tell the person now.' : ''}`
+                ? `Apple Music does not let apps remove playlist tracks. Ask the person to remove ${old ? `“${old}”` : 'the old track'} in Apple Music.${result.side === 'source' ? ' It is not listed again: tell the person now.' : ''}`
                 : undefined,
               // The replacement went through. Only the check after it failed,
               // so the agent must not replace the entry a second time.

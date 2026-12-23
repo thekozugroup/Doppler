@@ -60,7 +60,7 @@ const plan = (extra: Partial<Plan> = {}): Plan =>
   ({
     id: 'plan',
     pairId: 'a',
-    createdAt: '2026-01-01T00:00:00Z',
+    createdAt: new Date().toISOString(),
     additions: [],
     removals: [],
     unmatchedDestination: [],
@@ -357,4 +357,32 @@ test('a playlist file lists its tracks in order', () => {
     { title: 'Only Title', artist: '' },
     { title: 'Plain File', artist: '' },
   ])
+})
+
+test('changes too old to apply are waiting, not ready', () => {
+  const made = Date.parse('2026-03-01T12:00:00Z')
+  const old = plan({
+    createdAt: new Date(made).toISOString(),
+    additions: [match(track('1'), track('y1'))],
+    removals: [track('y2')],
+  })
+  const minutes = (count: number) => made + count * 60_000
+  // Apply is accepted for thirty minutes after the check, as the engine counts them.
+  assert.equal(waitingLabel(old, minutes(30)), '2 ready to apply')
+  assert.equal(waitingLabel(old, minutes(30) + 1), '2 waiting to apply')
+  const [entry] = buildEntries([], [pair()], [old])
+  assert.equal(entryStatus(entry, false, minutes(5)).label, '2 ready to apply')
+  assert.deepEqual(entryStatus(entry, false, minutes(31)), {
+    tone: 'status-warn',
+    label: '2 waiting to apply',
+    attention: true,
+  })
+  // What is to decide and what the person removes read as before.
+  const mixed = plan({
+    createdAt: new Date(made).toISOString(),
+    additions: [match(track('1'), track('y1')), match(track('2'))],
+  })
+  assert.equal(waitingLabel(mixed, minutes(31)), '1 to decide · 1 waiting to apply')
+  // The button still names what it would write once the playlists are checked again.
+  assert.equal(applyLabel(old), 'Apply 1 addition and 1 removal')
 })

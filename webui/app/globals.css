@@ -506,6 +506,8 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
 /* A heading that receives focus after its section replaced what was focused. */
 .section-title[tabindex='-1']:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
 .review-heading[tabindex='-1']:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* A note that receives focus because it alone says what to do next. */
+.inline-note[tabindex='-1']:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .dialog-body + .dialog-footer { margin-top: -1rem; }
 /* The description, once it is in the body, keeps one gap whatever spacing the body's fields use. */
 .dialog-body > .dialog-lede { margin-bottom: 1.25rem; }
@@ -666,6 +668,11 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
 /* On a touch phone a row's buttons are 44 px tall, so a button that wraps to a second line needs no gap above it. What is not a button keeps its distance. */
 @media (max-width: 479px) and (pointer: coarse) { .review-actions { row-gap: 0; } }
 @media (max-width: 479px) and (pointer: coarse) { .review-actions > :not(button):not(:last-child) { margin-bottom: 0.5rem; } }
+/* On a phone three buttons do not fit on one line, and the last one would stand alone on the second. The line breaks after the first button: the action on its own line, the two text buttons together under it, starting at the left edge like every wrapped line here. The break is an empty line placed between them by order, which changes no reading or tab order. */
+@media (max-width: 479px) { .review-actions:has(> button[data-variant='secondary'] + button[data-variant='ghost'] + button[data-variant='ghost'])::before { content: ''; order: 1; flex-basis: 100%; height: 0; } }
+@media (max-width: 479px) { .review-actions:has(> button[data-variant='secondary'] + button[data-variant='ghost'] + button[data-variant='ghost']) > button[data-variant='ghost'] { order: 2; } }
+/* With a mouse the rows of buttons are a gap apart, and the empty line would add a second gap. */
+@media (max-width: 479px) and (pointer: fine) { .review-actions:has(> button[data-variant='secondary'] + button[data-variant='ghost'] + button[data-variant='ghost']) > button[data-variant='ghost'] { margin-top: -0.5rem; } }
 /* On a very short screen the tab bar is not fixed. */
 @media (max-height: 26rem) { .save-anchor { bottom: 1rem; } }
 .save-state { border-radius: 0.375rem; background: var(--background); padding: 0.5rem 0.75rem; box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgb(0 0 0 / 0.12); }

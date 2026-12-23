@@ -4,6 +4,47 @@
 
 ### Changed
 
+- **Review page and status, round 11.**
+  - A recording chosen for one copy of a track is used for every waiting
+    copy of it; before, two copies could get different recordings and the
+    next automatic sync removed one and added another.
+  - A track keeps the entry it is linked to when another recording of the
+    same song is listed above it; before, an automatic sync could add a
+    duplicate.
+  - A withdrawn entry nobody can name is no longer offered its own recording
+    as a replacement.
+  - Renaming a sync, changing its schedule or linking its download no longer
+    discards the last check.
+  - `set_rules` answers with `check_again`, the pair_ids to check again.
+  - Known limit: when the same recording is listed four or more times on the
+    playlist copied from and its single counterpart was replaced by a
+    different song, a later automatic mirror sync can put the original back.
+  - Replacing one copy of a track that is listed twice and shares an entry
+    no longer hides the addition of the second copy.
+  - The note after **Replace track** is shown above "Changes and decisions"
+    and stays in view when it fits together with the next row, which takes
+    focus. When the old track must be
+    removed on the playlist copied from, the note takes focus, because it
+    is the only place that names the track. Before, focus went to the
+    "Remove …" heading in that case, even when the heading listed other
+    tracks.
+  - After the last pending item is decided, the confirmation stays on the
+    page and focus moves to the **Tracks** heading. Before, the list of
+    changes went away with the confirmation in it and focus was lost.
+  - The status reads "N waiting to apply" also when the changes are more
+    than 30 minutes old.
+  - After a sync's options change, the playlist says so until it is checked
+    again, as after a rules change: "Options changed · check again". Agents
+    get "The sync options changed since the last check. Call check_sync.",
+    and `get_status` lists it as `options_changed`. This applies only to
+    options that affect the plan.
+  - **MCP:** `set_rules` with values identical to the saved ones changes
+    nothing.
+  - **MCP:** `get_decisions`, `list_playlists` and `get_status` agree after
+    a rules change.
+  - At 390 px the action buttons of a flagged track to add no longer leave
+    "Search" alone on a line: the first button has its own line and the
+    other two share the next.
 - **Replacements and status, round 10.**
   - Replacing, on the playlist copied from, a track that shares an entry
     with another track keeps the share. Before, an automatic sync could add
@@ -14,9 +55,13 @@
     replacement.
   - An automatic lookup on Apple Music that found nothing is tried again
     after a day instead of a week.
-  - After the library rules change, each synced playlist says so until it is
-    checked again. Agents get "The library rules changed since the last
-    check. Call check_sync." instead of reporting that nothing is waiting. In the web UI the playlist reads "Rules changed · check again"; `get_status` lists it as `rules_changed`.
+  - After the library rules change, each synced playlist that has been
+    checked says so until it is checked again. Agents get "The library rules
+    changed since the last check. Call check_sync." instead of reporting
+    that nothing is waiting. In the web UI the playlist reads "Rules changed
+    · check again"; `get_status` lists it as `rules_changed`. (Since then
+    the same happens after a sync's options change, and saving rules that
+    are identical to the saved ones changes nothing; see round 11.)
   - The status reads "N waiting to apply" while decisions block **Apply**,
     for example "5 to decide · 2 waiting to apply". It reads "N ready to
     apply" only when **Apply** can be pressed.
@@ -37,6 +82,13 @@
     380 px (before: below 352 px), so the address no longer wraps between
     352 and 379 px. The button's accessible name is the label that shows
     plus "MCP address": "Copy MCP address" or "Copied MCP address".
+  - **MCP:** reworded answers. A plan with nothing on it: "The last check
+    found nothing to add, remove or decide." `get_decisions` with no saved
+    plan: "Nothing is saved from the last check. Call check_sync."
+    `check_again` after a replacement: "Call check_sync again in a few
+    minutes to see the playlist as it is now." The hourly search refusal
+    ends with "Nothing was done." An apply refused because a playlist
+    changed no longer does: the plan is marked `failed`.
   - **MCP:** `find_replacements` states the limit of 12 agent searches an
     hour. Each item of `candidates[]` has `rule_issues` when the current
     rules flag it.
@@ -68,8 +120,11 @@
     copied from: the old entry is not listed again. The answer's
     `remove_old_entry_by_hand` ends with "It is not listed again: tell the
     person now." A target that is the entry being replaced, or an entry
-    already replaced and still in the playlist, is refused. Refusals that
-    wrote nothing end with "Nothing was done."; those for a missing approval
+    already replaced and still in the playlist, is refused. A refusal
+    made before any music service is asked (a wrong argument, an out-of-date
+    `plan_id`, nothing to apply, the hourly search limit) ends with "Nothing
+    was done." A failure reported by a service says what was sent instead,
+    for example "Nothing further was sent." Refusals for a missing approval
     or the Settings switch begin "Not done."
 - **Review page, round 9.**
   - A row under "Remove from …" or "Remove these yourself in …" uses the
@@ -93,7 +148,8 @@
   fields showed "Choose a playlist."
 - Settings → Agents below 352 px: no space is kept beside **Copy** for the
   word "Copied". The button's label changes to "Copied" for two seconds and
-  the button keeps its size.
+  the button keeps its size. (Since then the switch point is 380 px; see
+  above.)
 - **Each removal says why it is listed and where it is.** A removal row
   reads "Replaced by you · Apple Music playlist, position N" or "No longer on
   YouTube Music · Apple Music playlist, position N". In the agent tools, each item of `removals[]` has `reason`
@@ -382,7 +438,7 @@
 
   | Before | Now |
   | --- | --- |
-  | A plan with only problem tracks, or with nothing on it, had `can_apply: false` and no `cannot_apply_because` | `cannot_apply_because` is "Nothing to apply: only problem tracks are left. Decide keep_entry or replace_entry for each." or "Nothing is waiting." |
+  | A plan with only problem tracks, or with nothing on it, had `can_apply: false` and no `cannot_apply_because` | `cannot_apply_because` is "Nothing to apply: only problem tracks are left. Decide keep_entry or replace_entry for each." or "Nothing is waiting." (Since then: "The last check found nothing to add, remove or decide."; see round 10.) |
   | `apply_changes` on such a plan answered `applied: true` with nothing added or removed | It is refused (`isError`) with the same sentence and " Nothing was done." No service is asked |
   | The fields of a plan were listed in the `outputSchema` of five tools, which made `tools/list` 43 KB | Only `get_decisions` lists them. `check_sync`, `find_replacements`, `search_recordings` and `decide` name `plan_id` and a few fixed fields, allow the others, and say "The answer has the shape get_decisions documents." `set_rules` does the same with `get_rules`. An object inside a result no longer repeats `additionalProperties: false`, and the kinds of recording are explained once, by `get_rules`. `tools/list` is 26 KB |
   | `decisions[]` of an addition and of a problem track had one schema with all five decisions | Each has its own: three for an addition, two for a problem track |

@@ -518,3 +518,284 @@ test('Activity says "ready" only of what can be applied now', async () => {
     'Nothing applied: 1 ready for you to apply.',
   ])
 })
+
+// --- Round 11 --------------------------------------------------------------------
+
+for (const leading of ['apple', 'youtube'] as const)
+  for (const copies of [2, 3])
+    for (const replaced of Array.from({ length: copies }, (_, at) => `se${at + 2}`))
+      test(`one copy of a sharing track shares, whichever copy is replaced (${leading} leads, ${copies} copies, ${replaced} replaced)`, async () => {
+        const { from, to, factory } = await start(
+          leading,
+          [
+            track('a', 'Alpha', { entryId: 'se1', album: 'First' }),
+            // The same flagged recording, listed more than once.
+            ...Array.from({ length: copies }, (_, at) =>
+              track('l', 'Alpha', { entryId: `se${at + 2}`, ...hits }),
+            ),
+          ],
+          [track('d', 'Alpha', { entryId: 'de1', album: 'First' })],
+          {
+            source: [track('l2', 'Alpha', { album: 'Second' })],
+            destination: [track('d', 'Alpha', { album: 'First' })],
+          },
+        )
+        // A person chose "use the one that is there" for the flagged recording.
+        await saveMemory('pair', {
+          source: [],
+          destination: [],
+          links: { a: 'd', l: 'd' },
+          verdicts: {},
+          shared: ['l'],
+        })
+        const waiting = (plan: Plan) => plan.additions.map((match) => match.source.entryId)
+        const missing = async () =>
+          engine
+            .compare(await readMemory('pair'))
+            .rows.filter((row) => row.state === 'missing')
+            .map((row) => row.source?.entryId)
+        // The first copy shares the entry; every further one is still to add.
+        const others = Array.from({ length: copies - 1 }, (_, at) => `se${at + 3}`)
+        let plan = await engine.previewPair('pair', factory)
+        assert.deepEqual([waiting(plan), plan.unchanged], [others, 2])
+        assert.deepEqual(await missing(), others)
+        const result = await replace(factory, replaced, 'l2')
+        if (!from.canRemove) from.removeByHand(replaced)
+        plan = await engine.previewPair('pair', factory)
+        const memory = await readMemory('pair')
+        const added = from.records.find((item) => item.id === 'l2')!.entryId
+        // As many tracks wait as before: the entry is shared by one track, not two.
+        assert.equal(result.plan?.additions.length, copies - 1)
+        assert.deepEqual([plan.additions.length, plan.unchanged], [copies - 1, 2])
+        assert.deepEqual((await missing()).length, copies - 1)
+        if (replaced === 'se2') {
+          // The copy that shared hands the share on, and no other copy takes it.
+          assert.deepEqual([memory.shared, memory.links.l2], [['l2'], 'd'])
+          // The link went with it: a copy left behind must not take the entry from its owner.
+          assert.equal(memory.links.l, undefined)
+          assert.deepEqual(
+            engine
+              .compare(memory)
+              .rows.filter((row) => row.state === 'same')
+              .map((row) => row.source?.id),
+            ['a', 'l2'],
+          )
+          assert.deepEqual(waiting(plan), others)
+        } else {
+          // A copy that was not there yet is replaced by a track that is not there yet.
+          assert.deepEqual([memory.shared, memory.links.l2], [['l'], undefined])
+          assert.deepEqual(
+            [...waiting(plan)].sort(),
+            [...others.filter((entryId) => entryId !== replaced), added].sort(),
+          )
+        }
+        assert.deepEqual(ids(to.records), ['d'])
+        assert.deepEqual(to.writes, [])
+      })
+
+test('a dead entry nobody can name is not offered its own recording, nor shown to the decision model', async () => {
+  const { DEFAULT_RULES } = await import('../lib/bridge/rules.ts')
+  const dead = { id: 'dead', title: 'Deleted video', artist: '', entryId: 'de0', unavailable: true }
+  const { from, to, factory } = await start(
+    'apple',
+    [track('s1', 'Alpha', { entryId: 'se1' })],
+    [dead, track('d1', 'Alpha', { entryId: 'de1' })],
+    // The catalogue still lists the recording under its id.
+    { destination: [track('dead', 'Gamma'), track('g1', 'Gamma')] },
+  )
+  let plan = await engine.previewPair('pair', factory)
+  const issue = () => plan.issues!.find((item) => item.entryId === 'de0')!
+  assert.deepEqual([issue().was, issue().now, issue().recordingId], [undefined, undefined, 'dead'])
+  plan = await engine.findReplacements(plan.id, issue().id, factory, 'Gamma')
+  assert.deepEqual(ids(issue().candidates), ['g1'])
+  // The next check lists what was found, and still leaves the entry's own recording out.
+  const memory = await readMemory('pair')
+  memory.searches!['issue:destination:entry:de0'].candidates.unshift(track('dead', 'Gamma'))
+  await saveMemory('pair', memory)
+  plan = await engine.previewPair('pair', factory)
+  assert.deepEqual(ids(issue().candidates), ['g1'])
+  // With a decision model switched on, it is asked about tracks it can be
+  // told the name of. This entry has candidates and no name.
+  const asked: Array<Track | undefined> = []
+  const checked = await engine.analyse(pairOf('apple'), from, to, {
+    memory: await readMemory('pair'),
+    rules: DEFAULT_RULES,
+    ai: {
+      enabled: true,
+      preset: 'openrouter',
+      baseUrl: 'https://llm.example/v1',
+      model: 'm',
+      apiKey: 'k',
+    },
+    verify: async (items) => {
+      asked.push(...items.map((item) => item.track))
+      return items.map(() => undefined)
+    },
+  })
+  const listed = checked.plan.issues!.filter((item) => !item.was && !item.now)
+  assert.deepEqual(
+    listed.map((item) => ids(item.candidates)),
+    [['g1']],
+  )
+  assert.ok(asked.length > 0, 'the model was not asked about anything')
+  assert.deepEqual(
+    asked.filter((item) => !item?.title || item.id === 'dead'),
+    [],
+  )
+})
+
+test('a dead entry nobody can name that comes back under another entry id is one problem, with nothing remembered for it', async () => {
+  const dead = (entryId: string) => ({
+    id: 'dead',
+    title: 'Deleted video',
+    artist: '',
+    entryId,
+    unavailable: true,
+  })
+  const { to, factory } = await start(
+    'youtube',
+    [track('s1', 'Alpha', { entryId: 'se1' })],
+    [dead('de0'), track('d1', 'Alpha', { entryId: 'de1' })],
+    { destination: [track('g1', 'Gamma')] },
+    { mode: 'add', auto: 'all' },
+  )
+  let plan = await engine.previewPair('pair', factory)
+  const problems = () => plan.issues!.map((item) => [item.entryId, ids(item.candidates)])
+  plan = await engine.findReplacements(plan.id, plan.issues![0].id, factory, 'Gamma')
+  assert.deepEqual(problems(), [['de0', ['g1']]])
+  // The service lists the same dead entry under a new entry id.
+  to.records[0] = dead('de9')
+  plan = await engine.previewPair('pair', factory)
+  assert.deepEqual(problems(), [['de9', []]])
+  assert.deepEqual(plan.issues![0].searched, undefined)
+  assert.deepEqual([plan.additions, plan.removals, plan.unchanged], [[], [], 1])
+  // What was found for the old entry id is not kept for an entry that is gone.
+  assert.deepEqual(Object.keys((await readMemory('pair')).searches || {}), [])
+  // A kept entry is kept under its entry id, so this one is asked about again.
+  plan = await engine.keepIssue(plan.id, plan.issues![0].id)
+  assert.deepEqual(plan.issues, [])
+  to.records[0] = dead('de10')
+  plan = await engine.previewPair('pair', factory)
+  assert.deepEqual(problems(), [['de10', []]])
+  for (let run = 0; run < 3; run++) await engine.runScheduled('pair', factory)
+  assert.deepEqual(to.writes, [])
+})
+
+test('a share is forgotten once its track is off the leading playlist and its entry is gone', async () => {
+  const source = [
+    track('a', 'Alpha', { entryId: 'se1', album: 'First' }),
+    track('l', 'Alpha', { entryId: 'se2', album: 'Second' }),
+  ]
+  const { from, to, factory } = await start('youtube', source, [
+    track('d', 'Alpha', { entryId: 'de1', album: 'First' }),
+  ])
+  const remember = (shared: string[], links: Record<string, string>) =>
+    saveMemory('pair', { source: [], destination: [], links, verdicts: {}, shared })
+  // Away from the leading playlist, the share lasts as long as the entry does.
+  from.records = [source[0]]
+  await remember(['l'], { a: 'd', l: 'd' })
+  await engine.previewPair('pair', factory)
+  assert.deepEqual((await readMemory('pair')).shared, ['l'])
+  // The entry gone as well, nothing is left to share.
+  to.records = []
+  await engine.previewPair('pair', factory)
+  assert.equal((await readMemory('pair')).shared, undefined)
+  // Nor is a share kept that is linked to nothing, or to a recording that is not there.
+  to.records = [track('d', 'Alpha', { entryId: 'de1', album: 'First' })]
+  for (const links of [{ a: 'd' }, { a: 'd', l: 'gone' }] as Array<Record<string, string>>) {
+    await remember(['l'], links)
+    await engine.previewPair('pair', factory)
+    assert.equal((await readMemory('pair')).shared, undefined)
+  }
+})
+
+test('a recording chosen for one copy of a track is chosen for every copy', async () => {
+  const zeta = (id: string, extra: Partial<Track> = {}) =>
+    track(id, 'Zeta', { isrc: `ISRC-${id.slice(1)}`, ...extra })
+  const { to, factory } = await start(
+    'youtube',
+    [zeta('s1', { entryId: 'se1' }), zeta('s1', { entryId: 'se2' })],
+    [],
+    { destination: [zeta('d1', { releaseDate: '1991' }), zeta('d2', { releaseDate: '1992' })] },
+    { mode: 'mirror', auto: 'all' },
+  )
+  let plan = await engine.previewPair('pair', factory)
+  const targets = () => plan.additions.map((match) => match.target?.id)
+  assert.deepEqual(targets(), ['d1', 'd1'])
+  // The choice is kept for the recording, so both copies use it: applied as
+  // it was, one copy's entry would be removed again by the next run.
+  plan = await engine.resolveMatch(plan.id, 's1', 'd2', 1)
+  assert.deepEqual(targets(), ['d2', 'd2'])
+  await engine.applyPlan(plan.id, factory)
+  for (let run = 0; run < 3; run++) await engine.runScheduled('pair', factory)
+  assert.deepEqual(to.writes, ['add d2', 'add d2'])
+  plan = await engine.previewPair('pair', factory)
+  assert.deepEqual([plan.additions, plan.removals, plan.unchanged], [[], [], 2])
+})
+
+test('a track takes the entry it is linked to before a lookalike further up does', async () => {
+  const { to, factory } = await start(
+    'youtube',
+    [
+      track('s1', 'Gamma', { entryId: 'se1', album: 'First' }),
+      track('s2', 'Gamma', { entryId: 'se2', album: 'Second' }),
+    ],
+    [track('d2', 'Gamma', { entryId: 'de1', album: 'Second' })],
+    { destination: [track('d1', 'Gamma', { album: 'First' })] },
+    { mode: 'add', auto: 'all' },
+  )
+  // s1 waits for a recording that is not in the playlist; s2 has its entry.
+  await saveMemory('pair', {
+    source: [],
+    destination: [],
+    links: { s1: 'd1', s2: 'd2' },
+    verdicts: {},
+  })
+  const plan = await engine.previewPair('pair', factory)
+  assert.deepEqual(
+    plan.additions.map((match) => [match.source.entryId, match.target?.id]),
+    [['se1', 'd1']],
+  )
+  assert.deepEqual(
+    engine.compare(await readMemory('pair')).rows.map((row) => [row.source?.entryId, row.state]),
+    [
+      ['se1', 'missing'],
+      ['se2', 'same'],
+    ],
+  )
+  for (let run = 0; run < 3; run++) await engine.runScheduled('pair', factory)
+  assert.deepEqual(to.writes, ['add d1'])
+})
+
+test('choosing the shared recording for a second copy of a sharing track leaves it to be added', async () => {
+  const { to, factory } = await start(
+    'youtube',
+    [
+      track('s2', 'Alpha', { entryId: 'se1', album: 'First' }),
+      track('s1', 'Alpha', { entryId: 'se2' }),
+      track('s1', 'Alpha', { entryId: 'se3' }),
+    ],
+    [track('d2', 'Alpha', { entryId: 'de1', album: 'First' })],
+    { destination: [track('d2', 'Alpha', { album: 'First' })] },
+  )
+  await saveMemory('pair', {
+    source: [],
+    destination: [],
+    links: { s1: 'd2', s2: 'd2' },
+    verdicts: {},
+    shared: ['s1'],
+  })
+  let plan = await engine.previewPair('pair', factory)
+  assert.deepEqual([plan.additions.length, plan.unchanged], [1, 2])
+  // The entry is shared by one copy already; the other is not there, whatever is chosen for it.
+  plan = await engine.resolveMatch(plan.id, 's1', 'd2')
+  assert.deepEqual(
+    [plan.additions.map((match) => [match.source.entryId, match.target?.id]), plan.unchanged],
+    [[['se3', 'd2']], 2],
+  )
+  const compared = engine.compare(await readMemory('pair'))
+  assert.deepEqual([compared.missing, (await readMemory('pair')).shared], [1, ['s1']])
+  await engine.applyPlan(plan.id, factory)
+  plan = await engine.previewPair('pair', factory)
+  assert.deepEqual([plan.additions, plan.unchanged, to.writes], [[], 3, ['add d2']])
+})

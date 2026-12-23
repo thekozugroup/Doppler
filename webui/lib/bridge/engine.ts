@@ -129,13 +129,26 @@ function align(
   // One share is one track: a second copy of it on the leading playlist
   // needs an entry of its own.
   const sharers = new Set<string>()
+  const entryOf = (index: number) => {
+    const linked = links[source[index].id]
+    return linked
+      ? destination.findIndex((candidate, place) => !taken.has(place) && candidate.id === linked)
+      : -1
+  }
+  // What is known goes before what looks alike: a track takes the entry it is
+  // linked to before a track further up takes that entry for its metadata.
+  for (const index of places.filter((at) => !sharing(at))) {
+    const at = entryOf(index)
+    if (at < 0) continue
+    taken.add(at)
+    own[index] = at
+  }
   for (const index of [...places.filter((at) => !sharing(at)), ...places.filter(sharing)]) {
+    if (own[index] !== undefined) continue
     const track = source[index]
     const linked = links[track.id]
     // The linked recording goes before a metadata lookalike further up.
-    let at = linked
-      ? destination.findIndex((candidate, place) => !taken.has(place) && candidate.id === linked)
-      : -1
+    let at = entryOf(index)
     if (at < 0)
       at = destination.findIndex(
         (candidate, place) => !taken.has(place) && sameTrack(track, candidate),
@@ -351,6 +364,7 @@ export async function analyse(
             position,
             entryId: track.entryId,
             was,
+            ...(was ? {} : { recordingId: track.id }),
             candidates: [],
           })
         if (!was && side === 'source') unidentified++
@@ -708,20 +722,22 @@ function overruled(track: Track, verdict: Verdict, rules: Rules): Verdict {
 /** Order the recordings found for a flagged entry, and name the one the checks would use. */
 function rankReplacements(issue: Issue, found: Track[], rules: Rules, keep: Track[] = []): void {
   const wanted = issue.was || issue.now
-  if (!wanted) {
-    // Nothing to rank against: the recordings are listed as they were found.
-    issue.candidates = [
-      ...new Map([...keep, ...found].map((track) => [track.id, track])).values(),
-    ].slice(0, MAX_CANDIDATES)
-    issue.searched = true
-    return
-  }
   // The entry's own recording is no replacement for it: the one it holds
-  // now, or the one the service withdrew.
-  const own = new Set([issue.now?.id, issue.kind === 'unavailable' ? issue.was?.id : undefined])
+  // now, or the one the service withdrew, also where nobody can name it.
+  const own = new Set([
+    issue.now?.id,
+    issue.kind === 'unavailable' ? issue.was?.id : undefined,
+    issue.recordingId,
+  ])
   const pool = [...new Map([...keep, ...found].map((track) => [track.id, track])).values()].filter(
     (track) => !own.has(track.id),
   )
+  if (!wanted) {
+    // Nothing to rank against: the recordings are listed as they were found.
+    issue.candidates = pool.slice(0, MAX_CANDIDATES)
+    issue.searched = true
+    return
+  }
   // The entry may be flagged for being "(Live)" or a remix. Its replacement
   // then carries the plain title, and is by definition another recording.
   const plain = plainTitle(wanted.title)
@@ -903,14 +919,30 @@ export async function resolveMatch(
     const match = plan.additions[addition(plan, sourceId, index)]
     const target = match.candidates.find((candidate) => candidate.id === targetId)
     if (!target) throw new Refusal('Choose a recording from the search results.')
-    match.target = target
-    delete match.reason
-    // A person's choice replaces any earlier verdict; the rules still apply
-    // to the new recording, and choosing it does not accept a flagged one.
-    match.verdict = pair.eraCheck === false ? undefined : ruleVerdict(target, await readRules())
-    delete match.pickedByModel
+    // The choice is remembered for the recording, so it holds for every copy
+    // of it that waits to be added, as the next check would list them.
+    const verdict = pair.eraCheck === false ? undefined : ruleVerdict(target, await readRules())
+    for (const copy of plan.additions) {
+      if (copy !== match && copy.source.id !== sourceId) continue
+      const same = copy === match ? target : copy.candidates.find((item) => item.id === targetId)
+      if (!same) continue
+      copy.target = same
+      delete copy.reason
+      // A person's choice replaces any earlier verdict; the rules still apply
+      // to the new recording, and choosing it does not accept a flagged one.
+      copy.verdict = verdict && { ...verdict }
+      delete copy.pickedByModel
+    }
     const memory = await readMemory(pair.id)
     const shared = sharedIn(memory)
+    // Only one copy of a track shares an entry (see `align`). Where a copy
+    // that is not waiting already shares this one, the copy chosen for is a
+    // further one, and still has to be added.
+    const copies = (tracks: Track[]) => tracks.filter((track) => track.id === sourceId).length
+    const sharedAlready =
+      shared.has(sourceId) &&
+      memory.links[sourceId] === targetId &&
+      copies(memory.source) > copies(plan.additions.map((item) => item.source))
     shared.delete(sourceId)
     const existing = plan.unmatchedDestination.findIndex((track) => track.id === targetId)
     if (existing >= 0) {
@@ -933,8 +965,10 @@ export async function resolveMatch(
       )
       if (there) {
         shared.add(sourceId)
-        plan.additions = plan.additions.filter((item) => item !== match)
-        plan.unchanged++
+        if (!sharedAlready) {
+          plan.additions = plan.additions.filter((item) => item !== match)
+          plan.unchanged++
+        }
       }
     }
     memory.links[sourceId] = targetId
@@ -1290,19 +1324,35 @@ async function rememberReplacement(
     for (const id of counterparts.slice(taken ? 0 : 1)) shared.add(id)
     setShared(memory, shared)
   } else {
-    const at = own[live.indexOf(position)]
-    const counterpart = at === undefined ? memory.links[old?.id || ''] : memory.destination[at].id
+    const place = live.indexOf(position)
+    const at = own[place]
+    // Only one copy of a sharing track shares (see `align`). The replaced
+    // entry is that copy, or a further one that is not on the other playlist
+    // yet: what takes the place of the latter is not there either.
+    const sharing = also[place] !== undefined
+    const further = at === undefined && !sharing && !!old && shared.has(old.id)
+    const counterpart = further
+      ? undefined
+      : at === undefined
+        ? memory.links[old?.id || '']
+        : memory.destination[at].id
     // A recording that was already in the playlist keeps the counterpart it has.
     const mine = existingAt === undefined ? undefined : own[live.indexOf(existingAt)]
     if (counterpart && mine === undefined) {
       memory.links[target.id] = counterpart
-      // A track that shared its entry hands the share on with the link. A
-      // second copy of it that stays on the playlist keeps sharing.
-      if (old && shared.has(old.id)) {
-        const copy = memory.source.some((track, at) => at !== position && track.id === old.id)
-        if (!copy) shared.delete(old.id)
+      // The copy that shared its entry hands the share on with the link. Any
+      // other copy of it was not sharing, and does not start to.
+      if (old && sharing) {
+        shared.delete(old.id)
         shared.add(target.id)
         setShared(memory, shared)
+        // The link went with the share. A further copy keeps it only where
+        // one of them has an entry of its own under it.
+        const owns = live.some(
+          (index, at) =>
+            index !== position && memory.source[index].id === old.id && own[at] !== undefined,
+        )
+        if (!owns) delete memory.links[old.id]
       }
     }
   }
