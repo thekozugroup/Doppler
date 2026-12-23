@@ -182,7 +182,13 @@ test('what is waiting is said in one vocabulary', () => {
     removals: [track('y9')],
     issues: [issue],
   })
-  assert.equal(waitingLabel(mixed), '2 to decide · 3 ready to apply')
+  // Apply is unavailable while a track to add is undecided: what is ready waits.
+  assert.equal(waitingLabel(mixed), '2 to decide · 3 waiting to apply')
+  // A problem track does not hold Apply back.
+  assert.equal(
+    waitingLabel(plan({ additions: [ready], issues: [issue] })),
+    '1 to decide · 1 ready to apply',
+  )
   assert.deepEqual(readyToApply(mixed), { additions: 2, removals: 1 })
   assert.equal(applyLabel(mixed), 'Apply 2 additions and 1 removal')
   // A part that is zero is left out.

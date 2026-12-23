@@ -439,11 +439,11 @@ export function AgentsGroup({
             )}
           </p>
         </div>
-        {/* Always there and as wide as the word, so the button does not move when it shows. Below 22rem there is no room to keep for it: the button's own label changes instead. */}
+        {/* Always there and as wide as the word, so the button does not move when it shows. Below 23.75rem (380 px) there is no room to keep for it: the button's own label changes instead. */}
         <span
           aria-hidden="true"
           className={cn(
-            'text-footnote text-muted-foreground max-[22rem]:hidden',
+            'text-footnote text-muted-foreground max-[23.75rem]:hidden',
             !copied && 'invisible',
           )}
         >
@@ -455,8 +455,6 @@ export function AgentsGroup({
         <Button
           variant="ghost"
           size="sm"
-          // The name stays what the button does; that it was done is announced beside it.
-          aria-label="Copy MCP address"
           onClick={() => {
             void navigator.clipboard?.writeText(address).then(() => {
               setCopied(true)
@@ -464,12 +462,14 @@ export function AgentsGroup({
             })
           }}
         >
-          <span className="max-[22rem]:hidden">Copy</span>
+          {/* No aria-label: the name is the word that shows plus " MCP address", so the two always agree. A hidden or invisible word is left out of the name. */}
+          <span className="max-[23.75rem]:hidden">Copy</span>
           {/* Both words share one cell, so the button is as wide as the longer one and does not change size. */}
-          <span className="inline-grid justify-items-center min-[22rem]:hidden">
+          <span className="inline-grid justify-items-center min-[23.75rem]:hidden">
             <span className={cn('col-start-1 row-start-1', copied && 'invisible')}>Copy</span>
             <span className={cn('col-start-1 row-start-1', !copied && 'invisible')}>Copied</span>
           </span>
+          <span className="sr-only"> MCP address</span>
         </Button>
       </div>
       {loadError && quiet ? null : loadError ? (

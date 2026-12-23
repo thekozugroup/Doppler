@@ -93,14 +93,18 @@ export function readyToApply(plan?: Plan): { additions: number; removals: number
   }
 }
 
-/** The one line that says what is waiting: "4 to decide · 2 ready to apply". Empty when nothing is. */
+/** The one line that says what is waiting: "4 to decide · 2 waiting to apply", or "2 ready to apply". Empty when nothing is. */
 export function waitingLabel(plan?: Plan): string {
   const ready = readyToApply(plan)
   const decide = toDecide(plan)
   const byHand = removalsByHand(plan) ? plan!.removals.length : 0
+  const apply = ready.additions + ready.removals
+  // Apply is unavailable while a track to add is undecided, so what is ready
+  // then waits. A problem track does not hold it back.
+  const held = plan?.state === 'pending' && plan.additions.some((match) => !additionReady(match))
   return [
     decide ? `${decide} to decide` : '',
-    ready.additions + ready.removals ? `${ready.additions + ready.removals} ready to apply` : '',
+    apply ? `${apply} ${held ? 'waiting' : 'ready'} to apply` : '',
     byHand ? `${byHand} to remove yourself` : '',
   ]
     .filter(Boolean)
@@ -116,6 +120,9 @@ export function applyLabel(plan?: Plan): string {
   ].filter(Boolean)
   return parts.length ? `Apply ${parts.join(' and ')}` : 'Apply'
 }
+
+/** The status of a sync whose last check was made under other library rules. */
+export const RULES_CHANGED_LABEL = 'Rules changed · check again'
 
 export interface EntryStatus {
   /** One of the `status-*` classes, or empty for no colour. */
@@ -157,6 +164,8 @@ export function entryStatus(entry: Entry, downloaderOffline = false): EntryStatu
   if (playlist?.status === 'partial')
     return { tone: '', label: 'Some tracks missing', attention: false }
   if (pair && !pair.checkedAt) return { tone: '', label: 'Not checked yet', attention: false }
+  // The last check was made under other rules, so it no longer says "in sync".
+  if (pair?.stale === 'rules') return { tone: '', label: RULES_CHANGED_LABEL, attention: false }
   if (pair && !pair.enabled) return { tone: '', label: 'Hourly checks paused', attention: false }
   if (!pair && playlist?.status === 'idle')
     return { tone: '', label: 'Waiting for first download', attention: false }

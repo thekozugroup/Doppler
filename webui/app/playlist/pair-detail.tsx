@@ -561,9 +561,17 @@ export function PairDetail({
                   const service = providerName(
                     issue.side === 'source' ? pair.source : otherProvider(pair.source),
                   )
+                  // On the playlist copied from the old track is not listed, so the note names it.
+                  const title = issue.now?.title ?? issue.was?.title
+                  const old =
+                    issue.side === 'source'
+                      ? title
+                        ? `Remove “${title}” yourself in ${service}.`
+                        : `Remove the old track yourself in ${service}.`
+                      : `Remove the old track yourself in ${service}. It is listed below.`
                   setNote(
                     result.manualRemoval
-                      ? `${kept ? 'Kept the recording already in the playlist' : 'Replacement added'}. Remove the old track yourself in ${service}.${issue.side === 'source' ? '' : ' It is listed below.'}`
+                      ? `${kept ? 'Kept the recording already in the playlist' : 'Replacement added'}. ${old}`
                       : kept
                         ? 'Kept the recording already in the playlist and removed the old one.'
                         : 'Track replaced.',

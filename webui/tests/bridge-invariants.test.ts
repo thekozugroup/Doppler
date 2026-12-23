@@ -1,0 +1,287 @@
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import type { Pair, Plan, Track } from '../lib/bridge/types.ts'
+import type { MusicProvider } from '../lib/bridge/providers.ts'
+import type { Memory } from '../lib/bridge/storage.ts'
+
+/*
+ * The one rule every reading of a pair follows, held over random playlists:
+ * what a check counts as there is what the comparison shows as there, a
+ * check of playlists that did not change proposes nothing new, and nothing
+ * but a replacement a person asked for ever writes to the leading playlist.
+ */
+const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gamdl-invariants-'))
+process.env.CONFIG_DIR = directory
+process.env.NODE_ENV = 'test'
+const engine = await import('../lib/bridge/engine.ts')
+const { normalize } = await import('../lib/bridge/matching.ts')
+const { readMemory, readState, saveState } = await import('../lib/bridge/storage.ts')
+after(() => fs.rm(directory, { recursive: true, force: true }))
+
+/** A small deterministic generator (mulberry32), so a failure names a seed that repeats it. */
+function random(seed: number) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** A service held in memory. Like Apple Music, one that cannot remove adds at the end only. */
+class Service implements MusicProvider {
+  records: Track[]
+  catalog: Track[]
+  canRemove: boolean
+  freeSearch: boolean
+  writes: string[] = []
+  private made = 0
+  constructor(records: Track[], catalog: Track[], canRemove: boolean) {
+    this.records = records
+    this.catalog = catalog
+    this.canRemove = canRemove
+    this.freeSearch = !canRemove
+  }
+  async listPlaylists() {
+    return []
+  }
+  async tracks() {
+    return this.records.map((item) => ({ ...item }))
+  }
+  async search(wanted: Track) {
+    return this.catalog
+      .filter((item) => normalize(item.title) === normalize(wanted.title))
+      .map((item) => ({ ...item }))
+  }
+  async searchText() {
+    return []
+  }
+  async add(_id: string, target: Track, position?: number) {
+    this.writes.push(`add ${target.id}`)
+    const entry = { ...target, entryId: `new${++this.made}-${target.id}` }
+    if (position === undefined || !this.canRemove) this.records.push(entry)
+    else this.records.splice(position, 0, entry)
+  }
+  async remove(_id: string, target: Track) {
+    assert.ok(this.canRemove, 'a removal was sent to a service that cannot remove')
+    this.writes.push(`remove ${target.entryId}`)
+    this.records = this.records.filter((item) => item.entryId !== target.entryId)
+  }
+}
+
+// Seven songs, two recordings of each on either service. They are told apart
+// by album; one song has two recordings nothing tells apart, so it waits for
+// a decision; one is a compilation, which the library rules flag; one reads
+// under a video title in the playlist; one carries a recording code.
+const SONGS = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Alpha (Live)', 'Zeta']
+const sourcePool: Track[] = []
+const destinationPool: Track[] = []
+SONGS.forEach((title, song) => {
+  for (const copy of [1, 2]) {
+    const isrc = title === 'Zeta' ? { isrc: `ISRCZ${copy}` } : {}
+    sourcePool.push({
+      id: `s${song}${copy}`,
+      title,
+      artist: 'Artist',
+      duration: 200,
+      album: `Album${copy}`,
+      ...isrc,
+    })
+    destinationPool.push({
+      id: `d${song}${copy}`,
+      title,
+      artist: 'Artist',
+      duration: 200,
+      album: song === 2 && copy === 2 ? 'Greatest Hits' : `Album${copy}`,
+      ...(song === 1 ? {} : { releaseDate: String(1990 + copy) }),
+      ...(song === 2 && copy === 2 ? { compilation: true } : {}),
+      ...isrc,
+    })
+  }
+})
+const AS_LISTED: Record<string, Partial<Track>> = {
+  d41: { title: 'Epsilon Official Vid 4K', artist: 'SomeVEVO' },
+}
+
+interface World {
+  pair: Pair
+  source: Service
+  destination: Service
+  pick: <T>(items: T[]) => T
+  int: (below: number) => number
+  chance: () => number
+  entry: (track: Track, side: 's' | 'd') => Track
+}
+function world(seed: number): World {
+  const chance = random(seed * 7919 + 13)
+  const int = (below: number) => Math.floor(chance() * below)
+  const pick = <T>(items: T[]) => items[int(items.length)]
+  let entries = 0
+  const entry = (track: Track, side: 's' | 'd'): Track => ({
+    ...track,
+    ...(side === 'd' ? AS_LISTED[track.id] : {}),
+    entryId: `${side}e${++entries}`,
+  })
+  const appleLeads = chance() < 0.5
+  const pair: Pair = {
+    id: 'pair',
+    name: 'Mix',
+    source: appleLeads ? 'apple' : 'youtube',
+    sourceId: 'source',
+    destinationId: 'destination',
+    sourceName: 'Mix',
+    destinationName: 'Mix',
+    mode: pick(['mirror', 'add'] as const),
+    interval: 3600,
+    enabled: true,
+    auto: pick([undefined, 'additions', 'all'] as const),
+  }
+  const source = new Service(
+    Array.from({ length: int(6) }, () => entry(pick(sourcePool), 's')),
+    sourcePool,
+    !appleLeads,
+  )
+  const destination = new Service(
+    Array.from({ length: int(6) }, () => entry(pick(destinationPool), 'd')),
+    destinationPool,
+    appleLeads,
+  )
+  return { pair, source, destination, pick, int, chance, entry }
+}
+/** What a person does in a service's own app: remove, add, move, add a second copy, or the service withdraws. */
+function change(w: World): void {
+  const onSource = w.chance() < 0.5
+  const service = onSource ? w.source : w.destination
+  const side = onSource ? 's' : 'd'
+  const { records } = service
+  const kind = w.int(5)
+  if (kind === 0 && records.length) records.splice(w.int(records.length), 1)
+  else if (kind === 1)
+    records.splice(
+      w.int(records.length + 1),
+      0,
+      w.entry(w.pick(onSource ? sourcePool : destinationPool), side),
+    )
+  else if (kind === 2 && records.length > 1) {
+    const a = w.int(records.length)
+    const b = w.int(records.length)
+    ;[records[a], records[b]] = [records[b], records[a]]
+  } else if (kind === 3 && records.length)
+    records.splice(w.int(records.length + 1), 0, w.entry(w.pick(records), side))
+  else if (records.length) {
+    const at = w.int(records.length)
+    const track = records[at]
+    records[at] =
+      w.chance() < 0.5
+        ? { ...track, unavailable: true }
+        : {
+            id: track.id,
+            title: 'Deleted video',
+            artist: '',
+            entryId: track.entryId,
+            unavailable: true,
+          }
+  }
+}
+
+const sorted = (ids: Array<string | undefined>) => [...ids].sort()
+/** The check and the comparison say the same about which tracks are on both playlists. */
+function agree(plan: Plan, memory: Memory, about: string): void {
+  const rows = engine.compare(memory).rows.filter((row) => row.source)
+  assert.deepEqual(
+    sorted(plan.additions.map((match) => match.source.id)),
+    sorted(rows.filter((row) => row.state === 'missing').map((row) => row.source?.id)),
+    `${about}: the tracks to add are the tracks the comparison shows as missing`,
+  )
+  assert.equal(
+    plan.unchanged,
+    rows.filter((row) => row.state !== 'missing').length,
+    `${about}: the tracks counted as there are the ones the comparison shows on both`,
+  )
+}
+const additionIds = (plan: Plan) => sorted(plan.additions.map((match) => match.source.id))
+
+test('over random playlists, a check and the comparison agree, and a second check proposes nothing new', async () => {
+  const seen = { additions: 0, unchanged: 0 }
+  for (let seed = 0; seed < 300; seed++) {
+    const w = world(seed)
+    let memory: Memory | undefined
+    for (let step = 0; step < 5; step++) {
+      const about = `seed ${seed}, step ${step}`
+      const first = await engine.analyse(w.pair, w.source, w.destination, { memory })
+      agree(first.plan, first.memory, about)
+      seen.additions += first.plan.additions.length
+      seen.unchanged += first.plan.unchanged
+      // The same playlists read again: nothing new, and nothing searched twice.
+      const second = await engine.analyse(w.pair, w.source, w.destination, {
+        memory: first.memory,
+      })
+      agree(second.plan, second.memory, `${about}, read again`)
+      assert.deepEqual(additionIds(second.plan), additionIds(first.plan), about)
+      assert.equal(second.plan.unchanged, first.plan.unchanged, about)
+      memory = second.memory
+      change(w)
+      if (w.chance() < 0.5) change(w)
+    }
+    assert.deepEqual(w.source.writes, [], `seed ${seed}`)
+    assert.deepEqual(w.destination.writes, [], `seed ${seed}`)
+  }
+  // The playlists were not empty ones that agree about nothing.
+  assert.ok(seen.additions > 500 && seen.unchanged > 500, JSON.stringify(seen))
+})
+
+test('over random playlists, applying never writes to the leading playlist, and what was added is not proposed again', async () => {
+  const seen = { added: 0, shared: 0 }
+  for (let seed = 1000; seed < 1024; seed++) {
+    const w = world(seed)
+    const factory = async (provider: string) =>
+      provider === w.pair.source ? w.source : w.destination
+    await fs.rm(path.join(directory, 'bridge'), { recursive: true, force: true })
+    await saveState({ pairs: [w.pair], plans: [], events: [] })
+    for (let step = 0; step < 2; step++) {
+      const about = `seed ${seed}, step ${step}`
+      let plan = await engine.previewPair(w.pair.id, factory)
+      agree(plan, await readMemory(w.pair.id), about)
+      // A person chooses a recording, which may be one that is already there.
+      const open = plan.additions.filter((match) => match.candidates.length)
+      if (open.length && w.chance() < 0.5) {
+        const match = w.pick(open)
+        plan = await engine.resolveMatch(plan.id, match.source.id, w.pick(match.candidates).id)
+        const memory = await readMemory(w.pair.id)
+        agree(plan, memory, `${about}, after choosing a recording`)
+        seen.shared += memory.shared?.length || 0
+      }
+      // By hand, by the watcher, or not at all.
+      const how = w.int(3)
+      const applied =
+        how === 0
+          ? await engine.applyPlan(plan.id, factory).catch(() => null)
+          : how === 1
+            ? await engine.applyPlan(plan.id, factory, { auto: true }).catch(() => null)
+            : null
+      seen.added += applied?.added || 0
+      // The playlists as they are now, checked twice.
+      const left = (await readState()).plans[0]
+      plan = await engine.previewPair(w.pair.id, factory)
+      agree(plan, await readMemory(w.pair.id), `${about}, after applying`)
+      if (applied && left)
+        // Every track still to add was already waiting: none came back.
+        assert.deepEqual(additionIds(plan), additionIds(left), about)
+      const again = await engine.previewPair(w.pair.id, factory)
+      assert.deepEqual(additionIds(again), additionIds(plan), about)
+      change(w)
+    }
+    // Left alone, an automatic sync stops writing after its first run.
+    await engine.runScheduled(w.pair.id, factory).catch(() => undefined)
+    const settled = w.destination.writes.length
+    for (let run = 0; run < 2; run++)
+      await engine.runScheduled(w.pair.id, factory).catch(() => undefined)
+    assert.equal(w.destination.writes.length, settled, `seed ${seed}: a later run wrote again`)
+    assert.deepEqual(w.source.writes, [], `seed ${seed}`)
+  }
+  assert.ok(seen.added > 20 && seen.shared > 0, JSON.stringify(seen))
+})

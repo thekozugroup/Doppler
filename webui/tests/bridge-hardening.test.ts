@@ -2067,13 +2067,13 @@ test('a recording that cannot be the replacement is refused before anything is w
   // The entry itself.
   await assert.rejects(
     offer(plan.id, 'd1', [track('a', 'Alpha', hits)]),
-    /^Error: That recording is the entry you are replacing\. Choose another recording\. Nothing was done\.$/,
+    /^Error: That recording is the entry being replaced\. Choose another recording\. Nothing was done\.$/,
   )
   plan = (await offer(plan.id, 'd1', [track('a2', 'Alpha', first)])).plan!
   // An old entry that waits to be removed by hand is not a recording to keep.
   await assert.rejects(
     offer(plan.id, 'd2', [track('a', 'Alpha', hits)]),
-    /^Error: That recording is an entry you already replaced, and it is still in the playlist\. Choose another recording\. Nothing was done\.$/,
+    /^Error: That recording is an entry that was already replaced and is still in the playlist\. Choose another recording\. Nothing was done\.$/,
   )
   assert.deepEqual(destination.added, [{ id: 'a2' }])
   assert.equal((await readState()).plans[0].id, plan.id)

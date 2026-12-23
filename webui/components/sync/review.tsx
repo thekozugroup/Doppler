@@ -553,6 +553,8 @@ export function Review({
     : aged
       ? 'These changes are more than 30 minutes old. Select Check now before applying.'
       : ''
+  // Whether the bar at the bottom reads "Remove the listed tracks in …, then select Check now."
+  const removeOnBar = ready && !recheckNote && undecided === 0 && byHand && !applying.additions
   // Problems do not hold Apply back. Undecided additions do.
   const later = issues.length
   // An action can remove the control that was used, or its whole row, taking
@@ -712,7 +714,9 @@ export function Review({
               {byHand ? (
                 <>
                   <span translate="no">{destination}</span> does not let apps remove playlist
-                  tracks. Remove them there, then select Check now.
+                  tracks.
+                  {/* The bar at the bottom says what to do, unless it has something else to say. */}
+                  {removeOnBar ? null : ' Remove them there, then select Check now.'}
                   {/* Only a track that left the other playlist is listed because of the sync mode. */}
                   {plan.removals.some((track) => !track.replaced)
                     ? ' To sync additions only, change this in Sync options.'

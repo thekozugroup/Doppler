@@ -132,7 +132,13 @@ other problem tracks keep their candidates and do not need a second search.
 | Case | What happens |
 | --- | --- |
 | For a track to add, you choose a recording that is already in the playlist as another track's counterpart | No second copy is added. The two tracks share that entry, and the comparison shows neither as missing |
-| The service's playlist read does not list a new replacement yet | For 10 minutes after any replacement the new recording is treated as present, on Apple Music and on YouTube Music, so an automatic sync cannot add it twice |
+| The service's playlist read does not list a new replacement yet | Until a read lists the new recording, for at most 10 minutes, it is treated as present, on Apple Music and on YouTube Music, so an automatic sync cannot add it twice |
+| On the playlist copied from, you replace a track that shares an entry with another track | The share is kept, so an automatic sync does not add the shared recording a second time |
+| You type a search for an entry whose recording is unknown, for example a deleted video | The search and its results are kept by the next check |
+| An entry was withdrawn | Its own recording is not offered as a replacement |
+| An automatic lookup on Apple Music found nothing | It is tried again after a day. Other search results are kept for a week |
+| The library rules changed after the last check | The synced playlist says so until it is checked again |
+| Decisions block **Apply** | The status reads "N waiting to apply", for example "5 to decide · 2 waiting to apply". It reads "N ready to apply" only when **Apply** can be pressed |
 
 **YouTube allowance.** Google gives each project 10,000 units a day and one
 search costs 100. The app counts what it uses (an estimate: it cannot see

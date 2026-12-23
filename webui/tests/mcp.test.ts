@@ -1765,7 +1765,7 @@ test('a plan that cannot be applied always says why, and apply_changes refuses i
     'Nothing to apply: only problem tracks are left. Decide keep_entry or replace_entry for each.'
   const cases: Array<[() => Plan, string]> = [
     [onlyProblems, ONLY],
-    [nothing, 'Nothing is waiting.'],
+    [nothing, 'The last check found nothing to add, remove or decide.'],
   ]
   for (const [make, reason] of cases) {
     const described = describePlan(pair(), make())
@@ -2077,6 +2077,8 @@ test('replace_entry with a recording already in the playlist keeps that entry an
     const answer = JSON.parse(result.content[0].text)
     assert.deepEqual([answer.replaced, answer.kept_existing], [true, true])
     assert.match(answer.remove_old_entry_by_hand, /^Apple Music does not let apps remove/)
+    // The old entry stays listed under removals, so the sentence for the other side is not said.
+    assert.doesNotMatch(answer.remove_old_entry_by_hand, /not listed again/)
     // Nothing was written to the playlist.
     assert.deepEqual(
       apple['p.1'].map((item) => item.id),
@@ -2102,4 +2104,299 @@ test('replace_entry with a recording already in the playlist keeps that entry an
     assert.match(refusal.content[0].text, /^Apple Music does not let apps remove playlist tracks\./)
     assert.match(refusal.content[0].text, / Nothing was done\.$/)
   })
+})
+
+// --- Round 10 -------------------------------------------------------------------
+
+test('after the rules change, a playlist is not called in sync until it is checked again', async () => {
+  const { entryStatus } = await import('../lib/entries.ts')
+  const RULES_CHANGED = 'The library rules changed since the last check. Call check_sync.'
+  const lists = { 'p.1': [song('1')], yt1: [song('1')] }
+  const checked = pair({ checkedAt: new Date().toISOString() })
+  const never = pair({ id: 'b', name: 'Never', sourceId: 'p.2', destinationId: 'yt2' })
+  const waiting = planOf({ additions: [{ source: song('2'), candidates: [] }] })
+  const read = async (name: string, args: Json = {}) =>
+    JSON.parse((await callTool(name, args)).content[0].text)
+  const rowOf = async (id: string) =>
+    (await read('list_playlists')).playlists.find((item: Json) => item.pair_id === id)
+  const issuesOf = async (id: string) =>
+    (await read('get_status')).issues.filter((item: Json) => item.pair_id === id)
+  const before = await readRules()
+  await saveState({ pairs: [checked, never], plans: [waiting], events: [] })
+  await allowWrites(async () => {
+    const change = { rules: { flag: { live: !before.flag.live } }, approved_by_user: true }
+    assert.notEqual((await callTool('set_rules', change)).isError, true)
+    // The changes that waited are gone, and nothing says the playlists are the same.
+    const state = await readState()
+    assert.deepEqual(state.plans, [])
+    assert.deepEqual(
+      state.pairs.map((item) => item.stale),
+      ['rules', undefined],
+    )
+    const decisions = await read('get_decisions', { pair_id: 'a' })
+    assert.deepEqual([decisions.plan_id, decisions.message], [null, RULES_CHANGED])
+    assert.deepEqual(
+      [(await rowOf('a')).status, (await rowOf('a')).needs_attention],
+      [RULES_CHANGED, false],
+    )
+    assert.deepEqual(
+      (await issuesOf('a')).map((item: Json) => [item.kind, item.actor, item.severity, item.next]),
+      [['rules_changed', 'agent', 'info', 'Call check_sync for this synced playlist.']],
+    )
+    assert.equal(
+      (await issuesOf('a'))[0].message,
+      'The library rules changed since “Radio” was last checked, so what that check found no longer holds.',
+    )
+    // The web UI says it in its own words.
+    const entry = { key: 'pair:a', href: '', name: 'Radio', pair: state.pairs[0] }
+    assert.deepEqual(entryStatus(entry), {
+      tone: '',
+      label: 'Rules changed · check again',
+      attention: false,
+    })
+    // A playlist that was never checked reads as before.
+    assert.equal((await rowOf('b')).status, 'Not checked yet')
+    assert.deepEqual(await issuesOf('b'), [])
+    // A failed check is the more pressing thing to say, and does not end the wait.
+    const failed = await callTool(
+      'check_sync',
+      { pair_id: 'a' },
+      services(lists, { reads: 'yt1' }).factory,
+    )
+    assert.equal(failed.isError, true)
+    assert.equal((await rowOf('a')).status, 'Last check failed')
+    assert.equal((await readState()).pairs[0].stale, 'rules')
+    // The next check that finishes ends it.
+    const plan = await callTool('check_sync', { pair_id: 'a' }, services(lists).factory)
+    assert.notEqual(plan.isError, true, plan.content[0].text)
+    assert.equal((await readState()).pairs[0].stale, undefined)
+    assert.equal((await rowOf('a')).status, 'In sync')
+    assert.deepEqual(await issuesOf('a'), [])
+    assert.equal(typeof (await read('get_decisions', { pair_id: 'a' })).plan_id, 'string')
+    await callTool('set_rules', {
+      rules: { flag: { live: before.flag.live } },
+      approved_by_user: true,
+    })
+  })
+  // Saved from the web UI, the rules do the same; an applied plan is kept, and its playlist marked.
+  await saveState({
+    pairs: [checked, never],
+    plans: [planOf({ state: 'applied' })],
+    events: [],
+  })
+  await saveRules(before)
+  const state = await readState()
+  assert.deepEqual(
+    [state.plans.length, state.pairs.map((item) => item.stale)],
+    [1, ['rules', undefined]],
+  )
+  assert.equal(
+    findIssues({ ...healthy, pairs: state.pairs, plans: state.plans })[0].kind,
+    'rules_changed',
+  )
+  // With no plan saved and no rules changed, nothing claims the playlists are the same.
+  await saveState({ pairs: [checked], plans: [], events: [] })
+  assert.equal(
+    (await read('get_decisions', { pair_id: 'a' })).message,
+    'Nothing is saved from the last check. Call check_sync.',
+  )
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('replace_entry on the Apple Music playlist that is copied from says the old entry is not listed again', async () => {
+  const lists = { 'p.1': [{ id: 'old', title: 'Other', artist: 'Someone' }], yt1: [song('1')] }
+  const plan = planOf({
+    sourceHash: fingerprint(lists['p.1']),
+    issues: [
+      {
+        id: 'i1',
+        side: 'source',
+        kind: 'changed',
+        position: 0,
+        was: song('1'),
+        now: lists['p.1'][0],
+        candidates: [song('1')],
+      },
+    ],
+  })
+  await saveState({ pairs: [pair()], plans: [plan], events: [] })
+  await allowWrites(async () => {
+    const result = await callTool(
+      'decide',
+      {
+        plan_id: 'plan',
+        decision: 'replace_entry',
+        issue_id: 'i1',
+        target_id: '1',
+        approved_by_user: true,
+      },
+      services(lists).factory,
+    )
+    assert.notEqual(result.isError, true, result.content[0].text)
+    const answer = JSON.parse(result.content[0].text)
+    assert.equal(
+      answer.remove_old_entry_by_hand,
+      'Apple Music does not let apps remove playlist tracks. Ask the person to remove the old track in Apple Music. It is not listed again: tell the person now.',
+    )
+    // The old entry is indeed nowhere in the plan that follows.
+    assert.deepEqual([answer.removals, answer.problems], [[], []])
+    assert.equal(fitsFull('decide', answer), null)
+  })
+})
+
+test('a candidate the library rules flag says why, as a search of the service does', async () => {
+  const rules = await readRules()
+  assert.equal(rules.flag.compilation, true)
+  const clean = { ...song('t1'), album: 'First' }
+  const flagged = { ...song('t2'), album: 'Greatest Hits', compilation: true }
+  const plan = planOf({
+    additions: [{ source: song('1'), target: clean, candidates: [clean, flagged] }],
+    issues: [
+      {
+        id: 'i1',
+        side: 'destination',
+        kind: 'not-original',
+        position: 0,
+        now: flagged,
+        candidates: [flagged, clean],
+      },
+    ],
+  })
+  await saveState({ pairs: [pair()], plans: [plan], events: [] })
+  const result = await callTool('get_decisions', { pair_id: 'a' })
+  const answer = JSON.parse(result.content[0].text)
+  const reasons = (list: Json[]) => list.map((item) => [item.id, item.rule_issues])
+  const [, why] = reasons(answer.additions[0].candidates)[1]
+  assert.ok(Array.isArray(why) && why.length > 0)
+  // Left out, not empty, for a recording the rules do not object to.
+  assert.deepEqual(reasons(answer.additions[0].candidates), [
+    ['t1', undefined],
+    ['t2', why],
+  ])
+  assert.deepEqual(reasons(answer.problems[0].candidates), [
+    ['t2', why],
+    ['t1', undefined],
+  ])
+  assert.equal('rule_issues' in answer.additions[0].candidates[0], false)
+  const schema = TOOLS.find((tool) => tool.name === 'get_decisions')!.outputSchema!
+  assert.equal(schemaProblem(schema, answer), null)
+  // The same strings search_service gives for the recording.
+  const { eraIssues } = await import('../lib/bridge/era.ts')
+  assert.deepEqual(why, eraIssues(flagged, rules))
+  // A sync whose rules check is off flags nothing.
+  await saveState({ pairs: [pair({ eraCheck: false })], plans: [plan], events: [] })
+  const off = JSON.parse((await callTool('get_decisions', { pair_id: 'a' })).content[0].text)
+  assert.deepEqual(reasons(off.additions[0].candidates), [
+    ['t1', undefined],
+    ['t2', undefined],
+  ])
+  assert.match(
+    TOOLS.find((tool) => tool.name === 'get_decisions')!.description,
+    /A candidate the library rules flag says why in rule_issues, under problems\[\] too\./,
+  )
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('a refusal says that nothing was done only when nothing was', async () => {
+  const { searchTimes, SEARCHES_PER_HOUR } = await import('../lib/mcp/tools.ts')
+  assert.equal(await errorOf('no_such_tool', {}), 'Unknown tool: no_such_tool. Nothing was done.')
+  // The hour's searches are used.
+  searchTimes.length = 0
+  while (searchTimes.length < SEARCHES_PER_HOUR) searchTimes.push(Date.now())
+  assert.match(
+    await errorOf('find_replacements', { plan_id: 'plan', issue_id: 'i1' }),
+    /^Agents may make 12 searches an hour, and this hour's are used\. Try again in 60 minutes, or ask the person to search in the web UI\. Nothing was done\.$/,
+  )
+  searchTimes.length = 0
+  assert.match(
+    TOOLS.find((tool) => tool.name === 'find_replacements')!.description,
+    /counts as one of the agent’s 12 searches an hour only when it reaches the service/,
+  )
+  // A playlist that changed since the check: no track was written, but the
+  // plan is marked as failed, so "Nothing was done." is not said.
+  const lists = { 'p.1': [song('1'), song('2')], yt1: [song('1')] }
+  const plan = planOf({
+    sourceHash: 'another reading',
+    destinationHash: fingerprint(lists.yt1),
+    additions: [{ source: song('2'), target: song('2'), candidates: [song('2')] }],
+  })
+  await saveState({ pairs: [pair()], plans: [plan], events: [] })
+  await allowWrites(async () => {
+    const result = await callTool(
+      'apply_changes',
+      { plan_id: 'plan', approved_by_user: true },
+      services(lists).factory,
+    )
+    assert.equal(result.isError, true)
+    assert.equal(
+      result.content[0].text,
+      'A playlist has changed since the last check. Call check_sync, then apply again.',
+    )
+    assert.deepEqual(
+      lists.yt1.map((item) => item.id),
+      ['1'],
+    )
+    assert.equal((await readState()).plans[0].state, 'failed')
+  })
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('a check that found nothing is pending, and says so in words that fit', async () => {
+  await saveState({ pairs: [pair()], plans: [planOf()], events: [] })
+  const answer = JSON.parse((await callTool('get_decisions', { pair_id: 'a' })).content[0].text)
+  assert.deepEqual(
+    [answer.state, answer.can_apply, answer.cannot_apply_because],
+    ['pending', false, 'The last check found nothing to add, remove or decide.'],
+  )
+  assert.match(
+    TOOLS.find((tool) => tool.name === 'get_decisions')!.description,
+    /`pending` \(the current plan; what it lists, if anything, waits\)/,
+  )
+  await allowWrites(async () => {
+    assert.equal(
+      await errorOf('apply_changes', { plan_id: 'plan', approved_by_user: true }),
+      'The last check found nothing to add, remove or decide. Nothing was done.',
+    )
+  })
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('after a replacement, "try again" is said of the check, not of the replacement', async () => {
+  const lists = { 'p.1': [song('1')], yt1: [{ id: 'old', title: 'Other', artist: 'Someone' }] }
+  await saveState({ pairs: [pair()], plans: [withProblem(lists)], events: [] })
+  const base = services(lists).factory
+  // The playlist that is copied from does not answer, so the check that follows fails.
+  const factory = async (name: 'apple' | 'youtube') => {
+    const service = await base(name)
+    return {
+      ...service,
+      tracks: async (id: string) => {
+        if (id === 'p.1')
+          throw new Error(
+            'Apple Music did not answer within 30 seconds. Nothing further was sent. Try again in a few minutes.',
+          )
+        return service.tracks(id)
+      },
+    }
+  }
+  await allowWrites(async () => {
+    const result = await callTool(
+      'decide',
+      {
+        plan_id: 'plan',
+        decision: 'replace_entry',
+        issue_id: 'i1',
+        target_id: '1',
+        approved_by_user: true,
+      },
+      factory,
+    )
+    assert.notEqual(result.isError, true, result.content[0].text)
+    const answer = JSON.parse(result.content[0].text)
+    assert.equal(
+      answer.check_again,
+      'The track was replaced, but the playlists could not be checked again afterwards. Apple Music did not answer within 30 seconds. Nothing further was sent. Call check_sync again in a few minutes to see the playlist as it is now. The plan_id used for this call is void.',
+    )
+  })
+  await saveState({ pairs: [], plans: [], events: [] })
 })

@@ -4,23 +4,73 @@
 
 ### Changed
 
+- **Replacements and status, round 10.**
+  - Replacing, on the playlist copied from, a track that shares an entry
+    with another track keeps the share. Before, an automatic sync could add
+    the shared recording a second time.
+  - A typed search for an entry whose recording is unknown (for example a
+    deleted video) is kept by the next check.
+  - A withdrawn entry is no longer offered its own recording as a
+    replacement.
+  - An automatic lookup on Apple Music that found nothing is tried again
+    after a day instead of a week.
+  - After the library rules change, each synced playlist says so until it is
+    checked again. Agents get "The library rules changed since the last
+    check. Call check_sync." instead of reporting that nothing is waiting. In the web UI the playlist reads "Rules changed · check again"; `get_status` lists it as `rules_changed`.
+  - The status reads "N waiting to apply" while decisions block **Apply**,
+    for example "5 to decide · 2 waiting to apply". It reads "N ready to
+    apply" only when **Apply** can be pressed.
+  - After **Replace track** when Apple Music is the playlist copied from, the
+    note names the track: "Replacement added. Remove “<title>” yourself in
+    Apple Music." or "Kept the recording already in the playlist. Remove
+    “<title>” yourself in Apple Music." When no title is known it reads
+    "Remove the old track yourself in Apple Music."
+  - Under "Remove these yourself in …" the help reads "Apple Music does not
+    let apps remove playlist tracks. To sync additions only, change this in
+    Sync options." When every listed track was replaced by you, it reads
+    "Apple Music does not let apps remove playlist tracks." The instruction
+    "Remove the listed tracks in Apple Music, then select Check now." is on
+    the bar at the bottom. When the bar says something else (additions to
+    apply, a decision to make, a check that is out of date), the help keeps
+    "Remove them there, then select Check now."
+  - Settings → Agents: the label of **Copy** changes to "Copied" below
+    380 px (before: below 352 px), so the address no longer wraps between
+    352 and 379 px. The button's accessible name is the label that shows
+    plus "MCP address": "Copy MCP address" or "Copied MCP address".
+  - **MCP:** `find_replacements` states the limit of 12 agent searches an
+    hour. Each item of `candidates[]` has `rule_issues` when the current
+    rules flag it.
+  - **MCP:** a request must have `Content-Type: application/json` (a
+    `charset` parameter is accepted). Anything else, or no header, gets HTTP
+    415 with error -32600 "Content-Type must be application/json."
 - **Replacements: one search, no second copy.**
+  - A track that shares an entry and is listed twice on the leading playlist
+    counts as there once; its second copy is added once.
+  - The two refusals of a replacement now read "That recording is the entry
+    being replaced. Choose another recording." and "That recording is an
+    entry that was already replaced and is still in the playlist. Choose
+    another recording."
+  - New tests: a property test over a few hundred random playlists for the
+    agreement of check and comparison, and named tests for links, undo by
+    hand, a failed add and a lagging reading.
   - Search results for replacements are saved. After one track is replaced,
     the other problem tracks keep their candidates and do not need a second
     search.
   - For a track to add, choosing a recording that is already in the playlist
     as another track's counterpart no longer adds a second copy. The two
     tracks share that entry.
-  - For 10 minutes after any replacement, the new recording is treated as
-    present even when the service's playlist read does not list it yet. This
-    holds on YouTube Music too, so an automatic sync cannot add it twice.
+  - Until a read lists the new recording, for at most 10 minutes, it is
+    treated as present after any replacement. This holds on YouTube Music
+    too, so an automatic sync cannot add it twice.
   - The comparison no longer shows a track as missing when two tracks share
     one recording.
   - **MCP:** `decide` with `replace_entry` when Apple Music is the playlist
-    copied from: the old entry is not listed again, so the answer tells the
-    agent to tell the person at once to remove it. A target that is the entry
-    being replaced, or an entry already replaced and still in the playlist,
-    is refused. Refusals of `decide` end with "Nothing was done."
+    copied from: the old entry is not listed again. The answer's
+    `remove_old_entry_by_hand` ends with "It is not listed again: tell the
+    person now." A target that is the entry being replaced, or an entry
+    already replaced and still in the playlist, is refused. Refusals that
+    wrote nothing end with "Nothing was done."; those for a missing approval
+    or the Settings switch begin "Not done."
 - **Review page, round 9.**
   - A row under "Remove from …" or "Remove these yourself in …" uses the
     whole width of the list. Before, its text used the first of two columns
@@ -30,7 +80,9 @@
   - After **Replace track** on an Apple Music playlist the note reads
     "Replacement added. Remove the old track yourself in Apple Music. It is
     listed below." or "Kept the recording already in the playlist. Remove the
-    old track yourself in Apple Music. It is listed below."
+    old track yourself in Apple Music. It is listed below." When Apple Music
+    is the playlist copied from, the note names the track instead:
+    "Replacement added. Remove “<title>” yourself in Apple Music."
   - Under "Remove from …" (removals the app makes) a row shows only where the
     track is, "YouTube Music playlist, position 3". The help above the list
     already says "No longer on …". Under "Remove these yourself in …" each
@@ -48,7 +100,8 @@
   (`"replaced"` or `"not_on_source"`) and `position`, counted from 1. `decide`
   answers `kept_existing: true` when the chosen recording was already in the
   playlist. A plan with only problem tracks reads "2 problem tracks need a
-  decision".
+  decision". (Since then, only rows under "Remove these yourself in …" show
+  the reason; see the entry above.)
 - After **Replace track** on an Apple Music playlist, keyboard focus goes to
   the "Remove these yourself in Apple Music" heading.
 - **MCP:** `apply_changes` refused for a plan with only by-hand removals now
