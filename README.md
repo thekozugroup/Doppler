@@ -155,7 +155,7 @@ Other limits:
 | Limit | Value |
 | --- | --- |
 | Wrong tokens or passwords | After 10 wrong tokens or passwords, none is checked for 60 seconds, the right one included: HTTP 429 with `Retry-After` and the body `{"error": …}`. A browser that is already signed in is not affected. The count is cleared only after 10 minutes without a wrong one; until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. All senders share one count, unless `WEBUI_TRUST_PROXY=1` is set. Use a long random token (`openssl rand -hex 32`): the wait slows guessing, it does not make a short password safe |
-| Session | 30 days, then the browser signs in again. **Settings → Status → This browser → Sign out** ends it on that browser. Changing the token or password ends every session |
+| Session | 30 days, then the browser signs in again. A browser that signed in with the access token (`WEBUI_AUTH_TOKEN` is set and the browser holds a valid session cookie) has a **Sign out** button under **Settings → Status → This browser**. With a user name and password alone the row is not shown, because the browser keeps the password and would sign in again. The session cookie is the same for every browser; Sign out drops it in that browser only, and a copy of it works until the token or password changes. Changing the token or password ends every session |
 | Request body | At most 100 KB; 1 MiB for a `cookies.txt` upload, which is refused before it is read when larger |
 | Requests that change something | Refused with HTTP 403 when they come from another site |
 
@@ -262,10 +262,10 @@ disconnected service are reported as issues for you to fix in Settings.
 | --- | --- |
 | Changes from a check (a plan) | Expire after 30 minutes. `check_sync` makes a new plan |
 | `plan_id` | Changes after every `decide` and every search on a plan (`find_replacements`, `search_recordings`) |
-| Tool results | JSON text. A result that is an object is also given as `structuredContent` |
+| Tool results | JSON text, also given as `structuredContent`, the same object. `list_playlists` answers `{ "playlists": [...] }`. `read_log` and `check_downloads` answer in plain text, and so does every refusal (`isError: true`) |
 | A search on YouTube Music | Costs 100 of the day's YouTube Data API units. `get_status` shows the allowance |
 | Searches by agents | 12 an hour in total across `find_replacements`, `search_recordings` and `search_service`. Further searches are refused with the minutes to wait |
-| Removals when Apple Music is copied to | Marked `by_hand` in `get_decisions`. `apply_changes` adds the additions only and returns `changes_left` and the new `plan_id`. A check with only such removals is reported as `removals_by_hand`, for you |
+| Removals when Apple Music is copied to | Marked `by_hand` in `get_decisions`. `apply_changes` adds the additions only and returns `changes_left`, `problems_left` (problem tracks still waiting, not counted in `changes_left`) and the new `plan_id`. A check with only such removals is reported as `removals_by_hand`, for you |
 | `set_rules` | Changes only the parts it is given; the rest of the rules stay as they are |
 | Arguments | Checked against each tool's schema. A wrong or unknown argument is refused with a message that names it |
 | Sign-in wait | After 10 wrong tokens or passwords from any sender (from the same client with `WEBUI_TRUST_PROXY=1`), every Bearer request, a correct one included, gets HTTP 429 with `Retry-After` for 60 seconds. The count is cleared only after 10 minutes without a wrong one; until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. The body is `{"error": …}`, not a JSON-RPC error |

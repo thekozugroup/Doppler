@@ -113,18 +113,38 @@ function takeEarly(pairId: string): Promise<Comparison> | null {
     : null
 }
 
-/** Both playlists as they were at the last check that finished. Read again when `stamp` changes. */
-function useComparison(pairId: string, stamp: string) {
+/**
+ * Both playlists as they were at the last check that finished. Read again when
+ * `stamp` changes. `saved` holds the times the pair's state gives for the last
+ * check and the last apply; it is empty when the comparison is not expected to
+ * carry one of them.
+ */
+function useComparison(pairId: string, stamp: string, saved: string[]) {
   const [data, setData] = React.useState<Comparison | null>(null)
   const [error, setError] = React.useState('')
   const [loading, setLoading] = React.useState(true)
   // Only the answer to the latest request is shown.
   const request = React.useRef(0)
+  const savedNow = React.useRef(saved)
+  React.useEffect(() => {
+    savedNow.current = saved
+  })
   const load = React.useCallback(async () => {
     const mine = ++request.current
     setLoading(true)
     try {
-      const result = await (takeEarly(pairId) ?? readComparison(pairId))
+      const started = takeEarly(pairId)
+      let result = await (started ?? readComparison(pairId))
+      // The early read was asked for apart from the sync state. A check saved
+      // between the two leaves it one check behind, so it is read once more.
+      const expected = savedNow.current
+      if (
+        started &&
+        mine === request.current &&
+        expected.length > 0 &&
+        !expected.includes(result.checkedAt ?? '')
+      )
+        result = await readComparison(pairId)
       if (mine === request.current) {
         setData(result)
         setError('')
@@ -184,6 +204,8 @@ export function PairDetail({
   const comparison = useComparison(
     pair.id,
     [pair.checkedAt, pair.syncedAt, plan?.id, plan?.state].join('|'),
+    // A check that failed sets the pair's time and leaves the comparison as it was.
+    pair.error ? [] : [pair.checkedAt, pair.syncedAt].filter((at): at is string => Boolean(at)),
   )
   const rows = React.useMemo(
     () => (comparison.data?.checkedAt ? songRows(comparison.data, plan, pair) : []),

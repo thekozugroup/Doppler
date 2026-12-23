@@ -44,6 +44,8 @@ let lastText = ''
 let reading: Promise<Snapshot | null> | undefined
 // When the last answer came in.
 let lastRead = 0
+// When the last read ended, with an answer or without one.
+let lastTry = 0
 
 // An answer that arrives after a later read's answer is not shown over it.
 const reads = inOrder()
@@ -63,13 +65,19 @@ async function readNow(): Promise<Snapshot | null> {
     if (!reads.current(turn)) return state.snapshot
     set({ ...state, error: errorMessage(err, 'Playlist sync could not be loaded.') })
     return null
+  } finally {
+    lastTry = Date.now()
   }
 }
 
 /** Reads the state now. Resolves to the new snapshot, or null if the read failed. */
 export const refreshBridge = () => readNow()
 
-/** The first read of a page: shared, so two subscribers that mount together ask once. */
+/**
+ * A read made by the loop or by a page that opens. One is on its way at a
+ * time: a second call joins it, so two subscribers that mount together, or a
+ * tab shown again while the timer's read is out, ask once.
+ */
 function firstRead() {
   reading ??= readNow().finally(() => {
     reading = undefined
@@ -77,15 +85,19 @@ function firstRead() {
   return reading
 }
 
+/** Sets the next read: one period after the last read ended, or now if that has passed. */
 function schedule() {
   clearTimeout(timer)
   if (listeners.size === 0) return
+  const period = watchers > 0 ? PAGE_MS : BACKGROUND_MS
   timer = setTimeout(
     async () => {
-      if (!document.hidden) await refreshBridge()
+      // While the tab is hidden the loop stops. onVisible starts it again.
+      if (document.hidden) return
+      await firstRead()
       schedule()
     },
-    watchers > 0 ? PAGE_MS : BACKGROUND_MS,
+    Math.max(0, period - (Date.now() - lastTry)),
   )
 }
 

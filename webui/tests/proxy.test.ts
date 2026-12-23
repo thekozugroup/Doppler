@@ -47,9 +47,8 @@ const {
   clearFailures,
   clientOf,
   sessionValue,
-  lockedFor,
+  attempt,
   noteFailure,
-  forgive,
   timingSafeEqual,
 } = await import(pathToFileURL(patched).href)
 // Wrong credentials in one test must not lock out the next.
@@ -429,6 +428,23 @@ test('right credentials sent together are all let through, and leave no count be
   })
 })
 
+test('once the wait is over, right credentials pass one after another and at once', async () => {
+  await withAuth({ WEBUI_AUTH_TOKEN: 'secret' }, async () => {
+    const right = () =>
+      middleware(requestFor('http://x/api/mcp', { authorization: 'Bearer secret' }))
+    // Ten wrong ones, made long enough ago that their wait is over.
+    const then = Date.now() - 61_000
+    for (let attempt = 0; attempt < 10; attempt++) noteFailure('direct', then)
+    for (let call = 0; call < 3; call++) assert.equal((await right()).status, 200)
+    const burst = await Promise.all(Array.from({ length: 40 }, right))
+    assert.ok(burst.every((answer) => answer.status === 200))
+    // One more wrong one starts the wait again, as documented.
+    const wrong = requestFor('http://x/api/mcp', { authorization: 'Bearer no' })
+    assert.equal((await middleware(wrong)).status, 401)
+    assert.equal((await right()).status, 429)
+  })
+})
+
 test('a Forwarded header names a host that must be allowed too', async () => {
   await withAuth({}, async () => {
     const ask = (forwarded: string) =>
@@ -443,7 +459,7 @@ test('a Forwarded header names a host that must be allowed too', async () => {
 // --------------------------------------------------------------------------
 // The sign-in form's route (lib/sign-in.ts), with the proxy's own counters.
 // --------------------------------------------------------------------------
-const checks = { clientOf, lockedFor, noteFailure, forgive, timingSafeEqual }
+const checks = { clientOf, attempt, timingSafeEqual }
 const form = (token: unknown, headers: Record<string, string> = {}, next = '/settings') =>
   checkSignIn(
     new Request('http://nas.local/sign-in/submit', {

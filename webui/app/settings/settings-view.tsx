@@ -51,7 +51,7 @@ function pick(saved: Settings, changes: Partial<Settings>): Partial<Settings> {
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
 const SAVE_LABEL: Record<SaveState, string> = {
   idle: '',
-  saving: 'Saving',
+  saving: 'Saving…',
   saved: 'Saved',
   failed: 'Not saved',
 }

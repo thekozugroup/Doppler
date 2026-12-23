@@ -61,7 +61,11 @@ export function normalize(value: string): string {
       // "(Live Video)" keeps its "live".
       .replace(NOTE_BRACKET, ' ')
       .replace(/\bprovided to youtube by[^\n]*/g, '')
-      .replace(TRAILING_NOTE, '')
+      // "The Lyrics" is a title of its own: after an article alone the
+      // words are kept.
+      .replace(TRAILING_NOTE, (note: string, offset: number, text: string) =>
+        /^\s*(?:the|an?)\s*$/.test(text.slice(0, offset)) ? note : '',
+      )
       // "Rock & Roll" and "Rock and Roll" are one title.
       .replace(/\s*&\s*/g, ' and '),
   )
@@ -116,15 +120,44 @@ const BARE_CREDIT = new RegExp(
   'i',
 )
 // "(with Justin Bieber)" is a credit. "(with Strings)" is another arrangement.
-// "(w/ Guest)" is the same credit in short.
-const WITH_CREDIT = /^\s*(?:with\b|w\/)/i
+// "(w/ Guest)" is the same credit in short. "w/o" and "w/out" are "without",
+// which is part of the title: "Song w/o You".
+const WITH = '(?:with\\b|w\\/(?!o(?:ut)?\\b))'
+const WITH_CREDIT = new RegExp(`^\\s*${WITH}`, 'i')
+// What follows "with" is not a guest when it starts with one of these words.
+// "Stay (With Me)" and "Alone (With You)" are other songs than "Stay" and
+// "Alone", and "(With Intro)" is another cut of the recording.
+const WITH_PHRASE = new RegExp(
+  `^\\s*${WITH}\\s*(?:me|you|u|ya|us|him|her|them|it|some(?:body|one)|every(?:body|one)|any(?:body|one)|nobody|no\\s+one|my|your|his|our|their|an?|love|intro|outro|interlude|prelude|skit|coda|commentary|narration|dialogue|vocals?)\\b`,
+  'i',
+)
 // "Band of Horses" and "Band of Skulls" are guests, so "band" before "of"
 // does not count.
 const ARRANGEMENT =
   /\b(strings?|orchestra|choir|piano|guitar|band(?!\s+of\b)|symphony|philharmonic|quartet|ensemble|horns)\b/i
 // "Song w/ Guest", outside brackets. Up to the next bracket or dash.
-const BARE_WITH = new RegExp(`\\sw\\/\\s*(\\S.*?)(?=${BARE_END})`, 'i')
+const BARE_WITH = new RegExp(`\\s(w\\/(?!o(?:ut)?\\b)\\s*(\\S.*?))(?=${BARE_END})`, 'i')
 const HAS_VERSION = new RegExp(`\\b(?:${VERSION_WORD})\\b`, 'i')
+// The version note at the end of a "(with …)" or "(prod. …)" bracket, by the
+// rule BRACKET_CREDIT uses for "feat.": the first word after the lead is
+// always a name, and version words count only when nothing follows them.
+const CREDIT_TAIL = new RegExp(
+  `^\\s*(?:${WITH}|prod\\b\\.?(?!\\.)|produced\\s+by\\b)\\s*(?:by\\s+)?\\S+?.*?(?!${KNOWN_GUEST})\\s+(${VERSION_TAIL})\\s*$`,
+  'i',
+)
+const AFTER_DASH = /\s[-–—]\s*(\S.*)$/
+/**
+ * The part of a "(with …)" or "(prod. …)" bracket that says which recording
+ * it is: "Remix" for "with Guest Remix", "Live" for "Prod. X - Live". After a
+ * dash any text with a version word is kept whole. Empty when the bracket
+ * holds the credit alone.
+ */
+const versionTail = (inside: string) => {
+  const dashed = AFTER_DASH.exec(inside)?.[1]
+  if (dashed && HAS_VERSION.test(dashed)) return dashed
+  return CREDIT_TAIL.exec(inside)?.[1] ?? ''
+}
+const KNOWN_GUESTS = new RegExp(KNOWN_GUEST, 'gi')
 /**
  * What is left of a version note once its stamp words are taken out. Empty
  * for "2011 Remaster"; "live" for "Remastered Live Version", which is still a
@@ -150,11 +183,27 @@ export function titleKey(title: string): string {
       .replace(/[([]([^)\]]*)[)\]]/g, (whole, inside: string) => {
         // Only the credit is taken out of a bracket. What stands beside it,
         // as in "(Live feat. Guest)", still says which recording this is.
-        if (PRODUCER.test(inside)) return ' '
-        const credited = CREDIT.test(inside)
-        const note = credited ? inside.replace(BRACKET_CREDIT, ' ') : inside
+        // A version note beside a producer or a "with" credit is kept too:
+        // "(Prod. X Remix)" and "(with Guest - Live)" are not the plain song.
+        const produced = PRODUCER.test(inside)
+        let credited = produced || CREDIT.test(inside)
+        let note = produced
+          ? versionTail(inside)
+          : credited
+            ? inside.replace(BRACKET_CREDIT, ' ')
+            : inside
         if (credited && !note.trim()) return ' '
-        if (WITH_CREDIT.test(note)) return ARRANGEMENT.test(note) ? whole : ' '
+        if (WITH_CREDIT.test(note)) {
+          if (ARRANGEMENT.test(note) || WITH_PHRASE.test(note)) return whole
+          const tail = versionTail(note)
+          // "with" also introduces things that are not names ("with Live
+          // Drums", "with Extended Outro"), so a version word that is not at
+          // the end keeps the whole bracket: "(with Mix Master Mike)" stays
+          // different from the plain title and a person decides.
+          if (!tail) return HAS_VERSION.test(note.replace(KNOWN_GUESTS, ' ')) ? whole : ' '
+          note = tail
+          credited = true
+        }
         if (HAS_STAMP.test(note)) return ` ${withoutStamps(note)} `
         if (onlyNotes(note)) return ' '
         return credited ? ` (${note}) ` : whole
@@ -162,8 +211,10 @@ export function titleKey(title: string): string {
       .replace(BARE_CREDIT, ' ')
       // "w/ Strings" is an arrangement and "w/ Guest Remix" may be a remix:
       // both are kept, so the title stays different from the plain one.
-      .replace(BARE_WITH, (whole, guest: string) =>
-        ARRANGEMENT.test(guest) || HAS_VERSION.test(guest) ? whole : ' ',
+      .replace(BARE_WITH, (whole, credit: string, guest: string) =>
+        ARRANGEMENT.test(guest) || HAS_VERSION.test(guest) || WITH_PHRASE.test(credit)
+          ? whole
+          : ' ',
       )
       // Every part after a dash is looked at, so the stamp in
       // "Song - Remastered 2011 - Live" goes and "Live" stays.
@@ -194,14 +245,17 @@ const credit = (artist: string) =>
     .replace(/\$(?=\p{L})|(?<=[\p{L}$])\$/gu, 's')
 /** Every credited artist, so "A & B" matches "A" and "A, B". "The Beatles" is listed as "beatles". */
 export function artistSet(artist: string): string[] {
-  return credit(artist)
-    .split(
-      // "with" and "and" separate two names only when a name stands on both
-      // sides: "With Confidence" and "And One" are each one name.
-      /\s*(?:,|&|\+|·|;|\s\bx\b\s|\bfeat\.?(?=\s)|\bft\.?(?=\s)|\bfeaturing\b|(?<=\S\s+)(?:with|and)\b(?=\s+\S))\s*/i,
-    )
-    .map((name) => fold(name).replace(/^the\s+(?=\S)/, ''))
-    .filter(Boolean)
+  return (
+    credit(artist)
+      .split(
+        // "with" and "and" separate two names only when a name stands on both
+        // sides: "With Confidence" and "And One" are each one name.
+        /\s*(?:,|&|\+|·|;|\s\bx\b\s|\bfeat\.?(?=\s)|\bft\.?(?=\s)|\bfeaturing\b|(?<=\S\s+)(?:with|and)\b(?=\s+\S))\s*/i,
+      )
+      // "The The" keeps its name: without it the band would be "The".
+      .map((name) => fold(name).replace(/^the\s+(?=\S)(?!the$)/, ''))
+      .filter(Boolean)
+  )
 }
 // "AC/DC" and "ACDC" are one name.
 const compact = (name: string) => name.replace(/\s+/g, '')
@@ -210,14 +264,16 @@ const compact = (name: string) => name.replace(/\s+/g, '')
  * holds a comma or an ampersand is split into parts by `artistSet`, and this
  * is what still makes "Earth, Wind & Fire" equal "Earth Wind and Fire".
  */
-const wholeCredit = (artist: string) =>
-  fold(credit(artist))
-    .split(' ')
+const wholeCredit = (artist: string) => {
+  const all = fold(credit(artist)).split(' ')
+  const words = all
     .filter((word) => word !== 'the')
     // "and" joins two names only when a word stands on both sides: "And One"
     // is not "One".
     .filter((word, index, words) => word !== 'and' || index === 0 || index === words.length - 1)
-    .join('')
+  // A name made only of "the" ("The The") is compared as written.
+  return (words.length ? words : all).join('')
+}
 // A name made only of symbols ("!!!") normalises to nothing, so the text
 // itself is compared first.
 const rawCredit = (artist: string) => artist.normalize('NFKD').toLowerCase().replace(/\s+/g, '')

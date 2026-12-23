@@ -2,10 +2,8 @@ import { NextResponse } from 'next/server'
 
 import { checkSignIn } from '@/lib/sign-in'
 import {
+  attempt,
   clientOf,
-  forgive,
-  lockedFor,
-  noteFailure,
   SESSION_COOKIE,
   sessionCookie,
   sessionValue,
@@ -25,9 +23,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(request: Request) {
   const answer = await checkSignIn(request, {
     clientOf,
-    lockedFor,
-    noteFailure,
-    forgive,
+    attempt,
     timingSafeEqual,
   })
   const response = NextResponse.json(answer.body, {

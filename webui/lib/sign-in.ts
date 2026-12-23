@@ -4,9 +4,7 @@ import { safeNext } from './redirect.ts'
 /** What the check needs from the request proxy. Passed in, so this file can be tested alone. */
 export interface SignInChecks {
   clientOf(forwarded: string | null): string
-  lockedFor(client: string): number
-  noteFailure(client: string): void
-  forgive(client: string): void
+  attempt(client: string, check: () => Promise<boolean>): Promise<{ ok: boolean; wait: number }>
   timingSafeEqual(a: string, b: string): Promise<boolean>
 }
 
@@ -64,18 +62,18 @@ export async function checkSignIn(request: Request, checks: SignInChecks): Promi
 
   // After a run of wrong tokens, none is looked at until the wait is over.
   const client = checks.clientOf(request.headers.get('x-forwarded-for'))
-  const wait = checks.lockedFor(client)
+  const { ok, wait } = await checks.attempt(
+    client,
+    async () => Boolean(token) && (await checks.timingSafeEqual(supplied, token)),
+  )
   if (wait)
     return {
       status: 429,
       body: { error: `Too many failed sign-in attempts. Try again in ${wait} seconds.` },
       headers: { 'Retry-After': String(wait) },
     }
-  // Counted before it is checked, so that many sent at once cannot all be checked.
-  checks.noteFailure(client)
-  if (!token || !(await checks.timingSafeEqual(supplied, token)))
+  if (!ok)
     return { status: 401, body: { error: 'That token does not match. Check it and try again.' } }
-  checks.forgive(client)
   return {
     status: 200,
     body: { target: safeNext(typeof body.next === 'string' ? body.next : '/') },

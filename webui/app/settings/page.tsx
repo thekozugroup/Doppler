@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
-import { SESSION_COOKIE } from '@/proxy'
+import { SESSION_COOKIE, sessionValue } from '@/proxy'
 import { SettingsPage } from './settings-view'
 
 export const metadata: Metadata = {
@@ -9,6 +9,12 @@ export const metadata: Metadata = {
 }
 
 export default async function Page() {
-  // Only a browser signed in with the token or password has something to end.
-  return <SettingsPage signedIn={(await cookies()).has(SESSION_COOKIE)} />
+  // Sign out is offered to a browser that signed in with the access token.
+  // With a user name and password alone the browser keeps the password and
+  // would sign in again at its next request, so there is nothing to offer.
+  const cookie = (await cookies()).get(SESSION_COOKIE)?.value
+  const signedIn = Boolean(
+    process.env.WEBUI_AUTH_TOKEN && cookie && cookie === (await sessionValue()),
+  )
+  return <SettingsPage signedIn={signedIn} />
 }
