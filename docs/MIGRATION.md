@@ -97,7 +97,7 @@ storage.
   earlier build is not accepted.
 - **Wrong sign-ins are held.** After 10 wrong tokens or passwords, none is
   checked for 60 seconds, a correct one included (HTTP 429 with
-  `Retry-After`). The count is cleared only after 10 minutes without a wrong one; until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. A
+  `Retry-After`). The count is cleared only after 10 minutes without a wrong one; until then each further wrong one starts another 60-second wait. A wrong one sent during a wait is not checked and does not restart the 10 minutes. A correct sign-in does not clear it. A
   browser that is already signed in is not affected.
 
 ## Rolling back

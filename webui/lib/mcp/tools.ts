@@ -75,7 +75,7 @@ const PAIR_ID = {
 const PLAN_ID = {
   type: 'string',
   description:
-    'From get_decisions. It changes after every decide and every search, so use the one from the latest answer.',
+    'From get_decisions. Use the one from the latest answer: every decide and every search changes it.',
 }
 const SOURCE_ID = {
   type: 'string',
@@ -88,7 +88,7 @@ const ISSUE_ID = {
 const APPROVED = {
   type: 'boolean',
   const: true,
-  description: 'Set to true only after the person approved this exact change in the conversation.',
+  description: 'True only after the person approved this exact change in the conversation.',
 }
 
 // --- What the tools answer ---------------------------------------------------
@@ -249,7 +249,16 @@ const PLAN_FIELDS = {
     ),
   ),
   removals: LIST(
-    part({ track: TRACK_OUT, remove_from: STRING, by_hand: BOOLEAN }, ['track', 'remove_from']),
+    part(
+      {
+        track: TRACK_OUT,
+        remove_from: STRING,
+        by_hand: BOOLEAN,
+        reason: { type: 'string', enum: ['replaced', 'not_on_source'] },
+        position: INTEGER,
+      },
+      ['track', 'remove_from', 'reason'],
+    ),
   ),
   problems: LIST(
     part(
@@ -306,6 +315,7 @@ const CHANGED_PLAN_OUT = planShape({ plan_id: STRING }, ['plan_id'])
 const DECIDED_OUT = planShape(
   {
     replaced: BOOLEAN,
+    kept_existing: BOOLEAN,
     remove_old_entry_by_hand: STRING,
     check_again: STRING,
     plan_id: OR_NULL('string'),
@@ -385,7 +395,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'list_playlists',
     title: 'List playlists',
     description:
-      'Every playlist with its status, as `{ playlists: [...] }`. A synced playlist has a pair_id; a downloaded one has a url; one that is both has both. `synced` names the service copied from, then the service copied to. A status such as “7 changes, 5 need a decision” counts the same things as get_status does for that playlist: changes = additions + removals + problem tracks; decisions = undecided additions + problem tracks. Removals the person has to make in Apple Music are not among the changes; they are counted after them (“and 2 removals for the person to make in Apple Music”).',
+      'Every playlist with its status, as `{ playlists: [...] }`. A synced playlist has a pair_id; a downloaded one has a url; one that is both has both. `synced` names the service copied from, then the service copied to. A status such as “7 changes, 5 need a decision” counts as get_status does: changes = additions + removals + problem tracks; decisions = undecided additions + problem tracks. With problem tracks only, it reads “2 problem tracks need a decision”. Removals the person has to make in Apple Music are counted after the changes (“and 2 removals for the person to make in Apple Music”).',
     inputSchema: obj({}),
     outputSchema: PLAYLISTS_OUT,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -399,13 +409,13 @@ export const TOOLS: ToolDefinition[] = [
       'verdict.status is `verified` (the decision model confirmed the recording follows the library rules), `clean` (the built-in checks found nothing against it) or `suspect` (it is flagged by the rules; verdict.issues says which, and it needs the person’s decision).',
       'verdict.by is `rules` (the built-in checks) or `model` (the decision model).',
       'state is `pending` (waiting to be applied), `applying` (an apply was interrupted; call check_sync), `applied` (the additions and removals were made and nothing is left to decide) or `failed` (the last apply stopped, or the playlist could not be read again afterwards; call check_sync).',
-      'removals[].by_hand is true when the service cannot remove playlist tracks (Apple Music): apply_changes does not make that removal, the person does, in Apple Music.',
+      'removals[].by_hand is true when the service cannot remove playlist tracks (Apple Music): the person makes that removal there. removals[].reason is `replaced` (the person replaced this entry with another recording) or `not_on_source` (the track is no longer on the playlist copied from).',
       'problems[].kind is `unavailable` (the service no longer offers the track), `changed` (the entry now plays a different recording than it did) or `not-original` (the entry is a recording the library rules flag). `was` is the track as it was, `now` the track as it is.',
-      'problems[].position is the track’s place in the playlist, counted from 1.',
+      'position, on removals and problems, is the track’s place in its playlist, counted from 1.',
       'decisions lists the values decide accepts for that item; problems[].tools lists tools that can be called for it. Both are empty when state is not `pending`: call check_sync first.',
       'can_apply is true when apply_changes would be accepted now: state is `pending`, the check is at most 30 minutes old, no addition needs a decision, and there is at least one change apply_changes can make. When it is false, cannot_apply_because says why.',
-      'notes[] holds sentences about the whole plan: removals the person has to make by hand, removals held back, a decision model that could not be used, tracks not searched for because the daily search allowance is used up, and the error of the last apply.',
-      'problems[].searched is true once a search for replacements has run for that problem, by a check or by find_replacements. When it is false, candidates[] may be empty only because no search has run yet, so call find_replacements.',
+      'notes[] holds sentences about the whole plan, such as removals the person has to make by hand, removals held back, a decision model that could not be used, or the error of the last apply.',
+      'problems[].searched is true once a search for replacements has run for that problem. While it is false, candidates[] may be empty only because none has run: call find_replacements.',
       'additions[].chosen_by_decision_model is true when the decision model, not the built-in checks, chose the matched recording, in place of one the library rules flag. A sync that applies changes automatically does not add such a recording on its own; point it out to the person before applying.',
       'verdict.kept_by_person is true when the person decided to keep that recording although the library rules flag it; it then needs no further decision.',
     ].join(' '),
@@ -456,7 +466,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'find_replacements',
     title: 'Search for replacements',
-    description: `Searches the service for other recordings that could replace a problem track, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead (for example the song with its original album) and keeps the earlier candidates. A search on YouTube Music costs 100 of the day’s units (get_status shows the allowance); a search on Apple Music costs none. A call counts as one of the agent’s searches for the hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or issue_id is not counted. Returns the plan with a new plan_id; the plan_id given to this call is then void. ${PLAN_SHAPE}`,
+    description: `Searches the service for other recordings that could replace a problem track, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead and keeps the earlier candidates. A search on YouTube Music costs 100 of the day’s units (get_status shows the allowance); a search on Apple Music costs none. A call counts as one of the agent’s searches for the hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or issue_id is not counted. Returns the plan with a new plan_id; the plan_id given to this call is then void. ${PLAN_SHAPE}`,
     inputSchema: obj(
       {
         plan_id: PLAN_ID,
@@ -475,7 +485,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'search_recordings',
     title: 'Search for the recording to add',
-    description: `Searches the service that is copied to (copy_to_service) again for the recording a track to add should use, and adds the results to its candidates. Without query it runs a wider search for the track; with query it searches for those words. It changes no playlist and leaves the chosen recording as it is. A search on YouTube Music costs 100 of the day’s units (get_status shows the allowance); a search on Apple Music costs none. A call counts as one of the agent’s searches for the hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or source_id is not counted. Returns the plan with a new plan_id. ${PLAN_SHAPE}`,
+    description: `Searches the service that is copied to (copy_to_service) again for the recording a track to add should use, and adds the results to its candidates. Without query it runs a wider search for the track; with query it searches for those words. It changes no playlist and leaves the chosen recording as it is. A search costs what find_replacements says (100 units on YouTube Music), and counts as one of the agent’s searches for the hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or source_id is not counted. Returns the plan with a new plan_id. ${PLAN_SHAPE}`,
     inputSchema: obj(
       {
         plan_id: PLAN_ID,
@@ -483,7 +493,7 @@ export const TOOLS: ToolDefinition[] = [
         query: {
           type: 'string',
           description:
-            'Optional. Words to search the service for, such as the title with the original album. Without it a wider search for the track runs.',
+            'Optional. Words to search the service for, such as the title with the original album.',
         },
       },
       ['plan_id', 'source_id'],
@@ -579,7 +589,7 @@ export const TOOLS: ToolDefinition[] = [
       'keep_recording: add the matched recording of source_id although the library rules flag it. Remembered.',
       'skip_track: do not add source_id. Remembered.',
       'keep_entry: leave problem track issue_id as it is. Remembered.',
-      'replace_entry: replace problem track issue_id with candidate target_id. This writes to the playlist at once, then checks both playlists again. It returns `replaced: true` with the plan of that new check and its new plan_id. When the check after the replacement fails, it returns `replaced: true`, `plan_id: null` and `check_again`: the track was replaced, the old plan_id is void, so call check_sync and do not replace the entry a second time. `remove_old_entry_by_hand` is set when the old track stays in the playlist (Apple Music) and the person has to remove it.',
+      'replace_entry: replace problem track issue_id with candidate target_id. This writes to the playlist at once, then checks both playlists again. It returns `replaced: true` with the plan of that new check and its new plan_id. A target already in that playlist is not added again: that entry is kept and the old one removed (`kept_existing: true`). Apple Music cannot remove the old entry: `remove_old_entry_by_hand` is then set, and it stays under removals[] with by_hand and reason `replaced` until the person removes it. When the check after the replacement fails, it returns `replaced: true`, `plan_id: null` and `check_again`: the track was replaced, the old plan_id is void, so call check_sync and do not replace the entry a second time.',
       `Each item in get_decisions lists the decisions it accepts. The other four decisions return the plan with a new plan_id. ${PLAN_SHAPE}`,
     ].join(' '),
     inputSchema: obj(
@@ -613,7 +623,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'apply_changes',
     title: 'Apply the changes the person approved',
     description:
-      'Adds and removes the tracks of a plan on the playlist that is copied to (copy_to_service). Removals marked by_hand are not made: Apple Music does not let apps remove playlist tracks, so only the additions are applied and the person removes those tracks in Apple Music. Returns how many tracks were added and removed, `changes_left` (additions and removals still waiting, by-hand removals included; problem tracks are not among them), `problems_left` (problem tracks still listed for keep_entry or replace_entry, counted whether or not changes are left) and, when changes or problem tracks are left, the new plan_id: the plan then stays `pending`. Call only after the person saw the list from get_decisions and approved it. Refused unless agents are allowed to make changes in Settings, while tracks are undecided, when the plan is older than 30 minutes, or when it holds nothing apply_changes can make: only by-hand removals, only problem tracks, or nothing at all. When the playlist could not be read again afterwards, the plan is `failed` and `next` says to call check_sync.',
+      'Adds and removes the tracks of a plan on the playlist that is copied to (copy_to_service). Removals marked by_hand are not made: the person removes those tracks in Apple Music, and only the additions are applied. Returns how many tracks were added and removed, `changes_left` (additions and removals still waiting, by-hand removals included; problem tracks are not among them), `problems_left` (problem tracks still listed, counted whether or not changes are left) and, when changes or problem tracks are left, the new plan_id: the plan then stays `pending`. Call only after the person saw the list from get_decisions and approved it. Refused unless agents are allowed to make changes in Settings, while tracks are undecided, when the plan is older than 30 minutes, or when it holds nothing apply_changes can make: only by-hand removals, only problem tracks, or nothing at all. When the playlist could not be read again afterwards, the plan is `failed` and `next` says to call check_sync.',
     inputSchema: obj({ plan_id: PLAN_ID, approved_by_user: APPROVED }, [
       'plan_id',
       'approved_by_user',
@@ -811,6 +821,8 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now()) {
       track: track(item),
       remove_from: following,
       by_hand: plan.blocked ? true : undefined,
+      reason: item.replaced ? 'replaced' : 'not_on_source',
+      position: item.position === undefined ? undefined : item.position + 1,
     })),
     problems: (plan.issues || []).map((issue) => ({
       issue_id: issue.id,
@@ -1155,7 +1167,9 @@ export async function callTool(
           const pair = state.pairs.find((item) => item.id === plan?.pairId)
           // A plan with nothing to write is refused, not answered as applied.
           const why = plan && pair ? describePlan(pair, plan).cannot_apply_because : undefined
-          if (why === ONLY_PROBLEMS_LEFT || why === NOTHING_WAITING)
+          // So is one whose only changes are removals the person has to make.
+          const onlyByHand = plan?.state === 'pending' && plan.blocked && !plan.additions.length
+          if (why && (why === ONLY_PROBLEMS_LEFT || why === NOTHING_WAITING || onlyByHand))
             return refused(`${why} Nothing was done.`)
           return text(await describeApplied(await applyPlan(planId, services), plan?.pairId))
         }
@@ -1188,6 +1202,8 @@ export async function callTool(
             )
             return text({
               replaced: true,
+              // Nothing was added: the chosen recording was already in the playlist.
+              kept_existing: result.keptExisting,
               remove_old_entry_by_hand: result.manualRemoval
                 ? 'Apple Music does not let apps remove playlist tracks. Ask the person to remove the old track in Apple Music.'
                 : undefined,

@@ -358,6 +358,14 @@ export function useGroupsReady(agents: AgentStore): boolean {
   )
 }
 
+/** An address cut after each slash of its path: a line may break between two parts. The origin stays whole. */
+function addressParts(address: string): string[] {
+  const scheme = address.indexOf('://')
+  const path = scheme < 0 ? 0 : address.indexOf('/', scheme + 3) + 1
+  if (scheme >= 0 && path === 0) return [address]
+  return [address.slice(0, path), ...address.slice(path).split(/(?<=\/)/)].filter(Boolean)
+}
+
 /** The MCP endpoint agents connect to, and whether they may make changes. */
 export function AgentsGroup({
   agents,
@@ -410,8 +418,14 @@ export function AgentsGroup({
         <div className="min-w-0 flex-1">
           <p className="text-subhead">MCP address</p>
           <p className="track-meta mt-0.5">
-            <code className="wrap-anywhere" translate="no">
-              {address}
+            {/* A long address breaks after a slash of its path, not inside a word. */}
+            <code className="wrap-anywhere [word-break:normal]" translate="no">
+              {addressParts(address).map((part, index) => (
+                <React.Fragment key={index}>
+                  {index > 0 ? <wbr /> : null}
+                  {part}
+                </React.Fragment>
+              ))}
             </code>
           </p>
           <p className="form-help mt-1">

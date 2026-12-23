@@ -209,7 +209,7 @@ disabling verification.
 | "The YouTube Music session expired" | Google no longer accepts the saved sign-in | **Settings → Sync services**: select **Disconnect** for YouTube Music, then **Connect** |
 | "…refused access. Disconnect and reconnect it in Settings" | The service rejected the saved sign-in or its permissions | **Settings → Sync services**: **Disconnect**, then **Connect**, and allow the playlist permissions |
 | "Another check or change is still running" | A check or an apply holds the lock | Try again in a moment. A lock left by a stopped process is taken over at once when that process is gone, otherwise after 10 minutes. If the message persists longer, stop the web UI and watcher, remove `config/bridge/.operation-lock`, and restart |
-| Removals are listed under "Remove these yourself in Apple Music" | Apple's API cannot remove playlist tracks | Remove those tracks in Apple Music, then select **Check now**. **Apply** still adds the tracks to add. To stop listing removals, choose **Additions only** in **Sync options** |
+| Removals are listed under "Remove these yourself in Apple Music" | Apple's API cannot remove playlist tracks | Remove those tracks in Apple Music, then select **Check now**. **Apply** still adds the tracks to add. To stop listing removals, choose **Additions only** in **Sync options**. The old track of a replacement stays listed until you remove it |
 | An agent's `decide`, `apply_changes` or `set_rules` call is refused | Agents may not make changes | Turn on "Let agents make changes you approved" under **Settings → Agents** |
 | An agent's search is refused | Agents may make 12 searches an hour in total | Wait the minutes the refusal names, or search on the playlist's page |
 

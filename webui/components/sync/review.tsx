@@ -471,10 +471,17 @@ export function Review({
   note,
   busy,
   reconnect,
+  land,
   handlers,
 }: {
   plan: Plan
   pair: Pair
+  /**
+   * Where focus goes when the running action ends: `removals` after a
+   * replacement whose old track the person has to remove, so that the track
+   * to remove is what they are taken to.
+   */
+  land?: 'removals'
   /** The services to reconnect before anything can be checked or applied. Empty when both are connected. */
   reconnect: string
   /** What the last action here failed with. */
@@ -552,6 +559,7 @@ export function Review({
   // heading of this section.
   const root = React.useRef<HTMLElement>(null)
   const heading = React.useRef<HTMLHeadingElement>(null)
+  const removeHeading = React.useRef<HTMLHeadingElement>(null)
   const notes = React.useRef<HTMLDivElement>(null)
   // What an action reported can be above what is in view. It is brought into
   // view, so the action is seen to have answered.
@@ -582,6 +590,15 @@ export function Review({
     wasBusy.current = false
     const last = acted.current
     acted.current = null
+    // The old track of a replacement is now listed for the person to remove.
+    // Focus goes to that list, not to whichever row moved up, and the page
+    // scrolls no further than needed to show it. The note above is announced
+    // by its own status region.
+    if (land === 'removals' && removeHeading.current) {
+      removeHeading.current.focus({ preventScroll: true })
+      removeHeading.current.scrollIntoView({ block: 'nearest' })
+      return
+    }
     // Focus is moved only if the action took it away from a row here.
     const focused = document.activeElement
     if (!last || (focused && focused !== document.body)) return
@@ -591,7 +608,7 @@ export function Review({
       list[Math.min(last.index, list.length - 1)]
     const control = row?.querySelector<HTMLElement>('button, [role="combobox"]')
     ;(control || heading.current)?.focus()
-  }, [busy, plan])
+  }, [busy, plan, land])
   return (
     <section ref={root} aria-labelledby="decisions-title" className="scroll-mt-20" id="decisions">
       <div className="section-bar">
@@ -677,7 +694,12 @@ export function Review({
         ) : null}
         {plan.removals.length > 0 ? (
           <section aria-labelledby="remove-title">
-            <h3 id="remove-title" className="review-heading">
+            <h3
+              id="remove-title"
+              ref={removeHeading}
+              tabIndex={-1}
+              className="review-heading scroll-mt-20"
+            >
               <span>
                 {byHand ? 'Remove these yourself in ' : 'Remove from '}
                 <span translate="no">{destination}</span>
@@ -687,10 +709,12 @@ export function Review({
             <p className="form-help pb-3">
               {byHand ? (
                 <>
-                  No longer on <span translate="no">{source}</span>, or replaced by you with another
-                  recording. <span translate="no">{destination}</span> does not let apps remove
-                  playlist tracks. Remove them there, then select Check now. To sync additions only,
-                  change this in Sync options.
+                  <span translate="no">{destination}</span> does not let apps remove playlist
+                  tracks. Remove them there, then select Check now.
+                  {/* Only a track that left the other playlist is listed because of the sync mode. */}
+                  {plan.removals.some((track) => !track.replaced)
+                    ? ' To sync additions only, change this in Sync options.'
+                    : null}
                 </>
               ) : (
                 <>
@@ -701,10 +725,29 @@ export function Review({
             </p>
             <ul className="group-list">
               {plan.removals.map((track, index) => (
-                <li className="review-row" key={`${track.id}-${index}`}>
+                <li className="review-row" key={`${track.entryId || track.id}-${index}`}>
                   <div className="review-track">
                     <Artwork src={track.artwork} className="size-10" />
-                    <TrackText track={track} />
+                    <div className="min-w-0">
+                      <TrackText track={track} />
+                      {/* Why it is listed and where it is: two copies of a song read the same. */}
+                      <p className="track-meta mt-1">
+                        {track.replaced ? (
+                          'Replaced by you'
+                        ) : (
+                          <>
+                            No longer on <span translate="no">{source}</span>
+                          </>
+                        )}
+                        {track.position !== undefined ? (
+                          <>
+                            {' · '}
+                            <span translate="no">{destination}</span> playlist, position{' '}
+                            <span className="tnum">{track.position + 1}</span>
+                          </>
+                        ) : null}
+                      </p>
+                    </div>
                   </div>
                 </li>
               ))}

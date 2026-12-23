@@ -62,14 +62,45 @@ export interface Memory {
    * and until then it is neither matched nor reported as a problem again.
    */
   replaced?: Replaced[]
+  /**
+   * Source recordings a person matched to a playlist entry that is also the
+   * counterpart of another source track ("use the one that is there"). Such
+   * a track needs no entry of its own, so it is not added again.
+   */
+  shared?: string[]
 }
 export interface Replaced {
   side: 'source' | 'destination'
   /** The old entry: its playlist entry where the service names one, else its recording. */
   entryId?: string
   id: string
-  /** The recording that was added in its place. */
+  /** The recording that took its place: added for it, or already in the playlist. */
   by: string
+  /** When the replacement was made. A service's reading can lag behind an add. */
+  at?: string
+}
+/**
+ * The replacements of a saved memory that can be read. The file is a cache a
+ * person or another version may have written, so an item that is not a whole
+ * record is left out instead of stopping every check.
+ */
+export function cleanReplaced(saved: unknown): Replaced[] {
+  if (!Array.isArray(saved)) return []
+  const text = (value: unknown): value is string => typeof value === 'string' && value !== ''
+  return saved.flatMap((item): Replaced[] => {
+    if (!item || typeof item !== 'object') return []
+    const { side, entryId, id, by, at } = item as Record<string, unknown>
+    if ((side !== 'source' && side !== 'destination') || !text(id) || !text(by)) return []
+    return [
+      {
+        side,
+        ...(text(entryId) ? { entryId } : {}),
+        id,
+        by,
+        ...(text(at) && Number.isFinite(Date.parse(at)) ? { at } : {}),
+      },
+    ]
+  })
 }
 const memoryFile = (pairId: string) => {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(pairId))
@@ -82,7 +113,11 @@ export async function readMemory(pairId: string): Promise<Memory> {
     // Memory is a cache: losing it costs one round of searches, so a corrupt
     // file is dropped rather than treated as an outage.
     const saved = JSON.parse(await fs.readFile(memoryFile(pairId), 'utf8'))
-    return { ...empty, ...(saved && typeof saved === 'object' ? saved : {}) }
+    const memory: Memory = { ...empty, ...(saved && typeof saved === 'object' ? saved : {}) }
+    const replaced = cleanReplaced(memory.replaced)
+    if (replaced.length) memory.replaced = replaced
+    else delete memory.replaced
+    return memory
   } catch {
     return empty
   }

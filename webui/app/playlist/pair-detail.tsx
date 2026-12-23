@@ -185,6 +185,8 @@ export function PairDetail({
   // What the last action failed with, and where on the page it is said.
   const [failure, setFailure] = React.useState<{ text: string; at: 'head' | 'review' } | null>(null)
   const [note, setNote] = React.useState('')
+  // Where focus goes once the running action has ended, when not to the next row.
+  const [land, setLand] = React.useState<'removals' | undefined>()
   const [panel, setPanel] = React.useState<'options' | 'remove' | null>(null)
   const [removing, setRemoving] = React.useState(false)
   const [removeError, setRemoveError] = React.useState('')
@@ -221,6 +223,7 @@ export function PairDetail({
     running.current = true
     setFailure(null)
     setNote('')
+    setLand(undefined)
     setBusy(key)
     let failed = ''
     try {
@@ -470,6 +473,7 @@ export function PairDetail({
           pair={pair}
           error={failure?.at === 'review' ? failure.text : ''}
           note={note}
+          land={land}
           reconnect={missing}
           busy={busy}
           handlers={{
@@ -540,6 +544,7 @@ export function PairDetail({
                 async () => {
                   const result = await action<{
                     manualRemoval: boolean
+                    keptExisting?: boolean
                     recheckFailed?: boolean
                     message?: string
                   }>('repair', {
@@ -549,10 +554,15 @@ export function PairDetail({
                   })
                   // The track was replaced even when the check after it failed.
                   if (result.recheckFailed && result.message) return setNote(result.message)
+                  // The old track is now listed for the person to remove: that is where to go next.
+                  if (result.manualRemoval) setLand('removals')
+                  const kept = result.keptExisting
                   setNote(
                     result.manualRemoval
-                      ? 'Replacement added. Apple Music does not let apps remove playlist tracks, so remove the old track yourself in Apple Music.'
-                      : 'Track replaced.',
+                      ? `${kept ? 'Kept the recording already in the playlist' : 'Replacement added'}. Apple Music does not let apps remove playlist tracks, so remove the old track yourself in Apple Music.`
+                      : kept
+                        ? 'Kept the recording already in the playlist and removed the old one.'
+                        : 'Track replaced.',
                   )
                 },
                 'The track was not replaced.',

@@ -777,7 +777,10 @@ test('an agent is not told to change a sync option that no tool changes', async 
   await saveMcpConfig({ writes: true })
   await saveState({ pairs: [toApple], plans: [onlyByHand], events: [] })
   const refusal = await errorOf('apply_changes', { plan_id: 'plan', approved_by_user: true })
-  assert.match(refusal, /ask the person to change this sync to additions only in the web UI\.$/)
+  assert.match(
+    refusal,
+    /ask the person to change this sync to additions only in the web UI\. Nothing was done\.$/,
+  )
   await saveMcpConfig({ writes: false })
 })
 
@@ -1494,6 +1497,7 @@ function fitsFull(name: string, result: Json): string | null {
   // What decide and set_rules add to it; their own schemas name these.
   const {
     replaced: _replaced,
+    kept_existing: _kept,
     remove_old_entry_by_hand: _byHand,
     check_again: _again,
     saved: _saved,
@@ -1908,4 +1912,153 @@ test('a decision that waits is the person’s, and the next step says to ask the
   const annotations = TOOLS.find((tool) => tool.name === 'set_rules')?.annotations
   assert.equal(annotations?.idempotentHint, true)
   assert.equal(annotations?.destructiveHint, true)
+})
+
+// --- Round 8 --------------------------------------------------------------------
+
+test('each removal says why it is listed and where the track is', () => {
+  const plan = planOf({
+    removals: [
+      { ...song('r1'), replaced: true, position: 0 },
+      { ...song('r2'), position: 4 },
+      song('r3'),
+    ],
+    blocked: BLOCKED,
+  })
+  assert.deepEqual(
+    describePlan(toApple, plan).removals.map((item) => [
+      item.track?.id,
+      item.remove_from,
+      item.by_hand,
+      item.reason,
+      item.position,
+    ]),
+    [
+      ['r1', 'Apple Music', true, 'replaced', 1],
+      ['r2', 'Apple Music', true, 'not_on_source', 5],
+      ['r3', 'Apple Music', true, 'not_on_source', undefined],
+    ],
+  )
+  const tool = TOOLS.find((item) => item.name === 'get_decisions')!
+  // As it is sent: JSON has no undefined.
+  const sent = JSON.parse(JSON.stringify(describePlan(toApple, plan)))
+  assert.equal(schemaProblem(tool.outputSchema!, sent), null)
+  assert.match(tool.description, /removals\[\]\.reason is `replaced` .* or `not_on_source`/)
+  assert.match(tool.description, /position, on removals and problems, is .* counted from 1/)
+  const decide = TOOLS.find((item) => item.name === 'decide')!.description
+  assert.match(decide, /already in that playlist is not added again/)
+  assert.match(decide, /under removals\[\] with by_hand and reason `replaced`/)
+})
+
+test('a plan with nothing but problem tracks is counted as problem tracks', () => {
+  const problem = (id: string) => ({
+    id,
+    side: 'destination' as const,
+    kind: 'unavailable' as const,
+    position: 0,
+    candidates: [],
+  })
+  const two = planOf({ issues: [problem('i1'), problem('i2')] })
+  assert.equal(reviewSummary(two), '2 problem tracks need a decision')
+  assert.equal(
+    reviewSummary(planOf({ issues: [problem('i1')] })),
+    '1 problem track needs a decision',
+  )
+  const [issue] = findIssues({ ...healthy, pairs: [pair()], plans: [two] })
+  assert.equal(issue.kind, 'decisions_waiting')
+  assert.equal(issue.message, 'In “Radio”, 2 problem tracks need a decision.')
+  const entry = { key: 'pair:a', href: '', name: 'Radio', pair: pair(), plan: two }
+  assert.equal(listStatus(entry, false), '2 problem tracks need a decision')
+  // Removals the person makes are still counted after them.
+  const withByHand = planOf({ issues: [problem('i1')], removals: [song('r')], blocked: BLOCKED })
+  assert.equal(
+    reviewSummary(withByHand),
+    '1 problem track needs a decision, and 1 removal for the person to make in Apple Music',
+  )
+  // With a track to add or remove as well, the count is of changes, as before.
+  assert.equal(
+    reviewSummary(planOf({ issues: [problem('i1')], removals: [song('r')] })),
+    '2 changes, 1 needs a decision',
+  )
+  assert.match(
+    TOOLS.find((item) => item.name === 'list_playlists')!.description,
+    /“2 problem tracks need a decision”/,
+  )
+})
+
+test('replace_entry with a recording already in the playlist keeps that entry and adds nothing', async () => {
+  // YouTube Music is copied to: the old entry is removed.
+  const lists = {
+    'p.1': [song('1')],
+    yt1: [{ id: 'old', title: 'Other', artist: 'Someone' }, song('1')],
+  }
+  await saveState({ pairs: [pair()], plans: [withProblem(lists)], events: [] })
+  const args = { decision: 'replace_entry', issue_id: 'i1', target_id: '1', approved_by_user: true }
+  await allowWrites(async () => {
+    const result = await callTool('decide', { plan_id: 'plan', ...args }, services(lists).factory)
+    assert.notEqual(result.isError, true, result.content[0].text)
+    const answer = JSON.parse(result.content[0].text)
+    assert.deepEqual(
+      [answer.replaced, answer.kept_existing, answer.remove_old_entry_by_hand],
+      [true, true, undefined],
+    )
+    assert.deepEqual(
+      lists.yt1.map((item) => item.id),
+      ['1'],
+    )
+    assert.deepEqual([answer.problems, answer.removals, answer.additions], [[], [], []])
+    assert.equal(fitsFull('decide', answer), null)
+  })
+  // Apple Music is copied to: the old entry is listed for the person to remove.
+  const apple = {
+    yt1: [song('1')],
+    'p.1': [{ id: 'old', title: 'Other', artist: 'Someone' }, song('1')],
+  }
+  const plan = planOf({
+    destinationHash: fingerprint(apple['p.1']),
+    issues: [
+      {
+        id: 'i1',
+        side: 'destination',
+        kind: 'changed',
+        position: 0,
+        was: song('1'),
+        now: apple['p.1'][0],
+        candidates: [song('1')],
+      },
+    ],
+  })
+  const reversed = pair({ source: 'youtube', sourceId: 'yt1', destinationId: 'p.1' })
+  await saveState({ pairs: [reversed], plans: [plan], events: [] })
+  await allowWrites(async () => {
+    const result = await callTool('decide', { plan_id: 'plan', ...args }, services(apple).factory)
+    assert.notEqual(result.isError, true, result.content[0].text)
+    const answer = JSON.parse(result.content[0].text)
+    assert.deepEqual([answer.replaced, answer.kept_existing], [true, true])
+    assert.match(answer.remove_old_entry_by_hand, /^Apple Music does not let apps remove/)
+    // Nothing was written to the playlist.
+    assert.deepEqual(
+      apple['p.1'].map((item) => item.id),
+      ['old', '1'],
+    )
+    assert.deepEqual(
+      answer.removals.map((item: Json) => [
+        (item.track as Json).id,
+        item.by_hand,
+        item.reason,
+        item.position,
+      ]),
+      [['old', true, 'replaced', 1]],
+    )
+    assert.deepEqual([answer.problems, answer.additions, answer.can_apply], [[], [], false])
+    // apply_changes has nothing to make, and says that nothing was done.
+    const refusal = await callTool(
+      'apply_changes',
+      { plan_id: answer.plan_id, approved_by_user: true },
+      services(apple).factory,
+    )
+    assert.equal(refusal.isError, true)
+    assert.match(refusal.content[0].text, /^Apple Music does not let apps remove playlist tracks\./)
+    assert.match(refusal.content[0].text, / Nothing was done\.$/)
+  })
 })

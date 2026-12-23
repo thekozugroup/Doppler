@@ -114,6 +114,19 @@ export interface Issue {
   /** The candidate the checks or the decision model would pick. Never applied without a person. */
   suggestedId?: string
 }
+/**
+ * A track a check lists for removal from the playlist that is copied to,
+ * with what tells it from another copy of the same song.
+ */
+export interface Removal extends Track {
+  /** Its place in that playlist, counted from 0 like `Issue.position`. Unset when not known. */
+  position?: number
+  /**
+   * A person replaced this entry with another recording, and the service
+   * cannot remove it. Unset: the track is no longer on the leading playlist.
+   */
+  replaced?: true
+}
 /** How old the changes of a check may be when they are applied. Older ones need a new check. */
 export const PLAN_MAX_AGE_MS = 30 * 60_000
 
@@ -124,7 +137,7 @@ export interface Plan {
   sourceHash: string
   destinationHash: string
   additions: Match[]
-  removals: Track[]
+  removals: Removal[]
   unmatchedDestination: Track[]
   unchanged: number
   issues?: Issue[]

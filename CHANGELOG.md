@@ -4,6 +4,29 @@
 
 ### Changed
 
+- **Each removal says why it is listed and where it is.** A removal row
+  reads "Replaced by you · Apple Music playlist, position N" or "No longer on
+  YouTube Music · Apple Music playlist, position N". In the agent tools, each item of `removals[]` has `reason`
+  (`"replaced"` or `"not_on_source"`) and `position`, counted from 1. `decide`
+  answers `kept_existing: true` when the chosen recording was already in the
+  playlist. A plan with only problem tracks reads "2 problem tracks need a
+  decision".
+- After **Replace track** on an Apple Music playlist, keyboard focus goes to
+  the "Remove these yourself in Apple Music" heading.
+- **MCP:** `apply_changes` refused for a plan with only by-hand removals now
+  ends with " Nothing was done.", like the other refusals of `apply_changes`.
+- Review at 320 px: the count of a group heading that wraps to two lines
+  stands right after the heading's last word. Before, it stood at the right
+  edge.
+- Settings at 320 px: the MCP address breaks after a slash
+  ("http://localhost:3111/" then "api/mcp"), not inside a word. The copied
+  text is unchanged.
+- Top bar below 352 px: the "Gamdl" wordmark is shown at every width. The
+  status shows a shorter text there ("Ready" for "Downloader ready"); its
+  accessible name and the announcement of a change are the full text.
+- Playlists from 640 px: a long playlist name takes two lines before it is
+  cut. Before, it was cut after one. Below 640 px it takes up to three, as
+  before.
 - **MCP: round 4 corrections.**
 
   | Before | Now |
@@ -162,7 +185,7 @@
 - Settings: one Try again asks again for everything the page reads.
 - Activity: "The log could not be loaded."
 - After Apply, when problem tracks are still listed, focus goes to the
-  "Changes to review" heading and stays there. Before, it went to the top of
+  "Changes and decisions" heading and stays there. Before, it went to the top of
   the page, and a later decision moved it to the track list.
 - The headings "Add to …", "Remove from …" and "Remove these yourself in …"
   keep their words and the service name together on a narrow screen. Before,
@@ -272,7 +295,7 @@
   | `apply_changes` on such a plan answered `applied: true` with nothing added or removed | It is refused (`isError`) with the same sentence and " Nothing was done." No service is asked |
   | The fields of a plan were listed in the `outputSchema` of five tools, which made `tools/list` 43 KB | Only `get_decisions` lists them. `check_sync`, `find_replacements`, `search_recordings` and `decide` name `plan_id` and a few fixed fields, allow the others, and say "The answer has the shape get_decisions documents." `set_rules` does the same with `get_rules`. An object inside a result no longer repeats `additionalProperties: false`, and the kinds of recording are explained once, by `get_rules`. `tools/list` is 26 KB |
   | `decisions[]` of an addition and of a problem track had one schema with all five decisions | Each has its own: three for an addition, two for a problem track |
-  | After an apply, a playlist that could not be read again left the plan `applied` when only problem tracks were left | The plan is `failed`. `apply_changes` answers with no `plan_id` and `next`: "The playlist could not be read again after the apply. Call check_sync." `applied` always means nothing is left to decide |
+  | After an apply, a playlist that could not be read again left the plan `applied` when only problem tracks were left | The plan is `failed`. `apply_changes` answers with no `plan_id` and a `next` that begins "The playlist could not be read again after the apply. Call check_sync" and, when problem tracks are listed, continues ": N problem tracks are still listed and can be decided after it." `applied` always means nothing is left to decide |
   | "1 of the additions still need a decision." | "1 of the additions still needs a decision." |
   | A number with a fraction where a whole number is wanted: "must be an integer or null, not a number." | "…, not a fraction." |
   | The issue `decisions_waiting` had `actor: "user"` and a `next` that began with a tool call | `next` is "Show the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide." |
@@ -365,8 +388,15 @@
 
 ### Fixed
 
-- A replacement is refused when the chosen recording is already in the
-  playlist: "That recording is already in the playlist. Nothing was done."
+- Replacing a track with a recording that is already in the playlist: the
+  existing entry is kept and linked, nothing is added, and the old entry is
+  removed (YouTube Music) or, when Apple Music is the playlist copied to,
+  listed for you to remove by hand.
+- A replacement record is kept for 10 minutes when the service's playlist
+  read does not yet list the new track.
+- A YouTube "Topic" channel title is never split at a dash: "Blue Monday -
+  2011 Total Version" on "New Order - Topic" is the song "Blue Monday - 2011
+  Total Version" by New Order.
 - A problem track is replaced at its current place when an apply since the
   check moved it, and a problem track that an apply removed is no longer
   listed.
@@ -380,9 +410,13 @@
   note letter is part of the title: "Nocturne in C# Minor" is not "Nocturne
   in C Minor". "×" separates artist names. "(With Myself)" and "(with
   Friends)" are never read as a guest.
-- Replacing a problem track on an Apple Music playlist: the old entry, not
-  the replacement, is listed for you to remove, it is no longer listed as a
-  problem, and the same replacement cannot be added twice.
+- Replacing a problem track on an Apple Music playlist: the replacement is
+  appended and the old entry is removed by hand. When Apple Music is the
+  playlist copied to, the old entry, not the replacement, is listed under
+  "Remove these yourself in Apple Music" until you remove it and is no longer
+  a problem to decide. When Apple Music is the playlist copied from, it is no
+  longer listed anywhere: remove it straight away. The same replacement
+  cannot be added twice.
 - Videos with non-English or compound notes ((Video Oficial), (Clip
   Officiel), (Audio Only), [Remastered in 4K]) were listed as missing although
   already in the playlist.
@@ -423,11 +457,18 @@
   From "Movie"' are read as the song and its version, not as artist "Song".
 - An apply that leaves problem tracks undecided keeps the check open, so the
   playlist no longer shows "In sync" while Activity says "N to decide".
+- A damaged replacement record in a sync's saved memory no longer stops
+  checks. Automatic syncs report a waiting by-hand removal once, not after
+  every added track.
+- A YouTube channel name is compared with the artist ignoring accents and
+  "!". "Part"/"Pt" is read as a part number only where it cannot be a word or
+  the start of a sentence; "C++" is no longer the same title as "C".
 - A lock left by a stopped process is taken over at once, also when its
   process number was reused or an earlier takeover stopped midway.
 - The YouTube request estimate no longer counts requests answered with a rate
   limit or a server error.
-- After a successful **Apply**, keyboard focus stays on the Tracks heading.
+- After a successful **Apply**, keyboard focus stays on the Tracks heading
+  when nothing is left to decide.
 
 - Forced colours: the selected tab, toasts, the progress bar and the focus
   ring on the current page are visible.

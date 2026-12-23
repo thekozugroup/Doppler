@@ -100,7 +100,7 @@ const PRODUCER = /^\s*(?:prod\b\.?|produced\s+by\b)\s*(?:by\s+)?\S/i
 // their number ("Pt. 2", "Part II", "Take 2"), so a name such as "Arvo Pärt"
 // is not read as one.
 export const VERSION_WORD =
-  'live|remix(?:ed|es)?|rmx|rework(?:ed)?|re-?edit|edit|bootleg|mash-?up|unplugged|acoustic|stripped|instrumental|karaoke|cover|demo|version|ver|mix|dub|extended|sessions?|a cappella|acapella|reprise|sped up|slowed|nightcore|orchestral|symphonic|reimagined|redux|flip|vip|re-?record(?:ed|ing)|(?:pt\\.?|part|take)\\s*(?:\\d+|[ivx]+)|bass boosted|boosted|8d(?:\\s+audio)?|reverb|interlude|piano|alternate'
+  'live|remix(?:ed|es)?|rmx|rework(?:ed)?|re-?edit|edit|bootleg|mash-?up|unplugged|acoustic|stripped|instrumental|karaoke|cover|demo|version|ver|mix|dub|extended|sessions?|a cappella|acapella|reprise|sped up|slowed|nightcore|orchestral|symphonic|reimagined|redux|flip|vip|re-?record(?:ed|ing)|(?:pt\\.?|part|take)(?:\\s*\\d+|(?:(?<=\\.)\\s*|\\s+)[ivx]+)|bass boosted|boosted|8d(?:\\s+audio)?|reverb|interlude|piano|alternate'
 // A credit ends at a version word only when version words are all that
 // follows: "(feat. Guest Remix)" loses the guest and keeps "Remix", and
 // "(feat. Guest Extended Mix)" keeps "Extended Mix". A guest whose name holds
@@ -303,19 +303,33 @@ function resolveBrackets(title: string, artists: readonly string[]): string {
 }
 // "Pt. 2", "Part II" and "Part Two" are one way of numbering. Only with a
 // number: "Part of Me" and "Party" are left alone.
+//
+// A number written in letters is read as one only where nothing else can be
+// meant:
+// - a dot or a space stands before it, so "PTX" and "Parti" are words;
+// - and either the title, or its part, ends there ("Song, Pt. II", "Song
+//   (Part One)", "Part Three: The End"), or "Pt." opens a subtitle, after a
+//   comma, a colon, a dash or a bracket ("Song, Pt. I Live").
+// "Part I Believe", "The Part I Play" and "My Part One Love" are sentences,
+// and stay as written. A number in digits is always a number.
 const ROMAN = 'i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx'.split(' ')
 const NUMBER_WORDS = 'one two three four five six seven eight nine ten'.split(' ')
+const SPELLED = `${[...ROMAN].reverse().join('|')}|${NUMBER_WORDS.join('|')}`
+const PART_ENDS = '(?=\\s*$|\\s*[,:;.!?()\\[\\]]|\\s+[-–—/]\\s)'
 const PART = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:pt\\.?|part)\\s*(\\d+|${[...ROMAN].reverse().join('|')}|${NUMBER_WORDS.join('|')})(?![\\p{L}\\p{N}])`,
+  `(?<![\\p{L}\\p{N}])(?:pt\\.?|part)(?:\\s*(\\d+)|(?:(?<=\\.)\\s*|\\s+)(${SPELLED}))(?![\\p{L}\\p{N}])`,
   'giu',
 )
+const SUBTITLE_START = /[,:(\[–—-]\s*$/
 const partNumbers = (title: string) =>
-  title.replace(PART, (whole, number: string) => {
-    const word = number.toLowerCase()
-    const value = /^\d+$/.test(word)
-      ? Number(word)
-      : ROMAN.indexOf(word) + 1 || NUMBER_WORDS.indexOf(word) + 1
-    return value ? `part ${value}` : whole
+  title.replace(PART, (whole, digits: string | undefined, spelled: string | undefined, at) => {
+    if (digits) return `part ${Number(digits)}`
+    const word = (spelled || '').toLowerCase()
+    const value = ROMAN.indexOf(word) + 1 || NUMBER_WORDS.indexOf(word) + 1
+    const rest = title.slice(at + whole.length)
+    const certain =
+      new RegExp(`^${PART_ENDS}`, 'u').test(rest) || SUBTITLE_START.test(title.slice(0, at))
+    return value && certain ? `part ${value}` : whole
   })
 /**
  * Signs that say which song it is and would otherwise go with the
@@ -326,7 +340,8 @@ const spellSigns = (title: string) =>
   title
     .replace(/(?<![\p{L}\p{N}])([a-g])\s?[#♯](?![\p{L}\p{N}#♯])/giu, '$1 sharp ')
     .replace(/(?<![\p{L}\p{N}])([a-g])\s?♭(?![\p{L}\p{N}])/giu, '$1 flat ')
-    .replace(/(?<=[\p{L}\p{N}])\+(?![\p{L}\p{N}+])/gu, ' plus ')
+    // Every plus of a run is said: "C++" is not "C+" and not "C".
+    .replace(/(?<=[\p{L}\p{N}])\++(?![\p{L}\p{N}+])/gu, (run) => ' plus'.repeat(run.length) + ' ')
 // "w/" where it stands for "with", and not for "without" ("w/o", "w/out").
 const SHORT_WITH = /(?<![\p{L}\p{N}])w\/(?!o(?:ut)?\b)\s*/giu
 // The name behind every credit of a title: "feat. X" anywhere, "(with X)" at
@@ -424,6 +439,9 @@ const LATIN = /\p{Script=Latin}/u
 const CHANNEL_SUFFIX = /(?<=\S)(\s+-\s+Topic|\s+Official|\s*VEVO)$/i
 /** The artist a channel is named after: "Depeche Mode" for "Depeche Mode Official", "DepecheMode" for "DepecheModeVEVO". */
 export const channelArtist = (channel: string) => channel.trim().replace(CHANNEL_SUFFIX, '')
+const SPELLED_I = /(?<=\p{L})!(?=\p{L})/gu
+// A "$" that touches a letter, or follows another such "$", stands for an "s".
+const SPELLED_S = /\$(?=\p{L})|(?<=[\p{L}$])\$/gu
 /**
  * The credit as the artist would write it: no channel suffix, and "P!nk",
  * "Ke$ha", "Ty Dolla $ign" and "Joey Bada$$" spelled out.
@@ -442,9 +460,15 @@ const credit = (artist: string) =>
         ? ''
         : whole,
     )
-    .replace(/(?<=\p{L})!(?=\p{L})/gu, 'i')
-    // A "$" that touches a letter, or follows another such "$", stands for an "s".
-    .replace(/\$(?=\p{L})|(?<=[\p{L}$])\$/gu, 's')
+    .replace(SPELLED_I, 'i')
+    .replace(SPELLED_S, 's')
+/**
+ * A name as one word, for telling whether two spellings name the same act:
+ * no accents, no punctuation, "P!nk" as "pink". Unlike a credit, nothing is
+ * taken off it: a channel suffix is the caller's to remove.
+ */
+export const nameKey = (name: string) =>
+  fold(name.replace(SPELLED_I, 'i').replace(SPELLED_S, 's')).replace(/\s+/g, '')
 /** Every credited artist, so "A & B" matches "A" and "A, B". "The Beatles" is listed as "beatles". */
 export function artistSet(artist: string): string[] {
   return (

@@ -65,7 +65,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
           <div className="dark panel pointer-events-auto mx-auto flex h-12 w-full max-w-[68rem] items-center gap-3 pr-2 pl-4 sm:gap-5">
             <Link
               href="/"
-              className="wordmark inline-flex min-h-8 items-center max-[22rem]:hidden pointer-coarse:min-h-11"
+              className="wordmark inline-flex min-h-8 items-center pointer-coarse:min-h-11"
               translate="no"
             >
               Gamdl
@@ -187,6 +187,8 @@ function DownloaderStatus() {
 
   let tone = ''
   let label = 'Connecting…'
+  // What a screen under 352 px wide shows instead, so the wordmark fits beside it.
+  let short = 'Connecting…'
   // Where the next question gets answered: the log, or the sign-in page.
   let target = { href: '/activity', name: 'Activity' }
 
@@ -195,22 +197,27 @@ function DownloaderStatus() {
     tone = 'status-bad'
     // An error answer means the web UI is there, so it is not called unreachable.
     label = unreachable ? 'Web UI unreachable' : 'Status unavailable'
+    short = unreachable ? 'Unreachable' : 'No status'
   } else if (data) {
     const running = data.summary.running
     if (!data.downloader.alive) {
       tone = 'status-bad'
       label = 'Downloader offline'
+      short = 'Offline'
     } else if (!data.cookies.exists || data.cookies.expired) {
       // Running, but nothing can be downloaded until the sign-in is replaced.
       tone = 'status-bad'
       label = data.cookies.exists ? 'Sign-in expired' : 'Sign-in required'
+      short = 'Sign in'
       target = { href: '/account', name: 'Apple Music sign-in' }
     } else if (running > 0) {
       tone = 'status-busy'
       label = `Downloading ${formatCount(running, 'playlist')}`
+      short = 'Downloading'
     } else {
       tone = 'status-ok'
       label = 'Downloader ready'
+      short = 'Ready'
     }
   }
 
@@ -234,11 +241,14 @@ function DownloaderStatus() {
         aria-label={`${label.replace(/…$/, '')}. Open ${target.name}.`}
         className={cn(
           // As wide as “Downloader ready” from the start, so the first answer does not resize it.
-          'status status-center min-h-8 min-w-[9.5rem] rounded-sm px-2.5 hover:bg-accent pointer-coarse:min-h-11',
+          // Under 352 px the shorter text is shown, and the width is that of “Downloading”.
+          'status status-center min-h-8 min-w-[9.5rem] rounded-sm px-2.5 hover:bg-accent max-[22rem]:min-w-[6.75rem] pointer-coarse:min-h-11',
           tone,
         )}
       >
-        <span className="truncate">{label}</span>
+        {/* The link's name is its aria-label, the full text at every width. */}
+        <span className="truncate max-[22rem]:hidden">{label}</span>
+        <span className="hidden truncate max-[22rem]:block">{short}</span>
       </Link>
       {/* Changes are announced from outside the link, so its name stays its text. */}
       <span role="status" className="sr-only">
