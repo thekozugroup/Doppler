@@ -330,8 +330,10 @@ function Problem({
             fallback="Unknown track. It was already unavailable at the first check."
           />
           <p className="track-meta mt-1">
-            <span translate="no">{providerName(service)}</span> playlist, position{' '}
-            <span className="tnum">{issue.position + 1}</span>
+            <span translate="no">{providerName(service)}</span> playlist,{' '}
+            <span className="whitespace-nowrap">
+              position <span className="tnum">{issue.position + 1}</span>
+            </span>
             {issue.kind === 'changed' && issue.was ? <> · was {candidateLabel(issue.was)}</> : null}
           </p>
           <VerdictNote verdict={issue.verdict} />
@@ -730,23 +732,27 @@ export function Review({
                     <Artwork src={track.artwork} className="size-10" />
                     <div className="min-w-0">
                       <TrackText track={track} />
-                      {/* Why it is listed and where it is: two copies of a song read the same. */}
-                      <p className="track-meta mt-1">
-                        {track.replaced ? (
-                          'Replaced by you'
-                        ) : (
-                          <>
-                            No longer on <span translate="no">{source}</span>
-                          </>
-                        )}
-                        {track.position !== undefined ? (
-                          <>
-                            {' · '}
-                            <span translate="no">{destination}</span> playlist, position{' '}
-                            <span className="tnum">{track.position + 1}</span>
-                          </>
-                        ) : null}
-                      </p>
+                      {/* Where it is: two copies of a song read the same. Why it is listed is said by hand, where rows of both kinds are mixed; otherwise the help above says it, except for a track you replaced. */}
+                      {byHand || track.replaced || track.position !== undefined ? (
+                        <p className="track-meta mt-1">
+                          {track.replaced ? (
+                            'Replaced by you'
+                          ) : !byHand ? null : (
+                            <>
+                              No longer on <span translate="no">{source}</span>
+                            </>
+                          )}
+                          {track.position !== undefined ? (
+                            <>
+                              {byHand || track.replaced ? ' · ' : null}
+                              <span translate="no">{destination}</span> playlist,{' '}
+                              <span className="whitespace-nowrap">
+                                position <span className="tnum">{track.position + 1}</span>
+                              </span>
+                            </>
+                          ) : null}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                 </li>

@@ -557,9 +557,13 @@ export function PairDetail({
                   // The old track is now listed for the person to remove: that is where to go next.
                   if (result.manualRemoval) setLand('removals')
                   const kept = result.keptExisting
+                  // The old track is listed below only when its playlist is the one copied to.
+                  const service = providerName(
+                    issue.side === 'source' ? pair.source : otherProvider(pair.source),
+                  )
                   setNote(
                     result.manualRemoval
-                      ? `${kept ? 'Kept the recording already in the playlist' : 'Replacement added'}. Apple Music does not let apps remove playlist tracks, so remove the old track yourself in Apple Music.`
+                      ? `${kept ? 'Kept the recording already in the playlist' : 'Replacement added'}. Remove the old track yourself in ${service}.${issue.side === 'source' ? '' : ' It is listed below.'}`
                       : kept
                         ? 'Kept the recording already in the playlist and removed the old one.'
                         : 'Track replaced.',

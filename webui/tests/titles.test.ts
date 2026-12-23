@@ -1192,6 +1192,13 @@ test('the channel is compared with the artist as the matcher compares names', as
   assert.deepEqual(read('Beyond - Live', 'beyonceVEVO'), ['beyonceVEVO', 'Beyond - Live'])
   assert.deepEqual(read('A - Live', 'A Official Official'), ['A Official Official', 'A - Live'])
   assert.deepEqual(read('!!! - Live', '???'), ['???', '!!! - Live'])
+  // A name of punctuation alone has no letters to compare: it is the same
+  // name only when it is written the same.
+  for (const name of ['!!!', '$', '!'])
+    assert.deepEqual(read(`${name} - Live`, name), [name, 'Live'], name)
+  assert.deepEqual(read('!!! - Live', ' !!! '), ['!!!', 'Live'])
+  assert.deepEqual(read('! - Live', '!!!'), ['!!!', '! - Live'])
+  assert.deepEqual(read('!!! - Live', ''), ['', '!!! - Live'])
 })
 
 test('"Part" and "Pt" are a part number only where nothing else can be meant', () => {

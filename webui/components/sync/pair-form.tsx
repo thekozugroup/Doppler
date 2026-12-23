@@ -119,7 +119,7 @@ export function PairForm({
   const [forget, setForget] = React.useState(false)
   const load = React.useCallback(async () => {
     setLoading(true)
-    // "Choose a playlist" was about the lists as they were; these are new.
+    // "Choose the playlist" was about the lists as they were; these are new.
     setUnchosen({})
     try {
       // The server runs one provider operation at a time, so load in order.
@@ -413,7 +413,7 @@ export function PairForm({
                           error={
                             options.length
                               ? unchosen[role]
-                                ? 'Choose a playlist.'
+                                ? `Choose the playlist to copy ${role === 'source' ? 'from' : 'to'}.`
                                 : undefined
                               : `No playlists ${role === 'destination' ? 'you can edit ' : ''}were found on ${providerName(service)}. Create one there, then select Reload playlists.`
                           }

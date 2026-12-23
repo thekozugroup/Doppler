@@ -11,6 +11,12 @@ const FILE_ERRORS: Record<string, string> = {
   ENOSPC: 'The disk that holds the config folder is full. Free some space, then try again.',
 }
 
+/**
+ * A request that was turned down before anything was written: to a playlist,
+ * or to what is remembered about one. The message is a sentence for a person.
+ */
+export class Refusal extends Error {}
+
 /** A request that got no answer at all, as opposed to an error answer. */
 export function unreachable(error: unknown, service: string): Error {
   const timedOut =
