@@ -20,6 +20,7 @@ export interface SystemIssue {
     | 'tracks_missing'
     | 'sync_check_failed'
     | 'sync_apply_failed'
+    | 'rules_changed'
     | 'decisions_waiting'
     | 'changes_ready'
     | 'removals_by_hand'
@@ -291,6 +292,17 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         ...checkFailure(pair.error),
         ...about,
         message: `The last check of “${pair.name}” failed: ${forAgent(pair.error)}`,
+      })
+    // The rules changed since the last check. Whatever a plan that was not
+    // waiting says, the playlist needs a new check.
+    else if (pair.stale === 'rules')
+      issues.push({
+        kind: 'rules_changed',
+        severity: 'info',
+        actor: 'agent',
+        ...about,
+        message: `The library rules changed since “${pair.name}” was last checked, so what that check found no longer holds.`,
+        next: 'Call check_sync for this synced playlist.',
       })
     if (plan?.state !== 'pending') continue
     const byHand = byHandCount(plan)

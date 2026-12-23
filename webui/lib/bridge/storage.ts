@@ -55,7 +55,8 @@ export interface Memory {
   rulesKey?: string
   /**
    * Search results by source id for tracks waiting to be added, and by
-   * `issue:<side>:<recording id>` for problem tracks. `listed`: the
+   * `issue:<side>:<recording id>` for problem tracks (`issue:<side>:entry:<entry id>`
+   * for a dead entry whose recording is not known). `listed`: the
    * recordings as a search on request listed them, already in order.
    */
   searches?: Record<string, { at: string; candidates: Track[]; listed?: true }>
@@ -148,10 +149,23 @@ export async function readRules(): Promise<Rules> {
     return DEFAULT_RULES
   }
 }
+/**
+ * Save the library rules. Changes that wait were proposed under the old
+ * rules, so they are discarded, and every pair that was checked is marked
+ * until its next check: "in sync" is no longer known to be true. Call it
+ * inside `locked`.
+ */
 export async function saveRules(input: unknown): Promise<Rules> {
   const rules = cleanRules(input)
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
   await atomicWriteJson(RULES_FILE, rules, 0o600)
+  const state = await readState()
+  const checked = state.pairs.filter((pair) => pair.checkedAt)
+  if (checked.length || state.plans.some((plan) => plan.state === 'pending')) {
+    for (const pair of checked) pair.stale = 'rules'
+    state.plans = state.plans.filter((plan) => plan.state !== 'pending')
+    await saveState(state)
+  }
   return rules
 }
 

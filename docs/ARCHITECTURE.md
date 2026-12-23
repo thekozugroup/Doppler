@@ -253,7 +253,7 @@ route.
 
 | Module | Responsibility |
 | --- | --- |
-| `rpc.ts` | The protocol: `initialize`, `ping`, `tools/list`, `tools/call`, which messages are invalid, and the size limit of a request (100 KB, HTTP 413 above it). |
+| `rpc.ts` | The protocol: `initialize`, `ping`, `tools/list`, `tools/call`, which messages are invalid, the size limit of a request (100 KB, HTTP 413 above it), and the required Content-Type (`application/json`, HTTP 415 otherwise). |
 | `tools.ts` | The tools. They call the same functions in `lib/bridge/` and `lib/store.ts` as the web UI's routes. Agents get 12 searches an hour in total (`SEARCHES_PER_HOUR`). |
 | `validate.ts` | Checks a call's arguments against the tool's input schema. |
 | `issues.ts` | Turns the system state into the list of issues `get_status` returns, each marked as for the agent or for the person. |

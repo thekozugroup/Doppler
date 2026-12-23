@@ -82,6 +82,11 @@ export interface Pair {
   syncedAt?: string
   error?: string
   /**
+   * The library rules changed after the last check, so what it found (changes
+   * that waited were discarded) no longer holds. Unset by the next check that finishes.
+   */
+  stale?: 'rules'
+  /**
    * The waiting changes an automatic run last reported as "Nothing applied",
    * so the same line is not written to Activity on every run.
    */
