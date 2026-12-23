@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import Link from 'next/link'
 import { Artwork } from '@/components/artwork'
 import { ArrowRight, Spinner, WarningTriangle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -31,17 +32,21 @@ import { TrackText, VerdictNote } from './track'
 const candidateLabel = (track: Track) =>
   [track.title, track.artist, releaseLine(track)].filter(Boolean).join(' · ')
 
-/** `service` is the name of the service the tracks are on, or both names; `one` says it is a single name. */
+/**
+ * `service` is the name of the service the tracks are on, or both names; `one`
+ * says it is a single name. `other` names where the tracks stay: the other
+ * service of the pair, or both when both list such tracks.
+ */
 const ISSUE_GROUPS: Array<{
   kind: Issue['kind']
   title: string
-  help(service: string, one: boolean): string
+  help(service: string, one: boolean, other: string): React.ReactNode
 }> = [
   {
     kind: 'unavailable',
     title: 'No longer available',
-    help: (service, one) =>
-      `${service} still ${one ? 'lists' : 'list'} these tracks but can no longer play them. They are not removed from the other playlist. Replace one, or select Stop listing this.`,
+    help: (service, one, other) =>
+      `${service} still ${one ? 'lists' : 'list'} these tracks but can no longer play them. They are not removed from ${other}. Replace one, or select Stop listing this.`,
   },
   {
     kind: 'changed',
@@ -52,8 +57,16 @@ const ISSUE_GROUPS: Array<{
   {
     kind: 'not-original',
     title: 'Flagged by your rules',
-    help: () =>
-      'Already in a playlist, but flagged by your library rules. Where a recording that follows the rules was found, it is suggested as the replacement. Edit the rules in Settings.',
+    help: () => (
+      <>
+        Already in a playlist, but flagged by your library rules. Where a recording that follows the
+        rules was found, it is suggested as the replacement. Edit the rules in{' '}
+        <Link href="/settings#rules" className="text-link">
+          Settings
+        </Link>
+        .
+      </>
+    ),
   },
 ]
 
@@ -483,6 +496,14 @@ export function Review({
   const ready = !reconnect
   const applying = readyToApply(plan)
   const applicable = ready && fresh && !undecided && applying.additions + applying.removals > 0
+  // What the button would write, as a sentence, for when nothing holds it back.
+  const readyParts = [
+    applying.additions ? formatCount(applying.additions, 'addition') : '',
+    applying.removals ? formatCount(applying.removals, 'removal') : '',
+  ].filter(Boolean)
+  const readyNote = applicable
+    ? `${readyParts.join(' and ')} ${applying.additions + applying.removals === 1 ? 'is' : 'are'} ready.`
+    : ''
   const working = Boolean(busy)
   // A track skipped or kept is remembered and not offered again. How to undo
   // that is said once such a decision has gone through here, not before, and
@@ -695,7 +716,16 @@ export function Review({
                 <GroupCount count={items.length} />
               </h3>
               <p className="form-help pb-3">
-                {group.help(sides.join(' and '), sides.length === 1)}
+                {group.help(
+                  sides.join(' and '),
+                  sides.length === 1,
+                  // Tracks one service lists stay on the other; with both, neither loses any.
+                  sides.length === 1
+                    ? sides[0] === source
+                      ? destination
+                      : source
+                    : `${source} or ${destination}`,
+                )}
               </p>
               <ul className="group-list">
                 {items.map((issue) => (
@@ -726,13 +756,13 @@ export function Review({
                   : byHand
                     ? // With additions to apply, the heading above already says the removals are made by hand.
                       applying.additions
-                      ? ''
+                      ? readyNote
                       : `Remove the listed tracks in ${destination}, then select Check now.`
                     : plan.blocked
                       ? plan.blocked
                       : later > 0
-                        ? `${formatCount(later, 'track')} above can be decided later.`
-                        : ''}
+                        ? `${readyNote} ${formatCount(later, 'track')} above can be decided later.`.trim()
+                        : readyNote}
           </p>
           {/* One button, so keyboard focus stays on it when Apply becomes Check now. */}
           <Button

@@ -42,6 +42,8 @@ export interface ToolDefinition {
   title: string
   description: string
   inputSchema: Record<string, unknown>
+  /** The shape of structuredContent, for a tool whose result is an object. */
+  outputSchema?: Record<string, unknown>
   annotations: {
     readOnlyHint: boolean
     destructiveHint?: boolean
@@ -57,8 +59,13 @@ export interface ToolResult {
   isError?: boolean
 }
 
+/** The name of this server as a client shows it to a person. */
+export const SERVER_TITLE = 'Gamdl'
+
 export interface RpcHost {
   name: string
+  /** Shown to a person in place of `name`. SERVER_TITLE when left out. */
+  title?: string
   version: string
   instructions: string
   tools: ToolDefinition[]
@@ -106,7 +113,7 @@ export async function handleMessage(message: unknown, host: RpcHost): Promise<ob
       return answer(id, {
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: host.name, version: host.version },
+        serverInfo: { name: host.name, title: host.title || SERVER_TITLE, version: host.version },
         instructions: host.instructions,
       })
     }

@@ -133,6 +133,9 @@ const PERSON_ONLY = new RegExp(
     'Restore a valid backup',
     'Mount it writable',
     'Free some space',
+    // The decision model is chosen under Settings, which no tool changes.
+    'Try a different model',
+    'Try a larger or newer model',
   ].join('|')})`,
   'g',
 )
@@ -146,8 +149,9 @@ const RECONNECT =
 /** Who can act on a failed check, and how. */
 export function checkFailure(error: string): { actor: 'agent' | 'user'; next: string } {
   if (QUOTA.test(error))
+    // The step is the agent's own: wait, then check again.
     return {
-      actor: 'user',
+      actor: 'agent',
       next: 'Wait for the allowance to reset at midnight Pacific time, then call check_sync.',
     }
   if (RECONNECT.test(error))

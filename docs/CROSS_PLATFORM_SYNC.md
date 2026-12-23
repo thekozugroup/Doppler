@@ -281,14 +281,61 @@ seconds is listed for you to choose. Live, remix and cover versions never
 match the studio recording. Uncertain results need your choice. A track with
 no result can be marked **Never add**.
 
+Artist names are separated at a comma (also "，" and "、"), "&", "+", "·",
+";", "feat.", "ft.", "featuring", " / " and " vs. " with a space on each
+side, and at "with", "and" and "x" between two names. "AC/DC" is one name.
+"x" is a separator only when a name follows it: "Chloe x Halle" is two
+artists; "Lil Nas X & Jack Harlow" is "Lil Nas X" and "Jack Harlow". A bracket
+in an artist name that repeats the name in another script is ignored:
+"BTS (방탄소년단)" is "BTS". "Nirvana (UK)" is not "Nirvana".
+
 Video notes are ignored when titles are compared, in English, Spanish, French,
 German and Italian: (Official Video), (Video Oficial), (Clip Officiel),
 (Offizielles Video), (Letra), (Lyrics/Testo), and also (Audio Only), (Full
-Audio), M/V and [Remastered in 4K]. (Full Version) and (Full Length) are not
-ignored: they can be another edit. A featured artist whose name contains a
-version word, such as Mix Master Mike or Cover Drive, is read as a guest. A
-guest name that ends in such a word, such as (feat. DJ Mix), cannot be told
-from a version note, so the track is listed for you to decide.
+Audio), M/V and [Remastered in 4K]. 【 】, 「 」, （ ） and ［ ］ are read as
+brackets: "曲名【Official Video】" is "曲名". (Full Version) and (Full Length)
+are not ignored: they can be another edit. (Music Only) and "No Lyrics" are
+not ignored: they say the vocals are missing.
+
+Credits in a title:
+
+- "feat.", "ft.", "featuring" and "prod." are always followed by a name. The
+  credit is removed: "Song (feat. Guest)" is "Song".
+- "(with X)", "(w/ X)" and "w/ X" are removed only when X is confirmed as a
+  guest: every name in X is in the artist field of one of the two tracks that
+  are compared. "Song (with Guest)" by "Main & Guest" matches "Song" by
+  "Main". "Song (with Guest)" by "Main" and "Song" by "Main" do not match,
+  because no artist field names Guest; the track is listed for you to decide.
+  "Higher (With Arms Wide Open)" never matches "Higher". Two titles that both
+  say "(with Guest)" match as written.
+- After "with", a pronoun ("Stay (With Me)"), "Intro", "Outro", "Vocals" and
+  similar words, or an arrangement ("with Strings", "with the London Symphony
+  Orchestra") are never a credit, whatever the artist fields say.
+- "w/o" and "w/out" mean "without" and stay part of the title: "Song w/o You"
+  is not "Song".
+- A version note in the same bracket as a credit is kept. Everything after a
+  dash with a space before it is kept: "Song (feat. Guest - Reimagined)" is
+  "Song (Reimagined)", "Song (with Guest - A COLORS SHOW)" does not match
+  "Song". Only a pressing stamp or a video note after the dash is dropped:
+  "Song (feat. Guest - 2011 Remaster)" is "Song". Without a dash, version
+  words at the end of the bracket are kept: "Song (feat. Guest Remix)" is
+  "Song (Remix)". The version words include Live, Remix, Edit, Acoustic,
+  Unplugged, Stripped, Instrumental, Demo, Version, Ver., Mix, Extended,
+  Reprise, Sped Up, Slowed, Reverb, Reimagined, Redux, Flip, VIP, Re-Recorded,
+  Bass Boosted, 8D Audio, Interlude, Piano, Alternate, and "Pt.", "Part" or
+  "Take" with a number ("Pt. 2", "Part II", "Take 2").
+- A featured artist whose name contains a version word, such as Mix Master
+  Mike or Cover Drive, is read as a guest. A guest name that ends in such a
+  word, such as (feat. DJ Mix), cannot be told from a version note, so the
+  track is listed for you to decide. Little Mix, Lil Flip and Take 6 are
+  known names and are read as guests.
+- A bracket inside a bracket is read first: "Song (feat. A (Live))" is
+  "Song (Live)".
+
+A YouTube title of the form "Song - Sped Up", "Song - Unplugged",
+"Song - Reprise" or 'Song - From "Movie"' is read as the song and its version,
+with the channel as the artist. The same version words are used as for
+comparing titles.
 
 When an automatic run applies nothing because every track to add waits for
 you, Activity says so once, for example "Nothing applied: 2 to decide, 1

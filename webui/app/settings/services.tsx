@@ -81,7 +81,7 @@ function SignOutRow() {
       </Row>
       {failed ? (
         <p role="alert" className="form-error pb-3.5">
-          You are still signed in: the web UI did not answer. Try again.
+          You are still signed in. Gamdl did not answer. Try again.
         </p>
       ) : null}
     </>
@@ -158,7 +158,12 @@ export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
 type Panel = { kind: 'connect'; provider: Provider } | { kind: 'verifier' } | { kind: 'rules' }
 
 /** The accounts playlist sync uses, then the library rules and the decision model. */
-export function ServicesGroup() {
+export function ServicesGroup({
+  quiet = false,
+}: {
+  /** The page already shows that it could not be loaded, so a group with nothing to show is left out. */
+  quiet?: boolean
+}) {
   const { snapshot, error } = useBridge(true)
   const [panel, setPanel] = React.useState<Panel | null>(null)
 
@@ -177,6 +182,7 @@ export function ServicesGroup() {
     void refreshBridge().then(restoreLostFocus)
   }
 
+  if (quiet && !snapshot && error) return null
   return (
     <>
       <SettingGroup
@@ -356,7 +362,10 @@ export function useGroupsReady(agents: AgentStore): boolean {
 export function AgentsGroup({
   agents,
   onSave,
+  quiet = false,
 }: {
+  /** The page already shows that it could not be loaded, so the group does not say so again. */
+  quiet?: boolean
   agents: AgentStore
   /** Told how a save of the switch is going, for the page's one "Saved" status. */
   onSave?: (state: 'saving' | 'saved' | 'failed') => void
@@ -441,7 +450,7 @@ export function AgentsGroup({
           Copy
         </Button>
       </div>
-      {loadError ? (
+      {loadError && quiet ? null : loadError ? (
         <div role="alert" className="py-3.5">
           <p className="form-error">{loadError}</p>
           <Button variant="secondary" size="sm" className="mt-3" onClick={() => void load()}>

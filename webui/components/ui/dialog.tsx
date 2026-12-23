@@ -142,8 +142,14 @@ function DialogContent({
         // Escape closes one layer at a time. With a list or menu open inside
         // the dialog, it closes that and leaves the dialog alone.
         onEscapeKeyDown={(event) => {
+          // A field with the browser's own suggestions marks itself while they
+          // may be open. This runs before the field's own key handler, which
+          // clears the mark, so the next Escape closes the dialog.
+          const field = event.target
+          const suggesting = field instanceof HTMLInputElement && field.dataset.listOpen === 'true'
           // A list that is animating closed no longer counts.
           if (
+            suggesting ||
             document.querySelector(
               '[role="listbox"][data-state="open"], [role="menu"][data-state="open"]',
             )

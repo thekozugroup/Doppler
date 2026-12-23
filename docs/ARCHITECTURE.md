@@ -40,7 +40,9 @@ The containers already share `./config`. So:
   process exists.
 
 The web container now needs no privileges at all, and nothing in the stack
-requires the Docker socket.
+requires the Docker socket, except the optional `auto-updater` service
+(Watchtower, started only with `--profile updates`), which mounts it to
+replace the containers with newer images.
 
 ## Shared-file discipline
 
@@ -166,7 +168,10 @@ v1's playlist endpoint scraped `music.apple.com` on a path polled every eight
 seconds, so a slow Apple response made the whole UI feel broken.
 
 Polling adapts: 3s while the downloader is running a download, 15s idle, and
-not at all on a hidden tab; the status is read again when the tab is shown. An
+not at all on a hidden tab; the status is read again when the tab is shown.
+After a playlist is added with a download requested, the status is read once
+after 1.5s and then every 3s for 30s (`watchClosely` in
+`hooks/use-status.tsx`), so the card shows the download as soon as it starts. An
 answer that is the same as the last one causes no render. Sync state (`GET /api/bridge`) is polled every 15s on a page
 that shows it, every 60s otherwise, and not at all on a hidden tab; it is read
 again when the tab is shown. When such a page opens and the last read is older
@@ -194,7 +199,7 @@ derived from a guess, and it stops working when the credentials change. A
 browser that passes Basic auth is given the cookie too.
 
 Wrong credentials are counted in memory, in one map shared by the proxy and the
-sign-in route (`noteFailure` and `lockedFor` in `proxy.ts`). The count is cleared only after 10 minutes without a wrong one; until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. A restart of the web UI clears it too. All senders share one count. With
+sign-in route (`noteFailure` and `lockedFor` in `proxy.ts`). The count is cleared only after 10 minutes without a wrong one, measured from the last wrong one (each entry keeps its time); until then each further wrong one starts another 60-second wait. A correct sign-in does not clear it. A restart of the web UI clears it too. The map keeps at most 5,000 senders: when a new one needs room, the oldest that is not in a wait is dropped, and one that is in a wait only when all are. All senders share one count. With
 `WEBUI_TRUST_PROXY=1` the count is per client, taken from the last entry of
 `X-Forwarded-For`, which is the one the reverse proxy adds (`clientOf` in
 `proxy.ts`). The sign-in form posts to `app/sign-in/submit/route.ts` (its logic is in `lib/sign-in.ts`; `app/sign-in/out/route.ts` drops the cookie), which uses the same
@@ -206,7 +211,9 @@ first name in `X-Forwarded-Host`, or `Origin` is the origin in
 name must be able to sign in.
 
 `next.config.js` sets the response headers: the Content-Security-Policy on
-pages only, the other headers on every answer, `/api/` included.
+every answer outside `/api/` (pages, the not-found page, and static files
+such as the chunks under `/_next/static/`), the other headers on every answer,
+`/api/` included.
 
 Routes that take JSON read the request body through `lib/body.ts`, which stops
 at a size limit (100 KB by default).

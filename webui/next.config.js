@@ -25,8 +25,12 @@ const nextConfig = {
         ],
       },
       {
-        // Pages only. An /api/ answer is JSON, never a document, and is read
-        // again every few seconds: the policy would add its length to each one.
+        // Every answer outside /api/: pages, the not-found page under any
+        // path, and static files with them. An /api/ answer is JSON, never a
+        // document, and is read again every few seconds: the policy would add
+        // its length to each one. Static files are not left out: Next answers
+        // a request to one that is not a GET or HEAD with its 405 page, which
+        // is a document, and a document must not go out without the policy.
         source: '/((?!api/).*)',
         headers: [
           {

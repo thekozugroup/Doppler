@@ -1,7 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { eraIssues, kindsOf } from '../lib/bridge/era.ts'
-import { artistSet, sameArtist, sameTrack, titleKey } from '../lib/bridge/matching.ts'
+import {
+  artistSet,
+  chooseMatch,
+  isVersionNote,
+  sameArtist,
+  sameTrack,
+  titleKey,
+} from '../lib/bridge/matching.ts'
 import { DEFAULT_RULES, type RuleId } from '../lib/bridge/rules.ts'
 import type { Track } from '../lib/bridge/types.ts'
 
@@ -160,7 +167,6 @@ test('a title keeps every word that names another recording', () => {
     'Song (Mono)',
     'Song (Explicit)',
     'Song (feat. Guest)',
-    'Song (with Justin Bieber)',
     'Song feat. Guest',
     'Song [2009 Stereo Mix]',
     'Song (Album Version)',
@@ -295,7 +301,8 @@ test('a credit beside a version word leaves the version word', () => {
     ['Song (feat. Guest & Other)', 'song'],
     ['Song featuring Guest', 'song'],
   ]) {
-    assert.equal(titleKey(title), key, title)
+    // "(with Guest)" is a credit here because the track lists Guest.
+    assert.equal(titleKey(title, ['guest']), key, title)
     assert.equal(sameTrack(by(title), by('Song')), key === 'song', title)
   }
   assert.equal(sameTrack(by('Song (Live feat. Guest)'), by('Song (Live)')), true)
@@ -522,7 +529,8 @@ test('video notes in more languages and forms leave the plain title', () => {
     ['Song (Pseudo Video)', 'Song', true],
     ['Song [HD Upgrade]', 'Song', true],
     ['Song (Official Video) [HD Upgrade]', 'Song', true],
-    // A producer and a guest are credits.
+    // A producer is a credit, and so is a guest after "with" or "w/" whom
+    // the artist field of either track names (`listed` below).
     ['Song (prod. X)', 'Song', true],
     ['Song (Prod. by X)', 'Song', true],
     ['Song (Produced by X)', 'Song', true],
@@ -567,8 +575,8 @@ test('video notes in more languages and forms leave the plain title', () => {
     ['Song (prod. Live)', 'Song', true],
     ['Song (with Little Mix)', 'Song', true],
     ['Song (with Justin Bieber)', 'Song', true],
-    // After "with" it may be a name or not ("with Live Drums"), so any
-    // other version word keeps the bracket and a person decides.
+    // After "with" it may be a name or not ("with Live Drums"). No artist
+    // field names these, so the bracket stays and a person decides.
     ['Song (with Mix Master Mike)', 'Song', false],
     ['Song (with Live Aid Choir)', 'Song', false],
     ['Song (with Live)', 'Song', false],
@@ -613,8 +621,9 @@ test('video notes in more languages and forms leave the plain title', () => {
     ['Song - Vertical', 'Song', false],
     ['Song - Vertical Video', 'Song', true],
   ]
-  for (const [listed, plain, same] of rows)
-    assert.equal(titleKey(listed) === titleKey(plain), same, `${listed} / ${plain}`)
+  const listed = ['guest', 'justinbieber', 'bandofhorses']
+  for (const [title, plain, same] of rows)
+    assert.equal(titleKey(title, listed) === titleKey(plain, listed), same, `${title} / ${plain}`)
 })
 
 test('a note word is dropped only as a note, never from inside a title', () => {
@@ -670,4 +679,364 @@ test('a leading "and" is part of an artist’s name', () => {
     assert.equal(sameArtist(a, b), same, `${a} / ${b}`)
     assert.equal(sameArtist(b, a), same, `${b} / ${a}`)
   }
+})
+
+// Round 6. The worst error is a false match, so each kind of credit bracket
+// is checked against every phrase that must keep the title apart.
+const VERSION_NOTES = [
+  'Remix',
+  'Live',
+  'Acoustic',
+  'Extended Mix',
+  'Sped Up',
+  'Slowed + Reverb',
+  'Reimagined',
+  'Redux',
+  'Flip',
+  'VIP',
+  'Re-Recorded',
+  'Pt. 2',
+  'Part 2',
+  'Part II',
+  'Take 2',
+  '8D Audio',
+  'Bass Boosted',
+  'Interlude',
+  'Korean Ver.',
+  'Piano Version',
+  'Alternate Version',
+  'Unplugged',
+  'Stripped',
+  'A Cappella',
+  'Radio Edit',
+  'Bootleg',
+]
+const CREDIT_LEADS = ['feat. Guest', 'ft. Guest', 'featuring Guest', 'with Guest', 'w/ Guest']
+const PRODUCER_LEADS = ['prod. Guest', 'Prod. by Guest', 'Produced by Guest']
+
+test('a version note in the same bracket as a credit keeps the title apart', () => {
+  // The guest is on the artist field, so "with Guest" is a confirmed credit:
+  // the hardest case for the version note.
+  const main = (title: string): Track => ({ id: title, title, artist: 'Main & Guest' })
+  for (const lead of [...CREDIT_LEADS, ...PRODUCER_LEADS])
+    for (const note of VERSION_NOTES)
+      for (const title of [`Song (${lead} ${note})`, `Song [${lead} ${note}]`]) {
+        assert.notEqual(titleKey(title, ['guest']), 'song', title)
+        assert.equal(sameTrack(main(title), main('Song')), false, title)
+        assert.equal(sameTrack(main(title), main(`Song (${lead})`)), false, title)
+      }
+})
+
+test('after a dash inside a credit bracket everything is kept, whatever the words', () => {
+  const main = (title: string): Track => ({ id: title, title, artist: 'Main & Guest' })
+  for (const lead of [...CREDIT_LEADS, ...PRODUCER_LEADS])
+    for (const note of [...VERSION_NOTES, 'A COLORS SHOW', 'Spanish Version', 'From the Vault']) {
+      const title = `Song (${lead} - ${note})`
+      assert.notEqual(titleKey(title, ['guest']), 'song', title)
+      assert.equal(sameTrack(main(title), main('Song')), false, title)
+    }
+  // Only a pressing stamp or a video note after the dash leaves the plain title.
+  for (const lead of [...CREDIT_LEADS, ...PRODUCER_LEADS])
+    for (const note of ['2011 Remaster', 'Remastered', 'Official Video']) {
+      const title = `Song (${lead} - ${note})`
+      assert.equal(titleKey(title, ['guest']), 'song', title)
+    }
+  assert.equal(titleKey('Song (feat. Guest - Reimagined)'), titleKey('Song (Reimagined)'))
+  assert.equal(titleKey('Song (feat. Guest Pt. 2)'), titleKey('Song (Pt. 2)'))
+  assert.equal(titleKey('Song (Prod. X VIP)'), titleKey('Song (VIP)'))
+  assert.equal(titleKey('Song (with Guest Part 2)', ['guest']), titleKey('Song (Part 2)'))
+  // The new version words do nothing outside a version position.
+  for (const title of ['Part of Me', 'Take On Me', 'Piano Man', 'Flip', 'VIP', 'Interlude'])
+    assert.equal(titleKey(title), title.toLowerCase(), title)
+  // A name is not cut at a word that only looks like a version word.
+  for (const title of [
+    'Song (feat. Take 6)',
+    'Song (feat. Gladys Knight & Take 6)',
+    'Song (feat. Lil Flip)',
+    'Song (feat. Arvo Pärt)',
+    'Song (feat. The Piano Guys)',
+    'Song (feat. Little Mix)',
+  ])
+    assert.equal(titleKey(title), 'song', title)
+})
+
+const WITH_SUBTITLES = [
+  'With Arms Wide Open',
+  'With or Without You',
+  'With the Lights Out',
+  'With All My Heart',
+  'With Myself',
+  'With Friends',
+  'With This Ring',
+  'With Spoken Intro',
+  'With Rap',
+  'With Drums',
+  'With Count-In',
+  'With God on Our Side',
+  'With Every Beat of My Heart',
+  'With Nothing',
+  'With Each Other',
+  'With Me',
+  'With You',
+  'With A Smile',
+  'With Love',
+  'With Intro',
+  'With Strings',
+  'with Guest',
+  'w/ Guest',
+  'w/ Friends',
+  'with Mix Master Mike',
+]
+
+test('"(with …)" stays in the title unless an artist field confirms the guest', () => {
+  const creed = (title: string): Track => ({ id: title, title, artist: 'Creed', duration: 200 })
+  for (const subtitle of WITH_SUBTITLES)
+    for (const title of [`Higher (${subtitle})`, `Higher [${subtitle}]`]) {
+      // No artists known: always distinct.
+      assert.notEqual(titleKey(title), 'higher', title)
+      // The artist field does not name what follows "with": distinct, and a
+      // search result with the plain title is not chosen automatically.
+      assert.equal(sameTrack(creed(title), creed('Higher')), false, title)
+      assert.equal(sameTrack(creed('Higher'), creed(title)), false, title)
+      assert.equal(chooseMatch(creed(title), [creed('Higher')]).target, undefined, title)
+      // The same title on both sides is of course the same track.
+      assert.equal(sameTrack(creed(title), creed(title)), true, title)
+    }
+  for (const title of ['Song w/ Guest', 'Song w/Guest', 'Song w/ Guest Remix', 'Song w/ Friends']) {
+    assert.notEqual(titleKey(title), 'song', title)
+    assert.equal(sameTrack(by(title), by('Song')), false, title)
+  }
+})
+
+test('a guest after "with" is a credit when either track lists them as an artist', () => {
+  const track = (title: string, artist: string): Track => ({ id: title + artist, title, artist })
+  const rows: Array<[title: string, artist: string, other: string, otherArtist: string, boolean]> =
+    [
+      // The guest is on the same track's artist field.
+      ['Song (with Guest)', 'Main & Guest', 'Song', 'Main', true],
+      ['Song (w/ Guest)', 'Main, Guest', 'Song', 'Main', true],
+      ['Song w/ Guest', 'Main & Guest', 'Song', 'Main', true],
+      ['Song [with Guest]', 'Main feat. Guest', 'Song', 'Main', true],
+      // The guest is on the other track's artist field.
+      ['Song (with Guest)', 'Main', 'Song', 'Main & Guest', true],
+      ['Song (with Guest)', 'Main', 'Song (feat. Guest)', 'Main, Guest', true],
+      ['STAY (with Justin Bieber)', 'The Kid LAROI', 'Stay', 'The Kid LAROI & Justin Bieber', true],
+      ['Song (with The Guests)', 'Main', 'Song', 'Main & Guests', true],
+      ['Song (with A & B)', 'Main, A & B', 'Song', 'Main', true],
+      // Nobody lists the guest: a person decides.
+      ['Song (with Guest)', 'Main', 'Song', 'Main', false],
+      ['Song (with Guest)', 'Main', 'Song (feat. Guest)', 'Main', false],
+      ['Song w/ Guest', 'Main', 'Song', 'Main', false],
+      ['Song (with Guest)', 'Main & Other', 'Song', 'Main', false],
+      // Every name in the bracket has to be listed.
+      ['Song (with A & B)', 'Main & A', 'Song', 'Main', false],
+      ['Die (With A Smile)', 'Main', 'Die', 'Main', false],
+      ['Song (with A Great Big World)', 'Main & A Great Big World', 'Song', 'Main', true],
+      ['Song (with A$AP Rocky)', 'Main', 'Song', 'Main, A$AP Rocky', true],
+      // Both sides carry the bracket: equal as written.
+      ['Song (with Guest)', 'Main', 'Song (with Guest)', 'Main', true],
+      ['Song (with Guest)', 'Main', 'Song (With Guest)', 'Main & Guest', true],
+      // A confirmed credit still keeps the version note beside it.
+      ['Song (with Guest Remix)', 'Main & Guest', 'Song', 'Main', false],
+      ['Song (with Guest Remix)', 'Main & Guest', 'Song (Remix)', 'Main', true],
+      ['Song (with Guest - Live)', 'Main & Guest', 'Song', 'Main', false],
+      ['Song (with Guest - Live)', 'Main & Guest', 'Song (Live)', 'Main', true],
+      ['Song (with Guest - Reimagined)', 'Main & Guest', 'Song', 'Main', false],
+      ['Song (with Guest - 2011 Remaster)', 'Main & Guest', 'Song', 'Main', true],
+      ['Song (with Guest) [Live]', 'Main & Guest', 'Song (Live)', 'Main', true],
+      ['Song w/ Guest (Live)', 'Main & Guest', 'Song (Live)', 'Main', true],
+      ['Song w/ Guest (Live)', 'Main & Guest', 'Song', 'Main', false],
+      ['Song w/ Guest Remix', 'Main & Guest', 'Song (Remix)', 'Main', true],
+      // A listed artist whose name ends in a version word is a name.
+      ['Song (with DJ Mix)', 'Main & DJ Mix', 'Song', 'Main', true],
+      ['Song (with Mix Master Mike)', 'Main & Mix Master Mike', 'Song', 'Main', true],
+      // A well-known act needs no artist field.
+      ['Song (with Little Mix)', 'Main', 'Song', 'Main', true],
+      // A pronoun or an arrangement is never a credit, whoever the artists are.
+      ['Stay (With Me)', 'You & Me', 'Stay', 'You & Me', false],
+      ['Song (with Strings)', 'Main & Strings', 'Song', 'Main', false],
+      [
+        'Song (with the London Symphony Orchestra)',
+        'Main & London Symphony Orchestra',
+        'Song',
+        'Main',
+        false,
+      ],
+      // A subtitle is not a credit because the artist has a similar word.
+      ['Higher (With Arms Wide Open)', 'Creed', 'Higher', 'Creed', false],
+      ['Song (With Friends)', 'Main & Friend', 'Song', 'Main', false],
+    ]
+  for (const [title, artist, other, otherArtist, same] of rows) {
+    const [a, b] = [track(title, artist), track(other, otherArtist)]
+    const label = `${title} by ${artist} / ${other} by ${otherArtist}`
+    assert.equal(sameTrack(a, b), same, label)
+    assert.equal(sameTrack(b, a), same, label)
+    // A search result is chosen automatically only for the same rows.
+    assert.equal(Boolean(chooseMatch(a, [b]).target), same, label)
+    assert.equal(Boolean(chooseMatch(b, [a]).target), same, label)
+  }
+})
+
+test('a version inside nested brackets is kept', () => {
+  const rows: Array<[listed: string, plain: string, same: boolean]> = [
+    ['Song (feat. A (Live))', 'Song', false],
+    ['Song (feat. A (Live))', 'Song (Live)', true],
+    ['Song [feat. A (Remix)]', 'Song', false],
+    ['Song [feat. A (Remix)]', 'Song (Remix)', true],
+    ['Song (Remix (feat. A))', 'Song (Remix)', true],
+    ['Song (Remix (feat. A))', 'Song', false],
+    ['Song (with A (Live))', 'Song', false],
+    ['Song ((Live))', 'Song', false],
+    ['Song (Official Video (Live))', 'Song (Live)', true],
+    ['Song (Official Video (Live))', 'Song', false],
+    ['Song (feat. A (Official Video))', 'Song', true],
+    ['Song (feat. A [2011 Remaster])', 'Song', true],
+    ['Song (feat. A (Live)) [Remastered]', 'Song (Live)', true],
+    // A bracket that never closes is read as plain text.
+    ['Song (Live', 'Song', false],
+    ['Song (feat. A', 'Song', true],
+    ['Song (feat. A (Live)', 'Song', false],
+  ]
+  for (const [listed, plain, same] of rows)
+    assert.equal(titleKey(listed) === titleKey(plain), same, `${listed} / ${plain}`)
+  assert.equal(titleKey('Song (feat. A (Live))'), 'song live')
+  assert.equal(titleKey('Song [feat. A (Remix)]'), 'song remix')
+})
+
+test('"No Lyrics" and "Music Only" say the vocals are gone', () => {
+  const rows: Array<[listed: string, plain: string, same: boolean]> = [
+    ['No Lyrics', 'No', false],
+    ['Song - No Lyrics', 'Song', false],
+    ['Song (No Lyrics)', 'Song', false],
+    ['Song Without Lyrics', 'Song Without', false],
+    ['Song (Music Only)', 'Song', false],
+    ['Song - Music Only', 'Song', false],
+    ['Song [Music Only]', 'Song', false],
+    // Still video notes.
+    ['Song (Audio Only)', 'Song', true],
+    ['Song (Music Video)', 'Song', true],
+    ['Song (with Lyrics)', 'Song', true],
+    ['Song w/ Lyrics', 'Song', true],
+    ['Song Lyrics', 'Song', true],
+  ]
+  for (const [listed, plain, same] of rows)
+    assert.equal(titleKey(listed) === titleKey(plain), same, `${listed} / ${plain}`)
+  assert.equal(titleKey('No Lyrics'), 'no lyrics')
+})
+
+test('brackets of other scripts are brackets', () => {
+  const rows: Array<[listed: string, plain: string, same: boolean]> = [
+    ['曲名【Official Video】', '曲名', true],
+    ['曲名（Official Video）', '曲名', true],
+    ['曲名［Official Video］', '曲名', true],
+    ['曲名「Official Video」', '曲名', true],
+    ['曲名 (Official Video)', '曲名', true],
+    ['Song【MV】', 'Song', true],
+    ['Song【feat. Guest】', 'Song', true],
+    ['曲名【Live】', '曲名', false],
+    ['曲名（Live）', '曲名', false],
+    ['曲名「Remix」', '曲名', false],
+    ['曲名【Live】', '曲名 (Live)', true],
+    ['曲名', '別曲', false],
+  ]
+  for (const [listed, plain, same] of rows)
+    assert.equal(titleKey(listed) === titleKey(plain), same, `${listed} / ${plain}`)
+})
+
+test('"x" separates two artists only when a name follows it', () => {
+  assert.deepEqual(artistSet('Lil Nas X & Jack Harlow'), ['lil nas x', 'jack harlow'])
+  assert.deepEqual(artistSet('Lil Nas X feat. Billy Ray Cyrus'), ['lil nas x', 'billy ray cyrus'])
+  assert.deepEqual(artistSet('Lil Nas X, Jack Harlow'), ['lil nas x', 'jack harlow'])
+  assert.deepEqual(artistSet('Generation X & Billy Idol'), ['generation x', 'billy idol'])
+  assert.deepEqual(artistSet('Malcolm X and Friends'), ['malcolm x', 'friends'])
+  assert.deepEqual(artistSet('Lil Nas X'), ['lil nas x'])
+  assert.deepEqual(artistSet('Chloe x Halle'), ['chloe', 'halle'])
+  assert.deepEqual(artistSet('Marshmello x Bastille'), ['marshmello', 'bastille'])
+  assert.deepEqual(artistSet('A x B x C'), ['a', 'b', 'c'])
+  // Other separators.
+  assert.deepEqual(artistSet('A / B'), ['a', 'b'])
+  assert.deepEqual(artistSet('A vs. B'), ['a', 'b'])
+  assert.deepEqual(artistSet('A vs B'), ['a', 'b'])
+  assert.deepEqual(artistSet('A、B'), ['a', 'b'])
+  assert.deepEqual(artistSet('A，B'), ['a', 'b'])
+  assert.deepEqual(artistSet('AC/DC'), ['ac dc'])
+  assert.deepEqual(artistSet('Earth, Wind & Fire'), ['earth', 'wind', 'fire'])
+  // The same name written again in another script.
+  assert.deepEqual(artistSet('BTS (방탄소년단)'), ['bts'])
+  assert.deepEqual(artistSet('Nirvana (UK)'), ['nirvana uk'])
+  const pairs: Array<[string, string, boolean]> = [
+    ['Lil Nas X', 'Lil Nas X & Jack Harlow', true],
+    ['Lil Nas X', 'Lil Nas X feat. Billy Ray Cyrus', true],
+    ['Lil Nas', 'Lil Nas X & Jack Harlow', false],
+    ['Jack Harlow', 'Lil Nas X & Jack Harlow', false],
+    ['Generation X & Billy Idol', 'Generation', false],
+    ['Generation X', 'Generation X & Billy Idol', true],
+    ['Malcolm X and Friends', 'Malcolm', false],
+    ['Chloe x Halle', 'Chloe', true],
+    ['X Ambassadors', 'Ambassadors', false],
+    ['AC/DC', 'ACDC', true],
+    ['AC/DC', 'AC', false],
+    ['A / B', 'A', true],
+    ['A vs. B', 'A', true],
+    ['A、B', 'A', true],
+    ['BTS', 'BTS (방탄소년단)', true],
+    ['Nirvana', 'Nirvana (UK)', false],
+    ['Earth, Wind & Fire', 'Earth Wind and Fire', true],
+    ['Wind', 'Earth, Wind & Fire', false],
+  ]
+  for (const [a, b, same] of pairs) {
+    assert.equal(sameArtist(a, b), same, `${a} / ${b}`)
+    assert.equal(sameArtist(b, a), same, `${b} / ${a}`)
+  }
+  const baby = (artist: string): Track => ({
+    id: artist,
+    title: 'INDUSTRY BABY',
+    artist,
+    duration: 212,
+  })
+  assert.equal(sameTrack(baby('Lil Nas X & Jack Harlow'), baby('Lil Nas X')), true)
+  assert.equal(
+    chooseMatch(baby('Lil Nas X & Jack Harlow'), [baby('Lil Nas X')]).target?.artist,
+    'Lil Nas X',
+  )
+})
+
+test('a version note after a dash on a YouTube title is not read as the song', async () => {
+  const { youtubeTrack } = await import('../lib/bridge/providers.ts')
+  const read = (title: string, channelTitle = 'Artist - Topic') => {
+    const track = youtubeTrack({ id: 'v', snippet: { title, channelTitle } })
+    return [track.artist, track.title]
+  }
+  for (const note of [
+    'Sped Up',
+    'Unplugged',
+    'Reprise',
+    'From "Movie"',
+    'Slowed',
+    'Slowed + Reverb',
+    'Piano Version',
+    'Acoustic Session',
+    'Live in Paris',
+    'Edit',
+    'Reimagined',
+    'Pt. 2',
+    'Remix',
+    'Remastered 2011',
+    'Official Video',
+  ]) {
+    assert.equal(isVersionNote(note) || /remaster|official/i.test(note), true, note)
+    assert.deepEqual(read(`Song - ${note}`), ['Artist', `Song - ${note}`], note)
+  }
+  // A name stays a name.
+  for (const [title, artist, song] of [
+    ['Billy Joel - Piano Man', 'Billy Joel', 'Piano Man'],
+    ['a-ha - Take On Me', 'a-ha', 'Take On Me'],
+    ['Katy Perry - Part of Me', 'Katy Perry', 'Part of Me'],
+    ['Song - Guest Remix', 'Song', 'Guest Remix'],
+  ]) {
+    assert.equal(isVersionNote(song), false, song)
+    assert.deepEqual(read(title, 'Uploader'), [artist, song], title)
+  }
+  // The channel's own name on the left is always the artist.
+  assert.deepEqual(read('Artist - Unplugged', 'Artist'), ['Artist', 'Unplugged'])
 })

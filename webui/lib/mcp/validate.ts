@@ -40,9 +40,14 @@ function checkValue(value: unknown, schema: Schema, path: string): string | null
   if (Array.isArray(schema.enum) && !schema.enum.includes(value))
     return `${path} must be one of: ${schema.enum.join(', ')}.`
   if (typeof value === 'number') {
-    if (typeof schema.minimum === 'number' && value < schema.minimum)
+    const { minimum, maximum } = schema
+    // With both ends set, one sentence gives the whole range.
+    if (typeof minimum === 'number' && typeof maximum === 'number') {
+      if (value < minimum || value > maximum)
+        return `${path} must be between ${minimum} and ${maximum}.`
+    } else if (typeof schema.minimum === 'number' && value < schema.minimum)
       return `${path} must be ${schema.minimum} or more.`
-    if (typeof schema.maximum === 'number' && value > schema.maximum)
+    else if (typeof schema.maximum === 'number' && value > schema.maximum)
       return `${path} must be ${schema.maximum} or less.`
   }
   if (typeof value === 'string' && typeof schema.maxLength === 'number')

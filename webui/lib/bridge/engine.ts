@@ -877,6 +877,8 @@ export async function keepIssue(planId: string, issueId: string): Promise<Plan> 
     const remembered = issue.now?.id || (issue.entryId ? keptEntry(issue.side, issue.entryId) : '')
     if (remembered) pair.accepted = [...new Set([...(pair.accepted || []), remembered])]
     plan.issues = plan.issues?.filter((item) => item !== issue)
+    // Like every other decision: the list that was approved has changed.
+    plan.id = randomUUID()
     await saveState(state)
     return plan
   })
@@ -1095,7 +1097,10 @@ export async function applyPlan(
         memory.checkedAt = pair.syncedAt
         plan.destinationHash = fingerprint(after)
       }
-      if (left && after) {
+      // Problem tracks nobody has decided on keep the check open too: calling
+      // it applied would take them off every list until the next check.
+      const problems = plan.issues?.length || 0
+      if ((left || problems) && after) {
         plan.state = 'pending'
         plan.id = randomUUID()
         plan.unchanged += added
@@ -1128,7 +1133,7 @@ export async function applyPlan(
             ? `${formatCount(held, 'removal')} ${held === 1 ? 'waits' : 'wait'} until every track to add is decided, because a track to remove may be the recording one of them needs.`
             : '',
           // After a failed reading the counts are no longer known to be true.
-          left && waiting.length && plan.state !== 'failed' ? `${waiting.join(', ')}.` : '',
+          waiting.length && plan.state === 'pending' ? `${waiting.join(', ')}.` : '',
           plan.state === 'failed'
             ? 'The playlist could not be read again afterwards. Select Check now.'
             : '',

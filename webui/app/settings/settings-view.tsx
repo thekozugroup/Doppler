@@ -8,6 +8,7 @@ import {
   useAgentSettings,
   useGroupsReady,
 } from './services'
+import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { Check } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
@@ -91,6 +92,7 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
   // Read here, so the page is drawn once, when every group has its answer.
   const agents = useAgentSettings()
   const groupsReady = useGroupsReady(agents)
+  const bridge = useBridge(true)
   const [loadError, setLoadError] = React.useState('')
   // Saves sent and not yet answered, and whether any has been answered.
   const [pending, setPending] = React.useState(0)
@@ -333,13 +335,24 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
         <div className="empty-state" role="alert">
           <p className="empty-title">Settings could not be loaded</p>
           <p>{loadError} Nothing has been changed.</p>
-          <Button variant="secondary" onClick={() => void load().then(restoreLostFocus)}>
+          {/* Asks again for everything the page reads, so this is the one button. */}
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void Promise.allSettled([
+                load(),
+                bridge.error ? refreshBridge() : null,
+                agents.loadError ? agents.load() : null,
+              ]).then(restoreLostFocus)
+            }
+          >
             Try again
           </Button>
         </div>
         <StatusGroup signedIn={signedIn} />
-        <ServicesGroup />
-        <AgentsGroup agents={agents} />
+        {/* While the error above shows, a group that could not be read either does not repeat it. */}
+        <ServicesGroup quiet />
+        <AgentsGroup agents={agents} quiet />
       </div>
     )
   }

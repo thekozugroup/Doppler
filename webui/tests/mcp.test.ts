@@ -60,7 +60,13 @@ test('initialize agrees on a protocol version and offers tools', async () => {
   const known = await rpc('initialize', { protocolVersion: '2025-03-26' })
   assert.equal(known?.result?.protocolVersion, '2025-03-26')
   assert.deepEqual(known?.result?.capabilities, { tools: {} })
-  assert.deepEqual(known?.result?.serverInfo, { name: 'gamdl', version: '1.0.0' })
+  // The title is what a client shows a person; the name stays the identifier.
+  assert.deepEqual(known?.result?.serverInfo, { name: 'gamdl', title: 'Gamdl', version: '1.0.0' })
+  const titled = (await handleMessage(
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { ...host, title: 'Music' },
+  )) as { result: { serverInfo: unknown } }
+  assert.deepEqual(titled.result.serverInfo, { name: 'gamdl', title: 'Music', version: '1.0.0' })
   // A version this server does not know is answered with the newest it does.
   const unknown = await rpc('initialize', { protocolVersion: '2099-01-01' })
   assert.equal(unknown?.result?.protocolVersion, PROTOCOL_VERSIONS[0])
@@ -264,13 +270,14 @@ test('a spent daily allowance is not a reason to reconnect', () => {
     'YouTube Music’s daily search allowance is used up. Searches start again after midnight Pacific time. Tracks already matched are not affected.'
   for (const error of [limit, searches]) {
     const found = checkFailure(error)
-    assert.equal(found.actor, 'user')
+    // Waiting and checking again are both things the agent does itself.
+    assert.equal(found.actor, 'agent')
     assert.match(found.next, /midnight Pacific time, then call check_sync/)
     assert.doesNotMatch(found.next, /reconnect/i)
   }
   const [issue] = findIssues({ ...healthy, pairs: [pair({ error: limit })] })
   assert.equal(issue.kind, 'sync_check_failed')
-  assert.equal(issue.actor, 'user')
+  assert.equal(issue.actor, 'agent')
   assert.doesNotMatch(issue.next, /reconnect/i)
 })
 
@@ -385,8 +392,13 @@ test('arguments that do not fit the schema are refused by name', async () => {
     /lines must be an integer, not a string/,
   )
   assert.match(await errorOf('read_log', { lines: 1.5 }), /lines must be an integer/)
-  assert.match(await errorOf('read_log', { lines: 0 }), /lines must be 1 or more/)
-  assert.match(await errorOf('read_log', { lines: 401 }), /lines must be 400 or less/)
+  assert.match(await errorOf('read_log', { lines: 0 }), /lines must be between 1 and 400/)
+  assert.match(await errorOf('read_log', { lines: 401 }), /lines must be between 1 and 400/)
+  // A range with one end names that end.
+  const atLeast = { type: 'object', properties: { n: { type: 'integer', minimum: 1 } } }
+  assert.equal(checkArguments(atLeast, { n: 0 }), 'n must be 1 or more.')
+  const atMost = { type: 'object', properties: { n: { type: 'integer', maximum: 9 } } }
+  assert.equal(checkArguments(atMost, { n: 10 }), 'n must be 9 or less.')
   assert.match(
     await errorOf('get_status', { verbose: true }),
     /Unknown argument: verbose.*no arguments/,
@@ -1014,6 +1026,25 @@ test('a sentence for someone at the machine is marked as one to pass on', () => 
   // A sentence the agent can follow itself is not marked.
   assert.doesNotMatch(forAgent('Select Check now to try again.'), /Tell the person/)
 
+  // The decision model is set under Settings, so its advice is the person's too (lib/bridge/ai.ts).
+  assert.equal(
+    forAgent('The model returned no text. Try a different model.'),
+    'The model returned no text. Tell the person: Try a different model.',
+  )
+  assert.equal(
+    forAgent('The model replied, but not in the expected format. Try a larger or newer model.'),
+    'The model replied, but not in the expected format. Tell the person: Try a larger or newer model.',
+  )
+  assert.deepEqual(
+    describePlan(
+      pair(),
+      planOf({ verifierError: 'The model returned no text. Try a different model.' }),
+    ).notes,
+    [
+      'The decision model was not used: The model returned no text. Tell the person: Try a different model.',
+    ],
+  )
+
   // The notes of a plan go through the same rewording.
   const described = describePlan(pair(), planOf({ verifierError: key }))
   assert.deepEqual(described.notes, [
@@ -1282,4 +1313,320 @@ test('a response posted by a client gets no answer, like a notification', async 
     error: { code: number }
   }
   assert.equal(neither.error.code, -32600)
+})
+
+// --- Problem tracks after an apply --------------------------------------------
+
+test('apply_changes counts the problem tracks that stay listed when no changes are left', async () => {
+  const { describeApplied } = await import('../lib/mcp/tools.ts')
+  const lists = { 'p.1': [song('1'), song('2')], yt1: [song('1')] }
+  const problems = (['i1', 'i2'] as const).map((id) => ({
+    id,
+    side: 'destination' as const,
+    kind: 'unavailable' as const,
+    position: 0,
+    candidates: [song('9')],
+  }))
+  await saveState({
+    pairs: [pair()],
+    plans: [
+      planOf({
+        sourceHash: fingerprint(lists['p.1']),
+        destinationHash: fingerprint(lists.yt1),
+        additions: [{ source: song('2'), target: song('2'), candidates: [song('2')] }],
+        issues: problems,
+      }),
+    ],
+    events: [],
+  })
+  await allowWrites(async () => {
+    const result = await callTool(
+      'apply_changes',
+      { plan_id: 'plan', approved_by_user: true },
+      services(lists).factory,
+    )
+    assert.notEqual(result.isError, true, result.content[0].text)
+    const answer = JSON.parse(result.content[0].text)
+    assert.notEqual(answer.plan_id, 'plan')
+    assert.deepEqual(answer, {
+      applied: true,
+      added: 1,
+      removed: 0,
+      changes_left: 0,
+      problems_left: 2,
+      pair_id: 'a',
+      plan_id: answer.plan_id,
+      next: '2 problem tracks are still listed. Call get_decisions, then decide keep_entry or replace_entry for each, approved by the person.',
+    })
+    // The check stays open, so the problems can be decided and are counted everywhere.
+    const read = JSON.parse((await callTool('get_decisions', { pair_id: 'a' })).content[0].text)
+    assert.equal(read.state, 'pending')
+    assert.equal(read.plan_id, answer.plan_id)
+    assert.equal(read.problems.length, 2)
+    for (const problem of read.problems) assert.ok(problem.decisions.includes('keep_entry'))
+    const listed = JSON.parse((await callTool('list_playlists', {})).content[0].text)
+    assert.equal(listed.playlists[0].needs_attention, true)
+  })
+})
+
+// --- Years in the library rules ------------------------------------------------
+
+test('set_rules refuses a year outside 1880 to 2200, and a first year after the last', async () => {
+  const before = await readRules()
+  const set = (rules: Record<string, unknown>) =>
+    errorOf('set_rules', { rules, approved_by_user: true })
+  for (const [field, value] of [
+    ['yearFrom', 1879],
+    ['yearFrom', 2201],
+    ['yearTo', 1879],
+    ['yearTo', 2201],
+  ] as const)
+    assert.equal(
+      await set({ [field]: value }),
+      `rules.${field} must be between 1880 and 2200. Nothing was done.`,
+    )
+  assert.equal(
+    await set({ yearFrom: 2000, yearTo: 1990 }),
+    'rules.yearFrom must not be after rules.yearTo. Nothing was done.',
+  )
+  // One end given alone is held against the end that is saved.
+  await saveRules({ ...before, yearFrom: undefined, yearTo: 1990 })
+  assert.equal(
+    await set({ yearFrom: 2000 }),
+    'rules.yearFrom must not be after rules.yearTo. Nothing was done.',
+  )
+  assert.equal((await readRules()).yearTo, 1990)
+  assert.equal((await readRules()).yearFrom, undefined)
+  // The ends of the range are the ones the rules themselves keep.
+  await saveRules({ ...before, yearFrom: 1880, yearTo: 2200 })
+  await assert.rejects(saveRules({ ...before, yearFrom: 1879 }), /between 1880 and 2200/)
+  await assert.rejects(saveRules({ ...before, yearTo: 2201 }), /between 1880 and 2200/)
+  await allowWrites(async () => {
+    const saved = await callTool('set_rules', {
+      rules: { yearFrom: 1880, yearTo: 2200 },
+      approved_by_user: true,
+    })
+    assert.notEqual(saved.isError, true, saved.content[0].text)
+  })
+  const years = (
+    TOOLS.find((tool) => tool.name === 'set_rules')?.inputSchema as {
+      properties: { rules: { properties: Record<string, Record<string, unknown>> } }
+    }
+  ).properties.rules.properties
+  for (const field of ['yearFrom', 'yearTo'])
+    assert.deepEqual([years[field].minimum, years[field].maximum], [1880, 2200], field)
+  await saveRules(before)
+})
+
+// --- Output schemas -------------------------------------------------------------
+
+type Json = Record<string, unknown>
+/** What of JSON Schema the output schemas use. Returns the first thing that does not fit. */
+function schemaProblem(schema: Json, value: unknown, at = 'result'): string | null {
+  const actual =
+    value === null
+      ? 'null'
+      : Array.isArray(value)
+        ? 'array'
+        : typeof value === 'number' && Number.isInteger(value)
+          ? 'integer'
+          : typeof value
+  const types = ([] as string[]).concat((schema.type as string | string[]) ?? [])
+  if (!types.length) return `${at} has no type in its schema`
+  if (!types.some((type) => type === actual || (type === 'number' && actual === 'integer')))
+    return `${at} is ${actual}, not ${types.join(' or ')}`
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value))
+    return `${at} is ${JSON.stringify(value)}, not one of ${schema.enum.join(', ')}`
+  if (actual === 'array') {
+    for (const [index, item] of (value as unknown[]).entries()) {
+      const problem = schemaProblem(schema.items as Json, item, `${at}[${index}]`)
+      if (problem) return problem
+    }
+  }
+  if (actual === 'object') {
+    const properties = (schema.properties || {}) as Record<string, Json>
+    if (schema.additionalProperties !== false) return `${at} allows fields its schema does not name`
+    for (const key of (schema.required as string[]) || [])
+      if (!(key in (value as Json))) return `${at}.${key} is required and missing`
+    for (const [key, item] of Object.entries(value as Json)) {
+      if (!properties[key]) return `${at}.${key} is not in the schema`
+      const problem = schemaProblem(properties[key], item, `${at}.${key}`)
+      if (problem) return problem
+    }
+  }
+  return null
+}
+
+test('every tool whose result is an object has an output schema its results fit', async () => {
+  const seen = new Set<string>()
+  /** Calls a tool and holds its structuredContent against its outputSchema. */
+  const fits = async (
+    name: string,
+    args: Json,
+    factory?: ReturnType<typeof services>['factory'],
+  ) => {
+    const result = await callTool(name, args, factory)
+    assert.notEqual(result.isError, true, `${name}: ${result.content[0].text}`)
+    const schema = TOOLS.find((tool) => tool.name === name)?.outputSchema
+    assert.ok(schema, `${name} has an outputSchema`)
+    assert.equal(schema.type, 'object', name)
+    assert.ok(result.structuredContent, `${name} gives structuredContent`)
+    assert.equal(schemaProblem(schema, result.structuredContent, name), null)
+    seen.add(name)
+    return result.structuredContent as Json
+  }
+  const { searchTimes } = await import('../lib/mcp/tools.ts')
+  searchTimes.length = 0
+  const before = await readRules()
+
+  // A plan with every optional field: a verdict, a model's choice, removals by
+  // hand, a problem with both tracks, notes, and a reason it cannot be applied.
+  const full = planOf({
+    additions: [
+      {
+        source: { ...song('1'), album: 'Album', releaseDate: '1999-01-01' },
+        target: song('t1'),
+        candidates: [song('t1'), { ...song('t2'), album: 'Other', releaseDate: '2001' }],
+        pickedByModel: true,
+        verdict: {
+          status: 'suspect',
+          by: 'model',
+          issues: ['Live'],
+          originalAlbum: 'Album',
+          originalYear: 1999,
+          accepted: true,
+        },
+      },
+      { source: song('2'), candidates: [] },
+    ],
+    removals: [song('r1')],
+    blocked: BLOCKED,
+    removalsHeld: true,
+    verifierError: 'The model returned no text. Try a different model.',
+    searchLimited: 1,
+    issues: [
+      {
+        id: 'i1',
+        side: 'destination',
+        kind: 'not-original',
+        position: 0,
+        was: song('1'),
+        now: song('x'),
+        verdict: { status: 'suspect', by: 'rules', issues: ['Live'] },
+        searched: true,
+        candidates: [song('1')],
+        suggestedId: '1',
+      },
+      { id: 'i2', side: 'source', kind: 'unavailable', position: 1, candidates: [] },
+    ],
+  })
+  await saveState({
+    pairs: [pair(), pair({ id: 'b', name: 'Failed', error: 'Connect Apple Music first.' })],
+    plans: [full],
+    events: [],
+  })
+  const status = await fits('get_status', {})
+  assert.ok((status.issues as unknown[]).length > 0)
+  await fits('list_playlists', {})
+  const decisions = await fits('get_decisions', { pair_id: 'a' })
+  assert.equal(typeof decisions.cannot_apply_because, 'string')
+  // No plan: plan_id is null and a message says why.
+  const empty = await fits('get_decisions', { pair_id: 'b' })
+  assert.deepEqual([empty.plan_id, typeof empty.message], [null, 'string'])
+  await fits('get_rules', {})
+
+  const lists = {
+    'p.1': [song('1'), song('2')],
+    yt1: [{ id: 'old', title: 'Other', artist: 'Someone' }],
+  }
+  const fake = services(lists).factory
+  await fits('check_sync', { pair_id: 'a' }, fake)
+  await fits('search_service', { service: 'youtube_music', query: 'Song 1' }, fake)
+
+  await allowWrites(async () => {
+    const ready = () =>
+      planOf({
+        sourceHash: fingerprint(lists['p.1']),
+        destinationHash: fingerprint(lists.yt1),
+        additions: [
+          {
+            source: song('2'),
+            target: song('2'),
+            candidates: [song('2'), song('2b')],
+            verdict: { status: 'suspect', by: 'rules', issues: ['Live'] },
+          },
+          { source: song('3'), target: song('3'), candidates: [song('3')] },
+        ],
+        issues: withProblem(lists).issues,
+      })
+    await saveState({ pairs: [pair()], plans: [ready()], events: [] })
+    const yes = { approved_by_user: true }
+    let plan = await fits('find_replacements', { plan_id: 'plan', issue_id: 'i1' }, fake)
+    plan = await fits('search_recordings', { plan_id: plan.plan_id, source_id: '2' }, fake)
+    const decide = (decision: string, more: Json) =>
+      fits('decide', { plan_id: plan.plan_id, decision, ...more, ...yes }, fake)
+    plan = await decide('choose_recording', { source_id: '2', target_id: '2b' })
+    plan = await decide('keep_recording', { source_id: '2' })
+    plan = await decide('skip_track', { source_id: '3' })
+    plan = await decide('keep_entry', { issue_id: 'i1' })
+    const applied = await fits('apply_changes', { plan_id: plan.plan_id, ...yes }, fake)
+    assert.equal(applied.added, 1)
+
+    // replace_entry, with the plan of the check that follows and without one.
+    lists.yt1 = [{ id: 'old', title: 'Other', artist: 'Someone' }]
+    await saveState({ pairs: [pair()], plans: [withProblem(lists)], events: [] })
+    plan = { plan_id: 'plan' }
+    const replaced = await decide('replace_entry', { issue_id: 'i1', target_id: '1' })
+    assert.equal(replaced.replaced, true)
+    lists.yt1 = [{ id: 'old', title: 'Other', artist: 'Someone' }]
+    await saveState({ pairs: [pair()], plans: [withProblem(lists)], events: [] })
+    const result = await callTool(
+      'decide',
+      { plan_id: 'plan', decision: 'replace_entry', issue_id: 'i1', target_id: '1', ...yes },
+      services(lists, { reads: 'p.1' }).factory,
+    )
+    assert.notEqual(result.isError, true, result.content[0].text)
+    assert.equal(result.structuredContent?.plan_id, null)
+    assert.equal(
+      schemaProblem(
+        TOOLS.find((tool) => tool.name === 'decide')!.outputSchema!,
+        result.structuredContent,
+      ),
+      null,
+    )
+
+    // What apply_changes answers with changes and removals by hand left.
+    const { describeApplied } = await import('../lib/mcp/tools.ts')
+    await saveState({ pairs: [toApple], plans: [{ ...onlyByHand, id: 'rest' }], events: [] })
+    assert.equal(
+      schemaProblem(
+        TOOLS.find((tool) => tool.name === 'apply_changes')!.outputSchema!,
+        JSON.parse(JSON.stringify(await describeApplied({ added: 1, removed: 0, left: 2 }, 'a'))),
+      ),
+      null,
+    )
+    await fits('set_rules', {
+      rules: { yearFrom: 1960, yearTo: 1999, blocked: ['karaoke'] },
+      ...yes,
+    })
+  })
+  await saveRules(before)
+  searchTimes.length = 0
+
+  // Exactly the tools that answer with an object have a schema; the two that answer in text have none.
+  const withSchema = TOOLS.filter((tool) => tool.outputSchema).map((tool) => tool.name)
+  assert.deepEqual([...seen].sort(), [...withSchema].sort())
+  assert.deepEqual(
+    TOOLS.filter((tool) => !tool.outputSchema).map((tool) => tool.name),
+    ['read_log', 'check_downloads'],
+  )
+  for (const name of ['read_log', 'check_downloads'])
+    assert.equal('structuredContent' in (await callTool(name, {})), false, name)
+  // The checker itself notices a field that is missing, unknown or of the wrong type.
+  const schema = TOOLS.find((tool) => tool.name === 'apply_changes')!.outputSchema!
+  const good = { applied: true, added: 1, removed: 0, changes_left: 0, problems_left: 0 }
+  assert.equal(schemaProblem(schema, good), null)
+  assert.match(schemaProblem(schema, { ...good, extra: 1 }) || '', /extra is not in the schema/)
+  assert.match(schemaProblem(schema, { ...good, added: '1' }) || '', /added is string/)
+  assert.match(schemaProblem(schema, { applied: true }) || '', /required and missing/)
 })

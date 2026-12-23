@@ -10,6 +10,8 @@ export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
   const [token, setToken] = React.useState('')
   const [error, setError] = React.useState('')
   const [pending, setPending] = React.useState(false)
+  // The token is hidden as it is typed. It can be shown to check it.
+  const [shown, setShown] = React.useState(false)
   const field = React.useRef<HTMLInputElement>(null)
 
   // The "session ended" note is for arriving here. It is not shown again once an attempt is made.
@@ -71,24 +73,41 @@ export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
           </>
         }
       >
-        <Input
-          ref={field}
-          id="token"
-          name="token"
-          type="password"
-          autoComplete="current-password"
-          autoFocus
-          value={token}
-          onChange={(event) => {
-            setToken(event.target.value)
-            // What is typed answers the error, as in the other forms.
-            setError('')
-          }}
-          aria-required
-          aria-invalid={error ? true : undefined}
-          aria-describedby={describedBy('token', { help: true, error: Boolean(error) })}
-          className="font-mono"
-        />
+        <div className="flex items-center gap-1">
+          <Input
+            ref={field}
+            id="token"
+            name="token"
+            type={shown ? 'text' : 'password'}
+            autoComplete="current-password"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoFocus
+            value={token}
+            onChange={(event) => {
+              setToken(event.target.value)
+              // What is typed answers the error, as in the other forms.
+              setError('')
+            }}
+            aria-required
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy('token', { help: true, error: Boolean(error) })}
+            className="min-w-0 flex-1 font-mono"
+          />
+          {/* As wide for either word, so the field does not change size. Focus stays on the button. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={shown}
+            aria-controls="token"
+            className="min-w-16"
+            onClick={() => setShown(!shown)}
+          >
+            {shown ? 'Hide' : 'Show'}
+            <span className="sr-only"> access token</span>
+          </Button>
+        </div>
       </Field>
 
       <Button type="submit" size="field" pending={pending}>

@@ -283,7 +283,10 @@ test('an automatic mirror removes nothing while a track to add is still to decid
   )
   assert.deepEqual(destination.removed, ['e-perfect'])
   state = await readState()
-  assert.equal(state.events[0].message, 'Automatically added 2 tracks, removed 1 track.')
+  assert.equal(
+    state.events[0].message,
+    'Automatically added 2 tracks, removed 1 track. 1 to decide.',
+  )
 })
 
 test('a track already on the destination under a video title or a shorter credit is not a change', async () => {

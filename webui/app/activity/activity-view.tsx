@@ -76,7 +76,7 @@ export function ActivityPage() {
       } catch (error) {
         if (stopped) return
         // The reason is the route's own, or that the web UI gave no answer.
-        setStalled(errorMessage(error, 'The log could not be read.'))
+        setStalled(errorMessage(error, 'The log could not be loaded.'))
       }
       setSeeded(true)
     }

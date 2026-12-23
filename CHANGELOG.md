@@ -84,8 +84,9 @@
   monospace face. The `geist` package is removed.
 - **Status polling.** The status is not read while the tab is hidden; it is
   read again when the tab is shown. An unchanged answer causes no render.
-- **The Content-Security-Policy header is sent with pages only.** `/api/`
-  answers keep the other security headers.
+- **The Content-Security-Policy header is no longer sent with `/api/`
+  answers.** It is sent with every other answer: pages, the not-found page
+  and static files. `/api/` answers keep the other security headers.
 - **MCP: stricter protocol handling.** A message without `"jsonrpc": "2.0"`,
   or with an `id` that is not a string or a number, is answered with error
   -32600. An `MCP-Protocol-Version` header that names a revision the server
@@ -163,85 +164,10 @@
   | --- | --- |
   | `list_playlists` returned a bare list, as text only | It returns `{ "playlists": [...] }`, also as `structuredContent` |
   | `get_status` gave a negative `days_left` for an expired downloads sign-in | `days_left` is `null` when the sign-in has expired. Otherwise it is the whole days left, rounded down |
-  | `apply_changes` did not say that `changes_left` leaves out problem tracks | It says so, and returns `problems_left`, the number of problem tracks still waiting |
+  | `apply_changes` did not say that `changes_left` leaves out problem tracks | It says so, and returns `problems_left`, the number of problem tracks still listed (counted whether or not changes are left; see the round 6 corrections) |
   | `set_rules` with an empty `rules` answered `saved: true` and discarded the pending changes | It is refused: "rules holds nothing to change. Nothing was done." |
   | `check_downloads` did not say when no download can succeed | Its answer adds a sentence when the Apple Music sign-in for downloads is missing or expired |
   | Some sentences told the agent to check the machine's internet connection, a folder's permissions, the decision model's key or URL, or to restore a backup | Each such sentence starts with "Tell the person: ". The `notes[]` of a plan are reworded for an agent as refusals are |
-
-### Added
-
-- **Library rules.** Every track a sync would add, and every track already in
-  a synced playlist, is checked against rules you set in Settings: a preset to
-  start from, a switch per kind of recording (compilation, live, remix, cover
-  or karaoke, re-recording, demo, instrumental, alternate arrangement, altered
-  audio, clean version), a year range, blocked words, and rules in your own
-  words for the decision model. The default, Original releases only, flags
-  every kind except clean versions. When several recordings match equally,
-  the one that follows the rules is chosen, and the earlier release over a
-  later one. Saving new rules discards pending previews and remembered model
-  verdicts.
-- **Decision model.** An optional OpenAI-compatible endpoint (presets for
-  OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, Together AI, Mistral,
-  xAI, DeepSeek, Ollama and LM Studio, or any custom URL). It is told your
-  rules, including the ones in your own words, confirms or flags each
-  recording, can move a choice to another candidate the music service
-  returned, and suggests the replacement for a flagged recording. It cannot
-  introduce a recording or write to a playlist. Verdicts are remembered, so a
-  recording is sent once.
-- **Search in the review.** Every track to add and every problem track has
-  **Search**: type a song, artist or album, and the results join the list of
-  recordings to choose from.
-- **Suggested replacements.** A flagged track on Apple Music arrives with a
-  recording that follows the rules already chosen as Suggested. Nothing is
-  replaced until you select Replace track.
-- **YouTube request budget.** The app counts the YouTube Data API units it
-  uses, shows the searches left today in Settings, and stops searching 500
-  units short of the allowance. Tracks it could not search for are listed and
-  searched after the reset. `YOUTUBE_DAILY_QUOTA` sets the allowance.
-- **MCP tools** `search_recordings`, `search_service`, `get_rules` and
-  `set_rules`; `find_replacements` takes a `query`.
-- **MCP for agents.** `POST /api/mcp` is a Model Context Protocol endpoint
-  (Streamable HTTP, JSON answers, no session). An agent can read the system
-  status and its open issues (downloader offline, cookies missing, expired or
-  expiring in under 7 days, a service not connected, failed downloads and
-  checks, tracks waiting for a decision), list playlists, read the decisions
-  of a playlist and the downloader log, and start a check, a download retry
-  or a search for replacement recordings. Each issue says whether the agent
-  or the person has to act. Recording a decision (`decide`), applying changes
-  (`apply_changes`) and changing the library rules (`set_rules`) are refused
-  unless "Let agents make changes you approved" is on under Settings,
-  Agents (off by default) and the call carries `approved_by_user: true`. The
-  endpoint uses the same sign-in as the web UI (`WEBUI_AUTH_TOKEN` as a
-  Bearer token).
-- **Motion.** A playlist's cover grows from its card into the head of its
-  page and back (view transitions, where the browser has them). The Saved
-  note in Settings draws a check. The theme icon and button spinners
-  crossfade with a short blur. All of
-  it is off when the system asks for reduced motion.
-- **Cover art.** Playlist and track covers are read from Apple Music and
-  YouTube Music and loaded from their image hosts, which the content security
-  policy now allows for images only. A playlist without a cover gets a plain
-  tile.
-- **Tracks of a downloaded playlist**, read from its `.m3u8` file
-  (`GET /api/playlists/tracks?url=`).
-- **Automatic sync.** A pair can add verified tracks, or add and remove,
-  without review. Anything uncertain or flagged still waits. Automatic
-  removals stop when one check would remove more than a quarter of a playlist.
-- **Problems list.** Entries a service withdrew or swapped for a different
-  recording are reported with what they used to be, and can be replaced from
-  the review screen. A withdrawn entry is never treated as a removal.
-- **Track list of a synced playlist** shows missing, extra and out-of-order
-  tracks.
-- **Downloads follow sync.** A synced playlist can add its Apple Music playlist
-  to the downloads; the downloader is told as soon as that playlist changes.
-- **Navidrome rescan.** With `NAVIDROME_URL`, `NAVIDROME_USER` and
-  `NAVIDROME_PASSWORD` set, the downloader asks Navidrome to rescan after a
-  cycle that changed a playlist file.
-- Album, release date and duration are read from both services (for YouTube,
-  from label-supplied track descriptions).
-
-### Changed
-
 - **Web UI restyled after truffle.net.** Nothing is outlined: lists are rows
   under hairline rules, grouped blocks are a light tint, and the top bar, tab
   bar, menus, tooltips and toasts are dark floating panels. Buttons are small
@@ -305,6 +231,102 @@
   packages. `middleware.ts` became `proxy.ts`. `lucide-react`,
   `tailwindcss-animate`, `autoprefixer` and the unused ESLint packages were
   removed. GitHub Actions were moved to their current major versions.
+- **MCP: round 6 corrections.**
+
+  | Before | Now |
+  | --- | --- |
+  | `apply_changes` answered `problems_left: 0` when no additions or removals were left, although problem tracks were still listed | `problems_left` counts the problem tracks that are still listed, whether or not changes are left. An apply that leaves problem tracks no longer closes the check: the plan stays `pending` under a new `plan_id`, the playlist keeps its "to decide" count in the web UI, in `get_status` and in `list_playlists`, and `next` reads "N problem tracks are still listed. Call get_decisions, then decide keep_entry or replace_entry for each, approved by the person." |
+  | `get_decisions` listed `decisions` and `tools` for the items of a plan that is not `pending`, although `decide` and the searches refuse such a plan | Both lists are empty when `state` is not `pending`. The description of `applied` says that problem tracks may still be listed and need `check_sync` first |
+  | `decide` with `keep_entry` returned the plan under the same `plan_id` | It gives the plan a new `plan_id`, as the other decisions do. The id given to the call is then void. In the web UI, keeping a problem track as it is renews the id in the same way |
+  | `set_rules` refused a year out of range, or a first year after the last, with the sentences of the Settings form | The schema gives `yearFrom` and `yearTo` a minimum of 1880 and a maximum of 2200. The refusals are "rules.yearFrom must be between 1880 and 2200. Nothing was done." and "rules.yearFrom must not be after rules.yearTo. Nothing was done." |
+  | A number out of a range with both ends was refused with one end ("lines must be 1 or more") | The refusal gives the range: "lines must be between 1 and 400." |
+  | A check that failed on the YouTube daily allowance was an issue with `actor: "user"`, although its `next` is a step for the agent (wait, then `check_sync`) | `actor` is `agent` |
+  | "Try a different model." and "Try a larger or newer model." reached `notes[]` as written for the person | Each starts with "Tell the person: " |
+  | Tools had no `outputSchema`, and `serverInfo` no `title` | Every tool whose result is an object has an `outputSchema` that its `structuredContent` fits (all but `read_log` and `check_downloads`, which answer in text). `serverInfo.title` is "Gamdl" |
+- **Sign-in wait: the 10 minutes run from the last wrong attempt.** Before,
+  they ran from the end of a 60-second wait, so after a wait the count was
+  kept for 11 minutes.
+- **Sign-in wait: a sender that is waiting keeps its wait.** Counts are kept
+  for at most 5,000 senders. When a new one needs room, the oldest sender
+  that is not in a wait is dropped; one that is in a wait is dropped only
+  when all 5,000 are. Before, the oldest was dropped, waiting or not.
+- **The sign-in proxy leaves out exact paths.** `/sign-in`, `/api/health`,
+  `/_next/static` and `/_next/image` are left out together with what is
+  under them, and `/favicon.ico` and `/icon.svg` as they are. Before, any
+  path that started with one of these was left out, `/sign-in-x/…` for
+  example.
+
+### Added
+
+- **Library rules.** Every track a sync would add, and every track already in
+  a synced playlist, is checked against rules you set in Settings: a preset to
+  start from, a switch per kind of recording (compilation, live, remix, cover
+  or karaoke, re-recording, demo, instrumental, alternate arrangement, altered
+  audio, clean version), a year range, blocked words, and rules in your own
+  words for the decision model. The default, Original releases only, flags
+  every kind except clean versions. When several recordings match equally,
+  the one that follows the rules is chosen, and the earlier release over a
+  later one. Saving new rules discards pending previews and remembered model
+  verdicts.
+- **Decision model.** An optional OpenAI-compatible endpoint (presets for
+  OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, Together AI, Mistral,
+  xAI, DeepSeek, Ollama and LM Studio, or any custom URL). It is told your
+  rules, including the ones in your own words, confirms or flags each
+  recording, can move a choice to another candidate the music service
+  returned, and suggests the replacement for a flagged recording. It cannot
+  introduce a recording or write to a playlist. Verdicts are remembered, so a
+  recording is sent once.
+- **Search on a playlist's page.** Every track to add and every problem track has
+  **Search**: type a song, artist or album, and the results join the list of
+  recordings to choose from.
+- **Suggested replacements.** A flagged track on Apple Music arrives with a
+  recording that follows the rules already chosen as Suggested. Nothing is
+  replaced until you select Replace track.
+- **YouTube request budget.** The app counts the YouTube Data API units it
+  uses, shows the searches left today in Settings, and stops searching 500
+  units short of the allowance. Tracks it could not search for are listed and
+  searched after the reset. `YOUTUBE_DAILY_QUOTA` sets the allowance.
+- **MCP tools** `search_recordings`, `search_service`, `get_rules` and
+  `set_rules`; `find_replacements` takes a `query`.
+- **MCP for agents.** `POST /api/mcp` is a Model Context Protocol endpoint
+  (Streamable HTTP, JSON answers, no session). An agent can read the system
+  status and its open issues (downloader offline, cookies missing, expired or
+  expiring in under 7 days, a service not connected, failed downloads and
+  checks, tracks waiting for a decision), list playlists, read the decisions
+  of a playlist and the downloader log, and start a check, a download retry
+  or a search for replacement recordings. Each issue says whether the agent
+  or the person has to act. Recording a decision (`decide`), applying changes
+  (`apply_changes`) and changing the library rules (`set_rules`) are refused
+  unless "Let agents make changes you approved" is on under Settings,
+  Agents (off by default) and the call carries `approved_by_user: true`. The
+  endpoint uses the same sign-in as the web UI (`WEBUI_AUTH_TOKEN` as a
+  Bearer token).
+- **Motion.** A playlist's cover grows from its card into the head of its
+  page and back (view transitions, where the browser has them). The Saved
+  note in Settings draws a check. The theme icon and button spinners
+  crossfade with a short blur. All of
+  it is off when the system asks for reduced motion.
+- **Cover art.** Playlist and track covers are read from Apple Music and
+  YouTube Music and loaded from their image hosts, which the content security
+  policy now allows for images only. A playlist without a cover gets a plain
+  tile.
+- **Tracks of a downloaded playlist**, read from its `.m3u8` file
+  (`GET /api/playlists/tracks?url=`).
+- **Automatic sync.** A pair can add verified tracks, or add and remove,
+  without review. Anything uncertain or flagged still waits. Automatic
+  removals stop when one check would remove more than a quarter of a playlist.
+- **Problems list.** Entries a service withdrew or swapped for a different
+  recording are reported with what they used to be, and can be replaced on
+  the playlist's page. A withdrawn entry is never treated as a removal.
+- **Track list of a synced playlist** shows missing, extra and out-of-order
+  tracks.
+- **Downloads follow sync.** A synced playlist can add its Apple Music playlist
+  to the downloads; the downloader is told as soon as that playlist changes.
+- **Navidrome rescan.** With `NAVIDROME_URL`, `NAVIDROME_USER` and
+  `NAVIDROME_PASSWORD` set, the downloader asks Navidrome to rescan after a
+  cycle that changed a playlist file.
+- Album, release date and duration are read from both services (for YouTube,
+  from label-supplied track descriptions).
 
 ### Fixed
 
@@ -327,8 +349,27 @@
   longer matched to the name without it.
 - A version note inside a "(with …)", "(w/ …)" or "(prod. …)" bracket is
   kept, so "Song (with Guest Remix)" matches "Song (Remix)" and no longer the
-  plain song; "w/o" is read as "without"; "Stay (With Me)", "The Lyrics" and
+  plain song; "w/o" and "w/out" are no longer read as a "with" credit; they stay part of the title; "Stay (With Me)", "The Lyrics" and
   the band "The The" are no longer taken for "Stay", "The" and "The".
+- "(with …)" and "w/ …" in a title are removed as a credit only when the
+  artist field of one of the two tracks names the guest. "Higher (With Arms
+  Wide Open)" is no longer matched to "Higher" and added automatically; "Song
+  (with Guest)" with no artist field naming Guest is listed for you to decide.
+- A version note in the same bracket as a credit is always kept: "(feat.
+  Guest - Reimagined)", "(with Guest Pt. 2)", "(Prod. X VIP)", Redux, Flip,
+  Re-Recorded, Take 2, 8D Audio, Bass Boosted, Interlude and "Korean Ver." no
+  longer match the plain song. A version in a bracket inside a bracket is kept
+  too: "Song (feat. A (Live))" is "Song (Live)".
+- "No Lyrics" is no longer matched to "No", and "Song (Music Only)" no longer
+  to "Song".
+- "Lil Nas X & Jack Harlow" is read as "Lil Nas X" and "Jack Harlow": "x"
+  separates two artists only when a name follows it. Artists are also
+  separated at " / ", " vs. ", "、" and "，"; "AC/DC" stays one name. "BTS
+  (방탄소년단)" matches "BTS". 【 】 and 「 」 are read as brackets.
+- YouTube: "Song - Sped Up", "Song - Unplugged", "Song - Reprise" and 'Song -
+  From "Movie"' are read as the song and its version, not as artist "Song".
+- An apply that leaves problem tracks undecided keeps the check open, so the
+  playlist no longer shows "In sync" while Activity says "N to decide".
 - A lock left by a stopped process is taken over at once, also when its
   process number was reused or an earlier takeover stopped midway.
 - The YouTube request estimate no longer counts requests answered with a rate
