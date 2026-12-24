@@ -492,7 +492,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'find_replacements',
     title: 'Search for replacements',
-    description: `Searches the service for other recordings that could replace a problem track, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead and keeps the earlier candidates. A search on YouTube Music costs 100 of the day’s units (get_status shows the allowance); a search on Apple Music costs none. A call counts as one of the agent’s ${SEARCHES_PER_HOUR} searches an hour only when it reaches the service: one refused for an unknown or out-of-date plan_id or issue_id is not counted. Returns the plan with a new plan_id; the plan_id given to this call is then void. ${PLAN_SHAPE}`,
+    description: `Searches the service for other recordings that could replace a problem track, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead and keeps the earlier candidates. On YouTube Music it costs 200 of the day’s units, 100 with query (get_status shows the allowance); on Apple Music none. A call counts as one of the agent’s ${SEARCHES_PER_HOUR} searches an hour only when it reaches the service: one refused for a wrong or out-of-date id is not counted. Returns the plan with a new plan_id; the plan_id given to this call is then void. ${PLAN_SHAPE}`,
     inputSchema: obj(
       {
         plan_id: PLAN_ID,
@@ -511,7 +511,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'search_recordings',
     title: 'Search for the recording to add',
-    description: `Searches the service copied to (copy_to_service) again for the recording a track to add should use, and adds the results to its candidates. Without query it runs a wider search for the track; with query it searches for those words. It changes no playlist and leaves the chosen recording as it is. On YouTube Music it costs 100 units; it counts as one of the hour’s searches only when it reaches the service. Returns the plan with a new plan_id. ${PLAN_SHAPE}`,
+    description: `Searches the service copied to (copy_to_service) again for the recording a track to add should use, and adds the results to its candidates. Without query it runs a wider search for the track; with query it searches for those words. It changes no playlist and leaves the chosen recording as it is. On YouTube Music it costs 200 units, 100 with query; it counts as one of the hour’s searches only when it reaches the service. Returns the plan with a new plan_id. ${PLAN_SHAPE}`,
     inputSchema: obj(
       {
         plan_id: PLAN_ID,
@@ -808,6 +808,7 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
   const fresh = now - Date.parse(plan.createdAt) <= PLAN_MAX_AGE_MS
   const leading = providerName(pair.source)
   const following = providerName(otherProvider(pair.source))
+  const bare = plan.additions.filter((match) => !match.candidates.length && !match.target)
   // decide and the searches are refused for a plan that is not waiting.
   const open = plan.state === 'pending'
   return {
@@ -844,10 +845,11 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
       plan.searchLimited
         ? `${plan.searchLimited} of the tracks to add were not searched for: the service’s daily search allowance is used up. A later check searches for them.`
         : '',
-      open &&
-      !plan.searchLimited &&
-      plan.additions.some((match) => !match.candidates.length && !match.target)
+      open && !plan.searchLimited && bare.some((match) => !match.searched)
         ? 'For an addition without candidates, call search_recordings before you ask the person. skip_track leaves the track out for good.'
+        : '',
+      open && bare.some((match) => match.searched)
+        ? 'A search was already made for an addition that still has no candidates. Ask the person for other words to search for, or whether to leave the track out for good (skip_track).'
         : '',
       plan.error || '',
     ]

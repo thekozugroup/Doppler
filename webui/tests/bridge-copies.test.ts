@@ -431,7 +431,7 @@ test('a choice for one copy of a track that waited for a decision decides every 
   let plan = await engine.previewPair('pair', factory)
   assert.deepEqual(
     plan.additions.map((match) => [match.target, match.reason]),
-    Array(3).fill([undefined, 'Choose the correct recording']),
+    Array(3).fill([undefined, 'Several recordings fit']),
   )
   plan = await engine.resolveMatch(plan.id, 'sB', 'd2', 1)
   assert.deepEqual(

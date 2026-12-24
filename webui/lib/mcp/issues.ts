@@ -94,7 +94,11 @@ export const forAgent = (message: string): string =>
     )
     .replace(
       /Choose another recording, or search for one\./g,
-      'Call get_decisions for the new plan_id and the recordings that are left, or call find_replacements with it.',
+      'Call get_decisions for the new plan_id and the recordings that are left, or call find_replacements with that plan_id.',
+    )
+    .replace(
+      /Select Search to look for another\./g,
+      'No other recording is listed. Call get_decisions for the new plan_id, then find_replacements with it.',
     )
     // A target_id that is not one of the listed recordings.
     .replace(

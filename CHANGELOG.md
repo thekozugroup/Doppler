@@ -841,6 +841,10 @@
 - A track whose recording the service withdrew says so in the list, and a
   withdrawn replacement is not suggested again.
 - A playlist that is deleted while changes are applied ends the apply at once.
+- "Several recordings fit" is said only of recordings that pass as the track.
+  Otherwise the row says that no clear match was found.
+- The cost of a YouTube Music search is given correctly: a search without words
+  makes two searches and costs 200 units.
 - The page and agents warn before removals when the playlist that is copied from
   had tracks at an earlier check and is empty now.
 - A new Apple Music playlist without tracks can be synced, also when Apple answers
