@@ -18,6 +18,7 @@ import {
   toDecide,
   toReview,
   waitingLabel,
+  waitingNote,
 } from '../lib/entries.ts'
 import { changedText } from '../lib/format.ts'
 import { countStates, songRows } from '../lib/lines.ts'
@@ -559,4 +560,18 @@ test('what an apply did is said without what it did not', () => {
   assert.equal(changedText(1, 0), 'Added 1 track')
   assert.equal(changedText(0, 2, true), 'Automatically removed 2 tracks')
   assert.equal(changedText(0, 0), 'Nothing was added or removed')
+})
+
+test('a track without a recording says why it waits', () => {
+  const source = { id: 's', title: 'Song', artist: 'A' }
+  const note = (count: number, reason?: string) =>
+    waitingNote({ source, candidates: Array(count).fill(source), reason })
+  assert.match(note(0, 'No recording found'), /^No matching recording was found\. Select Search/)
+  assert.match(note(0), /^No matching recording was found/)
+  assert.match(
+    note(0, 'Not searched yet: today’s search allowance is used up'),
+    /^Not searched for/,
+  )
+  assert.match(note(1, 'Choose the correct recording'), /^One recording may fit/)
+  assert.match(note(2, 'Choose the correct recording'), /^Several recordings fit/)
 })

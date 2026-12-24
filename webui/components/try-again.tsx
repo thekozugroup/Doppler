@@ -17,18 +17,33 @@ export function TryAgain({
   'size' | 'className'
 >) {
   const [pending, setPending] = React.useState(false)
+  const button = React.useRef<HTMLButtonElement>(null)
+  // The button leaves with the message, also when another request brought the
+  // content: focus goes to the content at once.
+  React.useLayoutEffect(() => {
+    const shown = button.current
+    return () => {
+      if (shown && shown === document.activeElement) restoreLostFocus()
+    }
+  }, [])
   const press = async () => {
     setPending(true)
     try {
       await load()
     } finally {
       setPending(false)
-      // The button leaves with the message.
+      // Not every browser focuses a button that is tapped.
       restoreLostFocus()
     }
   }
   return (
-    <Button variant="secondary" pending={pending} onClick={() => void press()} {...props}>
+    <Button
+      ref={button}
+      variant="secondary"
+      pending={pending}
+      onClick={() => void press()}
+      {...props}
+    >
       {pending ? 'Loading…' : 'Try again'}
     </Button>
   )

@@ -92,6 +92,10 @@ export const forAgent = (message: string): string =>
       /Select Search to find it by name, or replace it in the service’s own app\./g,
       'Call find_replacements again with query set to the title and artist; ask the person for them.',
     )
+    .replace(
+      /Choose another recording, or search for one\./g,
+      'Call get_decisions for the new plan_id and the recordings that are left, or call find_replacements with it.',
+    )
     // A target_id that is not one of the listed recordings.
     .replace(
       /Choose a replacement from the search results\./g,

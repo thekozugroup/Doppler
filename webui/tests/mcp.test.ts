@@ -3473,8 +3473,9 @@ test('no tool sends an agent round in a circle for a playlist that is gone', asy
 })
 
 test('an agent is told which track an apply had to leave out', async () => {
+  const song1 = { id: '1', title: 'Song', artist: 'A' }
   const plan = {
-    ...planOf({ additions: [{ source: { id: '1', title: 'Song', artist: 'A' }, candidates: [] }] }),
+    ...planOf({ additions: [{ source: song1, candidates: [] }] }),
     state: 'pending' as const,
   }
   await saveState({ pairs: [pair()], plans: [plan], events: [] })
@@ -3482,4 +3483,32 @@ test('an agent is told which track an apply had to leave out', async () => {
   const missed = '“Song” was not added, because YouTube Music no longer has it.'
   const { next } = await describeApplied({ added: 0, removed: 0, left: 1, missed }, 'a')
   assert.equal(next, `${missed} Call get_decisions to see what is still waiting.`)
+  // It has no other recording: the useful step is a search, not skip_track.
+  const notes = (await callTool('get_decisions', { pair_id: 'a' })).structuredContent!
+    .notes as string[]
+  assert.match(notes.join(' '), /without candidates, call search_recordings before/)
+  const reasonOf = (reason: string) =>
+    describePlan(pair(), {
+      ...plan,
+      additions: [{ source: song1, candidates: [], reason }],
+    }).additions[0].reason
+  const gone = 'YouTube Music no longer has the recording “Song”'
+  assert.deepEqual([reasonOf(gone), reasonOf('No recording found')], [gone, undefined])
+  // Not where nothing can be searched for today, and not for one with candidates.
+  const quiet = (extra: Partial<Plan>) =>
+    describePlan(pair(), { ...plan, ...extra }).notes.join(' ')
+  assert.doesNotMatch(quiet({ searchLimited: 1 }), /search_recordings/)
+  const found = [{ source: song1, candidates: [{ ...song1, id: 'x' }] }]
+  assert.doesNotMatch(quiet({ additions: found }), /search_recordings/)
+  // Also when the playlist could not be read again.
+  await saveState({ pairs: [pair()], plans: [{ ...plan, state: 'failed' }], events: [] })
+  const unread = await describeApplied({ added: 0, removed: 0, left: 1, missed }, 'a')
+  assert.match(unread.next!, /^“Song” was not added.* The playlist could not be read again/)
+})
+
+test('a refused replacement tells an agent how to go on', () => {
+  const said = forAgent(
+    'Could not replace “Beta”. YouTube Music no longer has that recording, so the playlist was not changed. Choose another recording, or search for one.',
+  )
+  assert.match(said, /not changed\. Call get_decisions for the new plan_id .* find_replacements/)
 })
