@@ -49,7 +49,8 @@ import {
   type Comparison,
   type Pair,
   type Plan,
-  type Track,
+  type Issue,
+  type Match,
 } from '@/lib/bridge/types'
 import {
   additionRows,
@@ -60,6 +61,7 @@ import {
   toReview,
   waitingLabel,
   type Entry,
+  type SearchOutcome,
   reviewShown,
 } from '@/lib/entries'
 import { restoreLostFocus, showCheckFailure } from '@/lib/focus'
@@ -475,20 +477,20 @@ export function PairDetail({
       done,
     )
 
-  /** Search for one row, and say what came of it. Empty when the search failed. */
+  /** Search for one row, and say what came of it. Nothing when the search failed. */
   const search = async (
     key: string,
     name: string,
     data: { query?: string } & Record<string, unknown>,
-    before: Track[],
-    listed: (result: Plan) => Track[] | undefined,
+    before: Match | Issue,
+    listed: (result: Plan) => Match | Issue | undefined,
   ) => {
-    let outcome = ''
+    let outcome: SearchOutcome | undefined
     await run(
       key,
       async () => {
         const result = await action<Plan>(name, { id: plan?.id, ...data })
-        outcome = searchOutcome(before, listed(result) ?? [], data.query)
+        outcome = searchOutcome(before, listed(result) ?? before, data.query)
       },
       'The search did not finish.',
       'review',
@@ -903,16 +905,16 @@ export function PairDetail({
                 `find:${issue.id}`,
                 'find-replacements',
                 { issueId: issue.id, query },
-                issue.candidates,
-                (result) => result.issues?.find((item) => item.id === issue.id)?.candidates,
+                issue,
+                (result) => result.issues?.find((item) => item.id === issue.id),
               ),
             onSearch: (match, index, query) =>
               search(
                 `search:${rowNames[index]}`,
                 'search',
                 { sourceId: match.source.id, index, query },
-                match.candidates,
-                (result) => result.additions[index]?.candidates,
+                match,
+                (result) => result.additions[index],
               ),
             onKeep: (issue) =>
               decide(

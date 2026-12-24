@@ -7,7 +7,6 @@ import {
   type Match,
   type Pair,
   type Plan,
-  type Track,
 } from './bridge/types.ts'
 import { formatCount } from './format.ts'
 import type { PlaylistView } from './store.ts'
@@ -348,16 +347,27 @@ export function waitingNote(match: Match): string {
   return 'No matching recording was found. Select Search to look for it by another name, or Never add.'
 }
 
-/** What a search for one row brought, by the recordings listed before and after it. */
-export function searchOutcome(
-  before: readonly Track[],
-  after: readonly Track[],
-  query?: string,
-): string {
-  const known = new Set(before.map((track) => track.id))
-  const added = after.filter((track) => !known.has(track.id)).length
+type Listed = Pick<Match, 'candidates' | 'target'>
+export interface SearchOutcome {
+  text: string
+  /** Whether the row changed. */
+  changed: boolean
+}
+/** What a search for one row brought, by what the row listed before and after it. */
+export function searchOutcome(before: Listed, after: Listed, query?: string): SearchOutcome {
+  const known = new Set(before.candidates.map((track) => track.id))
+  const added = after.candidates.filter((track) => !known.has(track.id)).length
   const words = query ? ` for “${query}”` : ''
-  if (!added) return `Nothing${before.length ? ' new' : ''} was found${words}.`
   const verb = added === 1 ? 'was' : 'were'
-  return `${formatCount(added, 'recording')} ${verb} ${before.length ? 'added to the list' : `found${words}`}.`
+  const found =
+    added > 0 &&
+    `${formatCount(added, 'recording')} ${verb} ${known.size ? 'added to the list' : `found${words}`}.`
+  // A result that is the only clear match is chosen for a track that had none.
+  const target = before.target ? undefined : after.target
+  const chosen =
+    target && `“${[target.title, target.album].filter(Boolean).join(' · ')}” is now chosen.`
+  const text = [found, chosen].filter(Boolean).join(' ')
+  return text
+    ? { text, changed: true }
+    : { text: `Nothing${known.size ? ' new' : ''} was found${words}.`, changed: false }
 }

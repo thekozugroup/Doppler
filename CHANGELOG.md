@@ -843,7 +843,8 @@
 - A playlist that is deleted while changes are applied ends the apply at once.
 - "Several recordings fit" is said only of recordings that pass as the track.
   Otherwise the row says that no clear match was found.
-- A search in a row says what it brought: nothing new, or how many recordings.
+- A search in a row says what it brought: nothing new, how many recordings, or
+  which one is now chosen. For a track without a known title it asks for words.
 - A withdrawn recording leaves every list of its service, not only the one of the
   track it was chosen for.
 - "Learn to Live" and "Long Live" are not read as live albums.
