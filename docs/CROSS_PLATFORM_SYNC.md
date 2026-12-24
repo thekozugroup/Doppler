@@ -84,7 +84,7 @@ The kinds of recording, each with its own switch:
 | Kind | Examples |
 | --- | --- |
 | Compilation album | Greatest Hits, Best Of, Essentials, Anthology, NOW, Various Artists. On Apple Music, also any album Apple marks as a compilation |
-| Live recording | Live at…, Unplugged, session recordings, live albums |
+| Live recording | Live at…, Unplugged, session recordings, live albums. Also "En Vivo", "En Directo", "En Concierto", "Ao Vivo", "Dal Vivo", "En Concert" and "En Direct"; notes in other languages are not read |
 | Remix | Remix, Extended Mix, Club Mix, DJ mix albums |
 | Cover or karaoke | Karaoke, Tribute, "made famous by" |
 | Re-recording | Re-recorded, "Taylor's Version", "2011 Version" |

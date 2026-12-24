@@ -46,6 +46,7 @@ import {
   toReview,
   waitingLabel,
   type Entry,
+  reviewShown,
 } from '@/lib/entries'
 import { restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatRelativeInline } from '@/lib/format'
@@ -91,7 +92,7 @@ function trackItem(row: SongRow, index: number, pair: Pair, byHand: boolean): Tr
   }
 }
 
-// Said to screen readers only. How to undo a decision is always on the page, under the heading of the changes.
+// Said to screen readers only. That decisions can be forgotten is on the page, under the heading of the changes.
 const REMEMBERED = {
   listed: 'Your decision is remembered.',
   gone: 'Your decision is remembered, so the track is not listed again.',
@@ -207,6 +208,8 @@ export function PairDetail({
   // track stays in the list.
   const [remembered, setRemembered] = React.useState<'' | 'listed' | 'gone'>('')
   const reminded = React.useRef(false)
+  // Where the last action was taken: up here, or in the list of changes.
+  const [place, setPlace] = React.useState<'head' | 'review'>('head')
   // Counts the failures, so one with the same words as the last is announced again.
   const attempts = React.useRef(0)
   // Where the list of changes was before a report above it appeared or went,
@@ -251,7 +254,7 @@ export function PairDetail({
   const noteText = React.useRef<HTMLParagraphElement>(null)
   // Set as an action on a listed track starts, for the effect that runs as it ends.
   const rowAction = React.useRef(false)
-  const [panel, setPanel] = React.useState<'options' | 'remove' | null>(null)
+  const [panel, setPanel] = React.useState<'options' | 'decisions' | 'remove' | null>(null)
   const [removing, setRemoving] = React.useState(false)
   const [removeError, setRemoveError] = React.useState('')
 
@@ -294,13 +297,16 @@ export function PairDetail({
     if (running.current) return
     running.current = true
     hold()
-    // What Apply failed with stays in its place while Apply is tried again.
-    setFailure((last) => (key === 'apply' && last?.key === 'apply' ? last : null))
+    // What the button at the bottom failed with stays under it while the same
+    // is tried again.
+    const again = at === 'review' && (key === 'apply' || key === 'check')
+    setFailure((last) => (again && last?.at === at && last.key === key ? last : null))
     setNote('')
     setLand(undefined)
     // Anything else that is started ends the announcement of a decision.
     if (at === 'head' || key === 'apply') setRemembered('')
-    rowAction.current = at === 'review' && key !== 'apply'
+    rowAction.current = at === 'review' && !again
+    setPlace(at)
     setBusy(key)
     let failed = ''
     try {
@@ -310,9 +316,11 @@ export function PairDetail({
     } finally {
       const latest = await refreshBridge()
       const now = latest?.pairs.find((item) => item.id === pair.id)
-      // A failed check is stored with the sync and shown under its name, so it is not said twice.
+      // What is stored with the sync is shown under its name, next to the
+      // button up there. It is said again only where the action was taken
+      // further down, as the name is then out of view.
       setFailure(
-        failed && now?.error !== failed
+        failed && (at === 'review' || now?.error !== failed)
           ? { text: failed, key, at, attempt: ++attempts.current }
           : null,
       )
@@ -321,7 +329,7 @@ export function PairDetail({
       setBusy('')
     }
   }
-  const check = () =>
+  const check = (at: 'head' | 'review' = 'head') =>
     run(
       'check',
       async () => {
@@ -332,7 +340,7 @@ export function PairDetail({
         )
       },
       'The check did not finish.',
-      'head',
+      at,
     )
   const toggle = () =>
     run(
@@ -416,8 +424,13 @@ export function PairDetail({
   ].filter(Boolean) as string[]
   const events = snapshot.events.filter((event) => event.pairId === pair.id).slice(0, 5)
 
+  // Changes that could not be applied are no longer offered, so the reason is kept under the name.
+  const storedError = pair.error || (plan?.state !== 'pending' && plan?.error) || ''
+  // The same words are announced where the action was taken, and only there.
+  const saidBelow = place === 'review' && (Boolean(busy) || failure?.text === storedError)
+
   // What is waiting for the person comes first; the full track list follows it.
-  const reviewing = Boolean(plan && (waiting > 0 || plan.state !== 'pending'))
+  const reviewing = reviewShown(plan)
   // After Apply the lists it was pressed in are gone or shorter. Once the
   // state has been read again, focus goes to the heading of what is left:
   // the changes when problem tracks still wait, the track list when nothing
@@ -574,11 +587,11 @@ export function PairDetail({
           {decisions > 0 ? (
             <>
               {' · '}
-              {/* The decisions are listed, and forgotten, in Sync options. */}
+              {/* Opens Sync options where the decisions can be forgotten. */}
               <button
                 type="button"
                 className="text-link whitespace-nowrap"
-                onClick={() => setPanel('options')}
+                onClick={() => setPanel('decisions')}
               >
                 {formatCount(decisions, 'remembered decision')}
               </button>
@@ -603,11 +616,8 @@ export function PairDetail({
               : 'Resuming hourly checks…'
             : ''}
         </p>
-        {pair.error ? (
-          <RowError role="alert">{pair.error}</RowError>
-        ) : plan?.error && plan.state !== 'pending' ? (
-          // Changes that could not be applied are no longer offered, so the reason is kept here.
-          <RowError role="alert">{plan.error}</RowError>
+        {storedError ? (
+          <RowError role={saidBelow ? undefined : 'alert'}>{storedError}</RowError>
         ) : null}
         {failure?.at === 'head' ? <RowError role="alert">{failure.text}</RowError> : null}
         {/* The fix is one click from the reason. */}
@@ -640,7 +650,7 @@ export function PairDetail({
           busy={busy}
           handlers={{
             // The button that starts it can be gone once the check has finished.
-            onCheck: () => void check().then(restoreLostFocus),
+            onCheck: () => void check('review').then(restoreLostFocus),
             onApply: () =>
               void run(
                 'apply',
@@ -790,8 +800,9 @@ export function PairDetail({
         </section>
       ) : null}
 
-      {panel === 'options' ? (
+      {panel === 'options' || panel === 'decisions' ? (
         <PairForm
+          toForget={panel === 'decisions'}
           pair={pair}
           verifierOn={snapshot.ai.enabled}
           held={Boolean(busy)}
@@ -807,7 +818,8 @@ export function PairDetail({
             notifySuccess(
               cleared && waiting > 0 ? `${text} The listed changes were cleared.` : text,
             )
-            void refreshBridge()
+            // The link that opened the dialog goes with the decisions it counted.
+            void refreshBridge().then(restoreLostFocus)
           }}
         />
       ) : null}

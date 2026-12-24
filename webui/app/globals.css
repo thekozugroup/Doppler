@@ -656,8 +656,14 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
 /* An error under a form field or in a form starts with the same icon, drawn as a mask in the colour of the text. The text can hold links, so the icon is placed beside it, not laid out with it. */
 .form-error { position: relative; padding-inline-start: 1.375rem; }
 .form-error:not(:empty)::before { content: ''; position: absolute; inset-inline-start: 0; top: calc((1lh - 1rem) / 2); width: 1rem; height: 1rem; background-color: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 7v6M12 17.01l.01-.011M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 7v6M12 17.01l.01-.011M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z'/%3E%3C/svg%3E") center / contain no-repeat; }
-/* What Apply failed with stays in the bar while Apply is tried again, dimmed until the new answer is in. */
-.apply-bar[aria-busy='true'] > .row-error { opacity: 0.6; }
+/* What a button in the bar failed with stays there while the same is tried again, in the colour of a note until the new answer is in. */
+.apply-bar[aria-busy='true'] > .row-error { color: var(--muted-foreground); }
+
+/* The link among the facts under a playlist's name: its touch area is laid over the lines around it, so the focus ring is only as high as the words. */
+@media (pointer: coarse) {
+  .pair-facts .text-link { position: relative; display: inline; padding-block: 0; margin-block: 0; }
+  .pair-facts .text-link::after { content: ''; position: absolute; inset: -0.875rem 0; }
+}
 
 /*
  * Whether settings were saved, on screen wherever the page is scrolled to. It

@@ -1,4 +1,4 @@
-import { after, beforeEach, test } from 'node:test'
+import { after, beforeEach, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -51,7 +51,8 @@ const route: {
 } = await import(pathToFileURL(patched).href)
 const { APPLY_INTERRUPTED } = await import('../lib/bridge/engine.ts')
 const { AUTO_ERROR } = await import('../lib/bridge/options.ts')
-const { readMemory, readState, saveCredentials, saveMemory, saveState } =
+const { saveAi } = await import('../lib/bridge/ai.ts')
+const { readCredentials, readMemory, readState, saveCredentials, saveMemory, saveState } =
   await import('../lib/bridge/storage.ts')
 beforeEach(() => fsp.rm(path.join(sandbox, 'bridge'), { recursive: true, force: true }))
 
@@ -336,4 +337,90 @@ test('an error nobody wrote for a person is logged, and never sent', async (t) =
   const answer = await post({ action: 'toggle', id: 'pair' })
   assert.deepEqual([answer.status, answer.body], [500, {}])
   assert.equal(log.mock.callCount(), 1)
+})
+
+// --- Round 15 --------------------------------------------------------------------
+
+/** Both services connected, each with one playlist, answered from memory. */
+async function connected(t: TestContext, canEdit = true) {
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) =>
+    String(input instanceof Request ? input.url : input).includes('googleapis')
+      ? Response.json({ items: [{ id: 'yt', snippet: { title: 'To' } }] })
+      : Response.json({ data: [{ id: 'p.a', attributes: { name: 'From', canEdit } }] }),
+  )
+  await saveCredentials({
+    apple: { developerToken: 'developer', userToken: 'user', storefront: 'us' },
+    youtube: { accessToken: 'access', expiresAt: Date.now() + 3_600_000 },
+  })
+}
+
+test('two playlists cannot be synced in both directions', async (t) => {
+  await connected(t)
+  await saveState({ pairs: [], plans: [], events: [] })
+  const there = { action: 'create', source: 'apple', sourceId: 'p.a', destinationId: 'yt' }
+  assert.equal((await post(there)).status, 201)
+  const back = { action: 'create', source: 'youtube', sourceId: 'yt', destinationId: 'p.a' }
+  const answer = await post(back)
+  assert.equal(answer.status, 400)
+  assert.match(String(answer.body.error), /already synced in a way that conflicts/)
+  assert.equal((await readState()).pairs.length, 1)
+})
+
+test('a playlist that cannot be edited is not one to copy to', async (t) => {
+  await connected(t, false)
+  await saveState({ pairs: [], plans: [], events: [] })
+  const answer = await post({
+    action: 'create',
+    source: 'youtube',
+    sourceId: 'yt',
+    destinationId: 'p.a',
+  })
+  assert.equal(answer.status, 400)
+  assert.match(String(answer.body.error), /cannot be edited/)
+  assert.deepEqual((await readState()).pairs, [])
+})
+
+test('testing the model at a new address never sends the key saved for another', async (t) => {
+  await saveAi({ baseUrl: 'https://saved.example/v1', model: 'm', apiKey: 'secret-key' })
+  const sent: Array<[string, string | null]> = []
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    sent.push([String(input), new Headers(init?.headers).get('authorization')])
+    return Response.json({ data: [{ id: 'm' }] })
+  })
+  for (const action of ['ai-models', 'ai-test']) {
+    await post({ action, baseUrl: 'https://elsewhere.example/v1' })
+    await post({ action })
+  }
+  const keysTo = (host: string) => [
+    ...new Set(sent.filter(([url]) => url.includes(host)).map(([, key]) => key)),
+  ]
+  assert.deepEqual(keysTo('elsewhere.example'), [null])
+  assert.deepEqual(keysTo('saved.example'), ['Bearer secret-key'])
+})
+
+test('Apple Music is connected only once Apple has accepted the tokens', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 401 }))
+  const answer = await post({ action: 'connect-apple', developerToken: 'd', userToken: 'u' })
+  assert.equal(answer.status, 400)
+  assert.equal((await readCredentials()).apple, undefined)
+})
+
+test('the id in a comparison request is never used as a path', async () => {
+  // A file that such a path would reach, with the shape of a memory.
+  await fsp.mkdir(path.join(sandbox, 'bridge'), { recursive: true })
+  await fsp.writeFile(
+    path.join(sandbox, 'outside.json'),
+    JSON.stringify({ source: [track('private')], destination: [], links: {}, verdicts: {} }),
+  )
+  for (const id of [
+    '../outside',
+    '../../outside',
+    '..%2Foutside',
+    '/etc/passwd',
+    'a/../../outside',
+  ]) {
+    const answer = await get(`?compare=${encodeURIComponent(id)}`)
+    assert.ok(!JSON.stringify(answer.body).includes('private'), id)
+    assert.deepEqual(answer.body.rows, [], id)
+  }
 })

@@ -206,6 +206,19 @@ function align(
     const entries = tracks.map((index) => own[index] as number).sort((a, b) => a - b)
     tracks.forEach((index, nth) => (own[index] = entries[nth]))
   }
+  // That may have given the shared entry to a copy of the sharing track
+  // itself. The share stays with the other track, so it follows that track to
+  // the entry it has now.
+  also.forEach((at, index) => {
+    if (at === undefined) return
+    const other = own.findIndex(
+      (place, nth) =>
+        place !== undefined &&
+        destination[place].id === destination[at].id &&
+        source[nth].id !== source[index].id,
+    )
+    if (other >= 0) also[index] = own[other]
+  })
   return { own, also }
 }
 

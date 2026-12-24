@@ -940,3 +940,55 @@ for (const rulesCheck of [true, false])
     )
     await sameAsNextCheck(plan, factory)
   })
+
+// --- Round 15 --------------------------------------------------------------------
+
+for (const [mode, first] of [
+  ['add', true],
+  ['mirror', true],
+  ['add', false],
+  ['mirror', false],
+] as const)
+  test(`a share follows the track it is with, ${first ? "so a replacement of that track's entry holds for the sharing one too" : 'also when it is listed after'} (${mode})`, async () => {
+    const { to, factory } = await start(
+      'apple',
+      [
+        ...(first ? [track('sY', 'Why', { entryId: 'se1' })] : []),
+        track('sA', 'Song', { entryId: 'se2' }),
+        track('sA', 'Song', { entryId: 'se3' }),
+        ...(first ? [] : [track('sY', 'Why', { entryId: 'se1' })]),
+      ],
+      [track('dW', 'Why', { entryId: 'de1' })],
+      {
+        destination: [track('dW', 'Why'), track('dX', 'Why', { album: 'X' }), track('dS', 'Song')],
+      },
+      { auto: 'all', mode },
+    )
+    // The person chooses, for the second track, the recording the first has.
+    let plan = await engine.previewPair('pair', factory)
+    plan = await engine.searchMatch(plan.id, 'sA', undefined, 'Why', factory)
+    plan = await engine.resolveMatch(plan.id, 'sA', 'dW')
+    await engine.applyPlan(plan.id, factory)
+    assert.deepEqual(to.writes, ['add dW'])
+    // Two copies of one track are never compared with one entry.
+    await engine.previewPair('pair', factory)
+    const { rows } = engine.compare(await readMemory('pair'))
+    const entries = rows
+      .filter((row) => row.source?.id === 'sA')
+      .map((row) => row.destination?.entryId)
+    assert.equal(entries.length, 2)
+    assert.equal(new Set(entries).size, 2, entries.join(', '))
+    if (!first) return
+    // Both entries are withdrawn, and the person replaces the first.
+    to.records = to.records.map((item) => ({ ...item, unavailable: true }))
+    to.writes = []
+    plan = await engine.previewPair('pair', factory)
+    const issue = plan.issues!.find((item) => item.entryId === 'de1')!
+    plan = await engine.findReplacements(plan.id, issue.id, factory, 'Why')
+    await engine.repairIssue(plan.id, issue.id, 'dX', factory)
+    const { links } = await readMemory('pair')
+    assert.deepEqual([links.sY, links.sA], ['dX', 'dX'])
+    // The recording the person replaced the first one from is not looked for again.
+    for (let run = 0; run < 3; run++) await engine.runScheduled('pair', factory)
+    assert.ok(!to.writes.some((write) => /^add (dS|dW)/.test(write)), to.writes.join(', '))
+  })

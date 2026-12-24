@@ -766,6 +766,17 @@ const notWaiting = (plan: Plan): string | undefined =>
       : plan.state !== 'pending'
         ? 'These changes are out of date. Call check_sync.'
         : undefined
+/**
+ * The refusal for a plan_id that cannot be used: no plan has it any more,
+ * which every decision and search brings about, or its plan no longer waits.
+ */
+const unusable = async (planId: string): Promise<ToolResult | undefined> => {
+  const plan = (await readStateSettled()).plans.find((item) => item.id === planId)
+  const why = plan
+    ? notWaiting(plan)
+    : 'This plan_id is no longer valid. Call get_decisions for the current one.'
+  return why ? refused(`${why} Nothing was done.`) : undefined
+}
 /** How many additions of `plan` still wait for a person's decision. */
 const undecidedIn = (plan: Plan) => plan.additions.filter((match) => !additionReady(match)).length
 
@@ -1137,7 +1148,7 @@ export async function callTool(
         )
       }
       case 'find_replacements': {
-        const over = searchesUsedUp()
+        const over = searchesUsedUp() || (await unusable(str(args.plan_id)))
         if (over) return over
         return text(
           await afterChange(
@@ -1151,7 +1162,7 @@ export async function callTool(
         )
       }
       case 'search_recordings': {
-        const over = searchesUsedUp()
+        const over = searchesUsedUp() || (await unusable(str(args.plan_id)))
         if (over) return over
         return text(
           await afterChange(
@@ -1235,6 +1246,8 @@ export async function callTool(
             'Not done. Agents are not allowed to make changes. The person can allow it under Settings, Agents, or make this change themselves on the playlist’s page.',
           )
         const planId = str(args.plan_id)
+        const gone = await unusable(planId)
+        if (gone) return gone
         if (name === 'apply_changes') {
           const state = await readStateSettled()
           const plan = state.plans.find((item) => item.id === planId)
@@ -1242,12 +1255,10 @@ export async function callTool(
           // A plan with nothing to write is refused, not answered as applied.
           const why = plan && pair ? describePlan(pair, plan).cannot_apply_because : undefined
           // So is one whose only changes are removals the person has to make.
-          const onlyByHand = plan?.state === 'pending' && plan.blocked && !plan.additions.length
-          // One that no longer waits, or is older than a check may be, is
-          // refused in the words get_decisions has for it.
-          const past =
-            plan &&
-            (plan.state !== 'pending' || Date.now() - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS)
+          const onlyByHand = plan?.blocked && !plan.additions.length
+          // One older than a check may be is refused in the words
+          // get_decisions has for it.
+          const past = plan && Date.now() - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS
           if (why && (why === ONLY_PROBLEMS_LEFT || why === NOTHING_WAITING || onlyByHand || past))
             return refused(`${why} Nothing was done.`)
           // Additions that wait for a decision: the sentence get_decisions
@@ -1256,12 +1267,6 @@ export async function callTool(
             return refused(`${why} Call get_decisions. Nothing was done.`)
           return text(await describeApplied(await applyPlan(planId, services), plan?.pairId))
         }
-        // A plan that no longer waits takes no decision either, and says so
-        // in the words apply_changes has for it. An id that names no plan is
-        // refused by the engine as out of date.
-        const named = (await readStateSettled()).plans.find((item) => item.id === planId)
-        const gone = named && notWaiting(named)
-        if (gone) return refused(`${gone} Nothing was done.`)
         const source = str(args.source_id)
         const issue = str(args.issue_id)
         const target = str(args.target_id)

@@ -99,7 +99,7 @@ function DialogContent({
   /**
    * The field that takes focus when the dialog opens, on a device with a mouse
    * or trackpad. On a touch screen focus stays on the dialog, so the keyboard
-   * does not open over it.
+   * does not open over it. On either, the field is scrolled into view.
    */
   openFocus?: () => HTMLElement | null
 }) {
@@ -119,9 +119,19 @@ function DialogContent({
         // that is one field to type in can name it with `openFocus`.
         onOpenAutoFocus={(event) => {
           event.preventDefault()
-          const field =
-            openFocus && window.matchMedia('(hover: hover)').matches ? openFocus() : null
-          ;(field ?? ref.current)?.focus()
+          const field = openFocus?.()
+          const typed = window.matchMedia('(hover: hover)').matches
+          ;((typed && field) || ref.current)?.focus({ preventScroll: true })
+          // Only the part that scrolls is moved: the body, so that the title
+          // stays in place, or the whole dialog in a short window.
+          if (!field || !ref.current) return
+          const body = field.closest('.dialog-body')
+          const moved = body && body.scrollHeight > body.clientHeight + 1 ? body : ref.current
+          const middle = (element: Element) => {
+            const { top, height } = element.getBoundingClientRect()
+            return top + height / 2
+          }
+          moved.scrollTop += middle(field) - middle(moved)
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
