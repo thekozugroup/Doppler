@@ -10,6 +10,7 @@ import {
   resolveMatch,
   searchMatch,
   skipMatch,
+  type Applied,
   type ProviderFactory,
 } from '../bridge/engine.ts'
 import { explain, Refusal } from '../bridge/errors.ts'
@@ -825,7 +826,9 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
           : writable
             ? undefined
             : plan.blocked && plan.removals.length
-              ? forAgent(plan.blocked)
+              ? emptiedNote(plan)
+                ? 'There is nothing to apply. Read `notes` before anyone removes a track.'
+                : forAgent(plan.blocked)
               : plan.issues?.length
                 ? ONLY_PROBLEMS_LEFT
                 : NOTHING_WAITING),
@@ -959,10 +962,7 @@ async function afterChange(plan: Plan) {
  * Problem tracks stay listed on the plan whether or not changes are left, so
  * they are counted from the state every time.
  */
-export async function describeApplied(
-  result: { added: number; removed: number; left: number },
-  pairId?: string,
-) {
+export async function describeApplied(result: Applied, pairId?: string) {
   const saved = pairId
     ? (await readState()).plans.find((item) => item.pairId === pairId)
     : undefined
@@ -991,7 +991,7 @@ export async function describeApplied(
       : result.left
         ? byHand && byHand === result.left && !problems
           ? 'Ask the person to remove the tracks listed under removals in get_decisions in Apple Music, then call check_sync.'
-          : 'Call get_decisions to see what is still waiting.'
+          : `${result.missed ? `${result.missed} ` : ''}Call get_decisions to see what is still waiting.`
         : problems
           ? `${listed} ${rest ? 'Call get_decisions' : 'Call check_sync'}, then decide keep_entry or replace_entry for each, approved by the person.`
           : undefined,

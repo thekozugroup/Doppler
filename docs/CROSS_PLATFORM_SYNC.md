@@ -440,11 +440,14 @@ check costs YouTube quota only for tracks it has not seen. A first check of a
 long playlist can still exhaust the daily quota (a search costs 100 units of
 the default 10,000); check again the next day and it continues.
 
-Writes happen sequentially, additions before removals. A service failure records
-the completed counts and stops. There is no distributed transaction or rollback
-across the service APIs. Check again after a failure rather than replaying the
-old preview. Concurrent edits during the apply operation cannot be locked at the
-music provider; avoid editing the playlist that is copied to while applying.
+Writes happen sequentially, additions before removals. A recording that the
+service no longer has is left out: its track waits for another recording, the
+other tracks are added, and nothing is removed until it is decided. Any other
+service failure records the completed counts and stops. There is no distributed
+transaction or rollback across the service APIs. Check again after a failure
+rather than replaying the old preview. Concurrent edits during the apply
+operation cannot be locked at the music provider; avoid editing the playlist that
+is copied to while applying.
 
 ## Running and storage
 

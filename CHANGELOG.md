@@ -833,6 +833,11 @@
   names of withdrawn tracks, last over such a reading of either playlist.
 - A recording you chose for a track is no longer replaced with the first search
   result when the playlist loses it or the search is more than a week old.
+- A recording the service no longer has does not stop an apply any more. Its track
+  waits for another recording, and the others are added.
+- Every **Try again** button says that it is loading, and the tracks of a synced
+  playlist load after a retry.
+- A check that finds nothing to do no longer says that both playlists are the same.
 - The page and agents warn before removals when the playlist that is copied from
   had tracks at an earlier check and is empty now.
 - A new Apple Music playlist without tracks can be synced, also when Apple answers

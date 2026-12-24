@@ -3395,6 +3395,20 @@ test('an agent is told when a playlist that is copied to is suddenly empty', asy
   const byHand = listed.find((item) => item.kind === 'removals_by_hand')!
   assert.match(byHand.message, gone)
   assert.match(byHand.next, /^Ask the person whether they emptied the playlist\. Only if/)
+  // Removals by hand beside a problem track.
+  const both = waiting({
+    ...removals,
+    blocked: BLOCKED,
+    issues: [{ id: 'i1', side: 'destination', kind: 'unavailable', position: 0, candidates: [] }],
+  })
+  const mixed = await seen(both)
+  assert.equal(mixed.kind, 'decisions_waiting')
+  assert.match(mixed.message, gone)
+  const { cannot_apply_because } = (await callTool('get_decisions', { pair_id: 'a' }))
+    .structuredContent!
+  assert.match(String(cannot_apply_because), /Read `notes` before anyone removes a track/)
+  // An entry a person replaced is to go all the same.
+  assert.equal(emptiedNote({ ...both, removals: [{ ...song('t1'), replaced: true }] }), '')
   const usual = await seen(waiting({}))
   assert.match(usual.message, /ready to apply/)
   assert.doesNotMatch(usual.message + usual.notes, asked)
@@ -3456,4 +3470,16 @@ test('no tool sends an agent round in a circle for a playlist that is gone', asy
   const failed = issues.find((item) => item.kind === 'sync_check_failed')!
   assert.equal(failed.actor, 'user')
   assert.doesNotMatch(failed.message, /check_sync|Check now/)
+})
+
+test('an agent is told which track an apply had to leave out', async () => {
+  const plan = {
+    ...planOf({ additions: [{ source: { id: '1', title: 'Song', artist: 'A' }, candidates: [] }] }),
+    state: 'pending' as const,
+  }
+  await saveState({ pairs: [pair()], plans: [plan], events: [] })
+  const { describeApplied } = await import('../lib/mcp/tools.ts')
+  const missed = '“Song” was not added, because YouTube Music no longer has it.'
+  const { next } = await describeApplied({ added: 0, removed: 0, left: 1, missed }, 'a')
+  assert.equal(next, `${missed} Call get_decisions to see what is still waiting.`)
 })

@@ -6,7 +6,13 @@ import { blockedIssues, ruleVerdict } from './era.ts'
 import { changedText, formatCount } from '../format.ts'
 import { explain, Refusal } from './errors.ts'
 import { chooseMatch, fingerprint, sameTrack, scoreReplacement } from './matching.ts'
-import { plainTitle, providerFor, QuotaError, type MusicProvider } from './providers.ts'
+import {
+  plainTitle,
+  providerFor,
+  QuotaError,
+  ServiceError,
+  type MusicProvider,
+} from './providers.ts'
 import { DEFAULT_RULES, rulesEmpty, rulesKey, type Rules } from './rules.ts'
 import {
   cleanReplaced,
@@ -26,6 +32,7 @@ import {
   additionReady,
   otherProvider,
   PLAN_MAX_AGE_MS,
+  providerName,
   type BridgeState,
   type CompareRow,
   type Comparison,
@@ -1020,7 +1027,16 @@ export async function analyse(
     replaced: decided.length ? decided : undefined,
     shared: emptied ? old.shared : stillShared.length ? stillShared : undefined,
   }
-  setPicked(memory, old.picked || {})
+  // A choice the playlist shows as withdrawn is over: it cannot be added again.
+  setPicked(
+    memory,
+    Object.fromEntries(
+      Object.entries(old.picked || {}).filter(
+        ([, choice]) =>
+          !destinationTracks.some((track) => track.unavailable && track.id === choice.id),
+      ),
+    ),
+  )
   setBefore(memory, before)
   return { plan, verifierError, memory }
 }
@@ -1823,11 +1839,47 @@ export interface ApplyOptions {
   /** Unattended run: apply only what needs no decision, keep the rest. */
   auto?: boolean
 }
+/** What an apply did. */
+export interface Applied {
+  added: number
+  removed: number
+  /** Changes that still wait. */
+  left: number
+  /** Which tracks were not added because the service no longer has their recording, in a sentence. */
+  missed?: string
+}
+/**
+ * The service no longer has the recording `match` would use. It is not
+ * proposed again: the track waits for another one, and the next check makes
+ * its choice without it.
+ */
+function dropRecording(match: Match, memory: Memory, service: string): void {
+  const { id, title } = match.target as Track
+  const without = (tracks: Track[]) => tracks.filter((track) => track.id !== id)
+  match.candidates = without(match.candidates)
+  match.reason = `${service} no longer has the recording “${title}”`
+  delete match.target
+  delete match.verdict
+  delete match.pickedByModel
+  if (memory.links[match.source.id] === id) delete memory.links[match.source.id]
+  setPicked(memory, memory.picked || {})
+  const saved = memory.searches?.[match.source.id]
+  if (saved) saved.candidates = without(saved.candidates)
+}
+function missedText(missed: Match[], service: string): string | undefined {
+  if (!missed.length) return undefined
+  const names = [...new Set(missed.map((match) => `“${match.source.title}”`))]
+  const shown = names.slice(0, 3).join(', ')
+  const more = names.length > 3 ? ` and ${names.length - 3} more` : ''
+  return names.length === 1
+    ? `${shown} was not added, because ${service} no longer has the recording chosen for it.`
+    : `${shown}${more} were not added, because ${service} no longer has the recordings chosen for them.`
+}
 export async function applyPlan(
   planId: string,
   factory: ProviderFactory = providerFor,
   options: ApplyOptions = {},
-): Promise<{ added: number; removed: number; left: number }> {
+): Promise<Applied> {
   return locked(async () => {
     const state = await readState()
     const plan = state.plans.find((p) => p.id === planId)
@@ -1859,8 +1911,8 @@ export async function applyPlan(
     // on the destination under another name, where it is listed as a removal:
     // "Perfect (Official Lyric Video)" for "Perfect". An unattended run
     // therefore removes nothing until every addition of the check is made.
-    const held = options.auto && additions.length < plan.additions.length ? allowed.length : 0
-    const removals = held ? [] : allowed
+    let held = options.auto && additions.length < plan.additions.length ? allowed.length : 0
+    let removals = held ? [] : allowed
     if (!additions.length && !removals.length) {
       if (options.auto && noteNothingApplied(state, pair, plan, held, refused))
         await saveState(state)
@@ -1894,12 +1946,30 @@ export async function applyPlan(
       noteEmpty(noted, [], additions, 0)
       await saveMemory(pair.id, noted)
     }
+    const service = providerName(otherProvider(pair.source))
+    /** Additions that were made, and those whose recording the service no longer has. */
+    const made: Match[] = []
+    const missed: Match[] = []
     let added = 0
     let removed = 0
     try {
       // Add first. An unavailable recording can never cause a destructive removal.
       for (const match of additions) {
-        await destination.add(pair.destinationId, match.target as Track)
+        try {
+          // A further copy of a recording that was not found is not tried.
+          if (missed.some((item) => item.target?.id === match.target?.id)) {
+            missed.push(match)
+            continue
+          }
+          await destination.add(pair.destinationId, match.target as Track)
+        } catch (error) {
+          // The playlist was read a moment ago, so it is the recording that is
+          // not found. The other tracks do not wait for it.
+          if (!(error instanceof ServiceError) || error.status !== 404) throw error
+          missed.push(match)
+          continue
+        }
+        made.push(match)
         memory.links[match.source.id] = (match.target as Track).id
         // The track has an entry of its own now. A second copy of a sharing
         // track was added for itself: the first one still shares.
@@ -1908,11 +1978,17 @@ export async function applyPlan(
         if (copies < 2 && shared.delete(match.source.id)) setShared(memory, shared)
         added++
       }
+      // As for an addition that waits: its counterpart may be among the removals.
+      if (missed.length) {
+        held ||= removals.length
+        removals = []
+        for (const match of missed) dropRecording(match, memory, service)
+      }
       for (const track of removals) {
         await destination.remove(pair.destinationId, track)
         removed++
       }
-      plan.additions = plan.additions.filter((match) => !additions.includes(match))
+      plan.additions = plan.additions.filter((match) => !made.includes(match))
       plan.removals = plan.removals.filter((track) => !removals.includes(track))
       pair.syncedAt = new Date().toISOString()
       delete pair.error
@@ -1951,7 +2027,7 @@ export async function applyPlan(
           } else delete removal.position
         }
       }
-      noteEmpty(memory, had, additions.slice(0, added), removed)
+      noteEmpty(memory, had, made, removed)
       // Problem tracks nobody has decided on keep the check open too: calling
       // it applied would take them off every list until the next check.
       const problems = plan.issues?.length || 0
@@ -1970,6 +2046,7 @@ export async function applyPlan(
         ].filter(Boolean)
         plan.error = `${changedText(added, removed)}, but the playlist could not be read again afterwards. ${rest.join(' and ')} still ${left + problems === 1 ? 'waits' : 'wait'}. Select Check now.`
       } else plan.state = 'applied'
+      const missedNote = missedText(missed, service)
       // What is left is counted the way the page counts it.
       const decide =
         plan.additions.filter((match) => !additionReady(match)).length + (plan.issues?.length || 0)
@@ -1991,7 +2068,10 @@ export async function applyPlan(
         state,
         pair,
         [
-          `${changedText(added, removed, Boolean(options.auto))}.`,
+          added + removed || !missedNote
+            ? `${changedText(added, removed, Boolean(options.auto))}.`
+            : '',
+          missedNote,
           held
             ? `${formatCount(held, 'removal')} ${held === 1 ? 'waits' : 'wait'} until every track to add is decided, because a track to remove may be the recording one of them needs.`
             : '',
@@ -2003,22 +2083,22 @@ export async function applyPlan(
         ]
           .filter(Boolean)
           .join(' '),
-        plan.state === 'failed' ? 'error' : 'success',
+        plan.state === 'failed' || missedNote ? 'error' : 'success',
       )
-      return { added, removed, left }
+      return { added, removed, left, ...(missedNote && { missed: missedNote }) }
     } catch (error) {
-      noteEmpty(memory, lastHeld(memory, 'destination'), additions.slice(0, added), removed)
+      noteEmpty(memory, lastHeld(memory, 'destination'), made, removed)
       plan.state = 'failed'
       const reason = explain(error, 'The service stopped answering.')
       // Most reasons already end by saying to check again.
       const next = reason.includes('Check now')
         ? ''
         : ' Select Check now to see the remaining changes.'
-      const made =
+      const done =
         added + removed
           ? `${changedText(added, removed)}, then stopped.`
           : 'Stopped at the first change.'
-      plan.error = `${made} ${reason}${next}`
+      plan.error = `${done} ${reason}${next}`
       pair.error = plan.error
       log(state, pair, plan.error, 'error')
       throw new Error(plan.error)

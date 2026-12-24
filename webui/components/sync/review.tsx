@@ -847,7 +847,7 @@ export function Review({
             not empty it, look at it there before you apply: its tracks could be added twice.
           </p>
         ) : null}
-        {plan.sourceEmptied && plan.removals.length > 0 ? (
+        {plan.sourceEmptied && plan.removals.some((track) => !track.replaced) ? (
           <p className="inline-note">
             This playlist had tracks on <span translate="no">{source}</span> at an earlier check and
             is empty now. If you did not empty it, look at it there before you remove anything, then

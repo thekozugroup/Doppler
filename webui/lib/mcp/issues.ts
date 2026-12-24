@@ -258,7 +258,8 @@ export function emptiedNote(plan?: Plan): string {
   if (plan?.state !== 'pending') return ''
   if (plan.emptied && plan.additions.length)
     return 'The playlist that is copied to had tracks at an earlier check and reads as empty now, so nothing is added automatically. Ask the person whether they emptied it. If they did not, do not apply, because its tracks could be added twice; call check_sync later.'
-  if (plan.sourceEmptied && plan.removals.length)
+  // An entry a person replaced is to go whatever the other playlist holds.
+  if (plan.sourceEmptied && plan.removals.some((track) => !track.replaced))
     return 'The playlist that is copied from had tracks at an earlier check and reads as empty now. Ask the person whether they emptied it. If they did not, the tracks listed for removal should stay: do not apply, and call check_sync later.'
   return ''
 }
@@ -419,7 +420,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         actor: 'user',
         ...about,
         message: problemsOnly(plan)
-          ? `In “${pair.name}”, ${reviewSummary(plan)}.`
+          ? `In “${pair.name}”, ${reviewSummary(plan)}.${emptied}`
           : `“${pair.name}” has ${reviewSummary(plan)}.${emptied}`,
         next: `${aged ? 'These were checked more than 30 minutes ago: call check_sync first. Then show' : 'Show'} the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide${needsSwitch}.`,
       })

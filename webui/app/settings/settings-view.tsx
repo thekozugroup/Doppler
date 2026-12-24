@@ -13,7 +13,7 @@ import {
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { Check } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
-import { Button } from '@/components/ui/button'
+import { TryAgain } from '@/components/try-again'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -26,7 +26,6 @@ import {
 } from '@/components/setting-row'
 import { api, type Settings, errorMessage, actionError, outcomeUnknown } from '@/lib/api'
 import { formatInterval } from '@/lib/format'
-import { restoreLostFocus } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 
 const CODECS = [
@@ -387,18 +386,15 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
             <Reason>{loadError}</Reason> Nothing has been changed.
           </p>
           {/* Asks again for everything the page reads, so this is the one button. */}
-          <Button
-            variant="secondary"
-            onClick={() =>
-              void Promise.allSettled([
+          <TryAgain
+            load={() =>
+              Promise.allSettled([
                 load(),
                 bridge.error ? refreshBridge() : null,
                 agents.loadError ? agents.load() : null,
-              ]).then(restoreLostFocus)
+              ])
             }
-          >
-            Try again
-          </Button>
+          />
         </div>
         <StatusGroup signedIn={signedIn} />
         {/* While the error above shows, a group that could not be read either does not repeat it. */}
