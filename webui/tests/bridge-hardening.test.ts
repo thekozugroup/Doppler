@@ -503,7 +503,10 @@ test('a replacement on a service that cannot remove says so, with the new previe
   const memory = await readMemory(pair.id)
   assert.equal(memory.links.a2, 'ya')
   assert.deepEqual(
-    memory.replaced?.map(({ at, ...record }) => [record, Number.isFinite(Date.parse(at || ''))]),
+    memory.replaced?.map(({ at, recording: _name, ...record }) => [
+      record,
+      Number.isFinite(Date.parse(at || '')),
+    ]),
     [[{ side: 'source', entryId: 'e1', id: 'a', by: 'a2' }, true]],
   )
   await assert.rejects(
@@ -570,7 +573,7 @@ test('where the old entry cannot be removed, it becomes a removal to make by han
     const memory = await readMemory(pair.id)
     assert.equal(memory.links.ya, 'a2')
     assert.deepEqual(
-      memory.replaced?.map(({ at: _at, ...record }) => record),
+      memory.replaced?.map(({ at: _at, recording: _name, ...record }) => record),
       [{ side: 'destination', entryId: 'd1', id: 'a', by: 'a2' }],
     )
     // The removal says why it is listed and where the track is.
@@ -639,7 +642,7 @@ test('a replacement that is already in the playlist is used, not added again (Ap
     const memory = await readMemory(pair.id)
     assert.equal(memory.links.ya, 'a2')
     assert.deepEqual(
-      memory.replaced?.map(({ at: _at, ...record }) => record),
+      memory.replaced?.map(({ at: _at, recording: _name, ...record }) => record),
       [{ side: 'destination', entryId: 'd1', id: 'a', by: 'a2' }],
     )
     assert.equal(
@@ -2871,7 +2874,7 @@ const toAppleFrom = (source: Fake, destination: Fake) => async (provider: string
   provider === 'youtube' ? source : appleLike(destination)
 const messages = async () => (await readState()).events.map((event) => event.message)
 const replacedIn = async () =>
-  (await readMemory(pair.id)).replaced?.map(({ at: _at, ...record }) => record)
+  (await readMemory(pair.id)).replaced?.map(({ at: _at, recording: _name, ...record }) => record)
 const ids = (tracks: Track[] | undefined) => (tracks || []).map((item) => item.id)
 
 test('two problem tracks that share one replacement: the second uses the entry the first added', async () => {
