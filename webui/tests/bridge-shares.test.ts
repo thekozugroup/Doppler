@@ -1443,3 +1443,66 @@ test('a late track keeps an entry of its own beside one another track has', asyn
   await replaceLive(factory, 'sc', 'se2')
   assert.deepEqual((await savedPlan()).removals, [])
 })
+
+test('a recording chosen long after a late reading is still one to add', async (t) => {
+  const { to, factory } = await start(
+    'apple',
+    [
+      track('s1', 'Alpha', { entryId: 'se1', ...alpha }),
+      track('s2', 'Alpha (Unplugged)', { entryId: 'se2' }),
+    ],
+    [liveAlpha],
+    { destination: [...releases, liveAlpha] },
+  )
+  await saveMemory('pair', { ...(await readMemory('pair')), links: { s1: 'dx' } })
+  await engine.previewPair('pair', factory)
+  // The new recording is listed, and so is the old one.
+  lateReadings(to, 'additions')
+  await replaceLive(factory, 'dc')
+  await engine.previewPair('pair', factory)
+  // The search for the second track found the live recording.
+  const state = await readState()
+  state.plans.at(-1)!.additions[0].candidates = [liveAlpha]
+  await saveState(state)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 11 * 60_000 })
+  await engine.resolveMatch((await savedPlan()).id, 's2', 'dx')
+  assert.deepEqual(
+    (await savedPlan()).additions.map((match) => [match.source.id, match.target?.id]),
+    [['s2', 'dx']],
+  )
+  assert.equal((await readMemory('pair')).shared, undefined)
+})
+
+for (const [leading, listed, count] of [
+  ['youtube', 'nothing', 4],
+  ['youtube', 'additions', 4],
+  // Apple Music keeps the old entry until a person removes it.
+  ['apple', 'nothing', 5],
+  ['apple', 'additions', 5],
+] as const)
+  test(`the number of tracks is right during a late reading (${leading}, ${listed} listed)`, async () => {
+    const { from, replaceSong } = await fourSongs('source', leading)
+    lateReadings(from, listed)
+    await replaceSong(0)
+    assert.equal(from.records.length, count)
+    assert.equal((await readState()).pairs[0].trackCount, count)
+  })
+
+test('after an apply the comparison is as new as the apply', async () => {
+  const { factory } = await start('apple', [track('s1', 'Beta', { entryId: 'se1' })], [], {
+    destination: [track('db', 'Beta')],
+  })
+  const plan = await engine.previewPair('pair', factory)
+  await new Promise((done) => setTimeout(done, 5))
+  await engine.applyPlan(plan.id, factory)
+  const pair = (await readState()).pairs[0]
+  assert.notEqual(pair.syncedAt, plan.createdAt)
+  assert.equal(engine.compare(await readMemory('pair')).checkedAt, pair.syncedAt)
+})
+
+test('a late replacement on the playlist copied to does not change the number of tracks', async () => {
+  const { to, replaceSong } = await fourSongs('destination', 'apple')
+  lateReadings(to, 'nothing')
+  await replaceSong(0)
+  assert.equal((await readState()).pairs[0].trackCount, 4)
+})
