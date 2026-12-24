@@ -277,7 +277,11 @@ export function normalizeSettings(input: unknown): SettingsV2 {
   if (has('lyricsFormat'))
     out.lyricsFormat = normalizeLyricsFormat(data.lyricsFormat, out.lyricsFormat)
   if (has('coverSize')) out.coverSize = asInt(data.coverSize, out.coverSize, 64, 10000)
-  if (has('truncate')) out.truncate = asInt(data.truncate, out.truncate ?? 0, 20, 255)
+  if (has('truncate')) {
+    // 0 is no limit, as the downloader reads it.
+    const limit = asInt(data.truncate, out.truncate ?? 0, undefined, 255)
+    out.truncate = limit > 0 ? Math.max(limit, 20) : null
+  }
   if (has('concurrency')) out.concurrency = asInt(data.concurrency, out.concurrency, 1, 8)
   if (has('autoUpdateInterval')) {
     out.autoUpdateInterval = asInt(

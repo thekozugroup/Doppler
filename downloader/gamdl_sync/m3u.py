@@ -112,26 +112,40 @@ def _keep_failed(
     only not reached this time. gamdl names it by its title.
     """
     slots = slots + [""] * (max(failed) - len(slots))
-    used = {str(_resolve(raw, resolve_base, output_root)[0]) for raw in slots if raw}
-    old: list[tuple[str, str]] = []
+    # gamdl writes a track's line before it downloads the track, so a line can
+    # name a file that never came.
+    used: set[str] = set()
+    gone: dict[int, str] = {}
+    for place, raw in enumerate(slots):
+        if not raw:
+            continue
+        path, exists = _resolve(raw, resolve_base, output_root)
+        if exists:
+            used.add(str(path))
+        elif place + 1 in failed:
+            gone[place] = raw
+            slots[place] = ""
+    old: list[tuple[str, str, str]] = []
     for raw in read_entries(previous):
         path, _ = _resolve(raw, m3u_dir, output_root)
         if str(path) not in used:
-            old.append((str(path), _tags_for(path, tag_cache)[1]))
+            # The file's name says the title too, after the track number. The
+            # tag can have been edited since.
+            named = _plain(path.stem).lstrip("0123456789")
+            old.append((str(path), _plain(_tags_for(path, tag_cache)[1]), named))
     for place, title in sorted(failed.items()):
         wanted = _plain(title)
         if not wanted or slots[place - 1]:
             continue
-        for item in old:
-            path, tagged = item
-            # Without a tag the file's name says it, after the track number.
-            if _plain(tagged) == wanted or (
-                not tagged
-                and _plain(Path(path).stem).lstrip("0123456789") == wanted.lstrip("0123456789")
-            ):
-                slots[place - 1] = path
-                old.remove(item)
-                break
+        found = next((item for item in old if item[1] == wanted), None) or next(
+            (item for item in old if item[2] == wanted.lstrip("0123456789")), None
+        )
+        if found:
+            slots[place - 1] = found[0]
+            old.remove(found)
+    # Without an earlier file the line stays, for a file that lists all tracks.
+    for place, raw in gone.items():
+        slots[place] = slots[place] or raw
     return slots
 
 

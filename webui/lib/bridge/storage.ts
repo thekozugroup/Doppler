@@ -426,16 +426,25 @@ export async function runningCheck(): Promise<string | undefined> {
 export async function locked<T>(fn: () => Promise<T>, checking?: string): Promise<T> {
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
   // Refused before anything ran, so nothing was written.
-  const busy = () => new Refusal('Another check or change is still running. Try again in a moment.')
+  const busy = async () => {
+    const id = await runningCheck()
+    const name =
+      id && (await readState().catch(() => null))?.pairs.find((pair) => pair.id === id)?.name
+    return new Refusal(
+      name
+        ? `“${name}” is being checked. Try again when the check is finished.`
+        : 'Another check or change is still running. Try again in a moment.',
+    )
+  }
   try {
     await fs.mkdir(LOCK_DIR)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    if (!(await reclaim())) throw busy()
+    if (!(await reclaim())) throw await busy()
     try {
       await fs.mkdir(LOCK_DIR)
     } catch (again) {
-      if ((again as NodeJS.ErrnoException).code === 'EEXIST') throw busy()
+      if ((again as NodeJS.ErrnoException).code === 'EEXIST') throw await busy()
       throw again
     }
   }

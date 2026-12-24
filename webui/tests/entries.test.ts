@@ -171,6 +171,15 @@ test('a playlist is counted exactly when its status is a warning or a failure', 
     label: 'Some tracks failed',
     attention: true,
   })
+  // On a sync's page the status leads to the section about the download.
+  const synced = entryStatus(
+    buildEntries(
+      [playlist(URL_ONE, { status: 'partial', lastError: 'x' })],
+      [pair({ id: 'a', downloadUrl: URL_ONE })],
+      [],
+    )[0],
+  )
+  assert.deepEqual([synced.label, synced.about], ['Some downloads failed', 'download'])
   const running = (current: number, total: number) =>
     entryStatus(
       buildEntries(
@@ -439,14 +448,27 @@ test('a download that was cut short is not said to be the first', () => {
   assert.equal(idleLabel({ lastDownloaded: null }), 'Waiting for first download')
 })
 
-test('a running check is named where nothing waits, and hides nothing that does', () => {
+test('a running check is always shown, and the playlist stays among those that wait', () => {
   const label = (found: Partial<Pair>, plans: Plan[] = []) =>
     entryStatus(buildEntries([], [pair(found)], plans, 'a')[0])
   const checking = { tone: 'status-busy', label: 'Checking…', attention: false }
   assert.deepEqual(label({ id: 'a', checkedAt: undefined }), checking)
   assert.deepEqual(label({ id: 'a', stale: 'rules' }), checking)
   assert.deepEqual(label({ id: 'a' }), checking)
-  assert.equal(label({ id: 'a', error: 'Session expired.' }).label, 'Last check failed')
+  // A failed check that is tried again.
+  assert.deepEqual(label({ id: 'a', error: 'Session expired.' }), { ...checking, attention: true })
+  const changes = {
+    id: 'p',
+    pairId: 'a',
+    state: 'pending',
+    createdAt: new Date().toISOString(),
+    additions: [{ id: '1', track: { title: 'Song' }, state: 'ready' }],
+    removals: [],
+    unmatchedDestination: [],
+  } as unknown as Plan
+  const waiting = label({ id: 'a' }, [changes])
+  assert.match(waiting.label, /^.+ · checking…$/)
+  assert.deepEqual([waiting.tone, waiting.attention], ['status-warn', true])
   assert.equal(label({ id: 'b' }).label, 'In sync')
 })
 

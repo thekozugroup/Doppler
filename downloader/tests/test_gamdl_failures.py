@@ -18,6 +18,7 @@ import threading
 import time
 import tomllib
 import urllib.error
+import zlib
 from pathlib import Path
 
 import pytest
@@ -25,8 +26,17 @@ import pytest
 from gamdl_sync import daemon as module
 from gamdl_sync import navidrome, updater
 from gamdl_sync.__main__ import main
-from gamdl_sync.config import Settings
-from gamdl_sync.daemon import NO_KEY, NO_TOOL, UNUSABLE_GAMDL, Daemon, Paths, _explain
+from gamdl_sync.config import SONG_CODEC_PRIORITIES, Settings
+from gamdl_sync.daemon import (
+    DISK_FULL,
+    NO_KEY,
+    NO_TOOL,
+    NOT_ALLOWED,
+    UNUSABLE_GAMDL,
+    Daemon,
+    Paths,
+    _explain,
+)
 from gamdl_sync.gamdl_output import RunReport
 from gamdl_sync.gamdl_runner import (
     GAMDL_REQUIREMENT,
@@ -965,3 +975,228 @@ def test_a_run_ended_with_the_container_does_not_count_as_a_download(tmp_path: P
     assert "lastDownloaded" not in store.read()[ROCK]
     store.mark_finished(ROCK, "complete")
     assert "lastDownloaded" in store.read()[ROCK]
+
+
+def replay_moved(name: str) -> str:
+    """The same, after a change of the folder pattern: each line names a new file."""
+    return replay(name, *(f"new/Song {number}.m4a" for number in range(1, 6)))
+
+
+@pytest.mark.parametrize("name", ["refused_all", "tool_failed", "no_tool"])
+def test_a_line_for_a_file_that_never_came_is_not_a_track(daemon, tool, library, name: str):
+    # gamdl writes the line first and downloads after that.
+    songs, published = library
+    tool(replay_moved(name))
+    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert (outcome.status, outcome.available) == ("failed", 5)
+    assert entries(published) == songs
+
+
+def test_a_track_that_came_replaces_the_old_file(daemon, tool, library, tmp_path: Path):
+    songs, published = library
+    (tmp_path / "music" / "new").mkdir()
+    for number in (1, 2):
+        (tmp_path / "music" / "new" / f"Song {number}.m4a").write_text("x")
+    tool(replay_moved("refused_after_two"))
+    daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert entries(published) == ["new/Song 1.m4a", "new/Song 2.m4a", *songs[2:]]
+
+
+def test_a_track_with_an_edited_title_keeps_its_place(daemon, tool, library, monkeypatch):
+    songs, published = library
+    monkeypatch.setattr(
+        "gamdl_sync.m3u._tags_for", lambda path, _cache: (1, f"{path.stem[3:]} (Remastered)", "")
+    )
+    tool(replay("refused_after_two", *songs[:2]))
+    daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert entries(published) == songs
+
+
+def test_a_run_stopped_early_leaves_a_longer_file(daemon, tool, library):
+    songs, published = library
+    tool(replay("ok", *songs[:2]).replace("sys.exit(0)", "time.sleep(30)"))
+    threading.Timer(1, daemon.stop_event.set).start()
+    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert (outcome.status, outcome.error, outcome.available) == ("idle", "", 5)
+    assert entries(published) == songs
+
+
+@pytest.fixture
+def renamed(daemon, library):
+    """The published playlist, which is called Rock 2 from now on."""
+    songs, published = library
+    daemon.names.set_name(ROCK, "Rock 2")
+    daemon.status.mark_finished(ROCK, "complete", playlist_file=str(published))
+    return songs, published, published.with_name("Rock 2.m3u8")
+
+
+@pytest.mark.parametrize("name", ["401", "offline", "refused_after_two", "refused_all"])
+def test_a_rename_and_a_failure_together_lose_nothing(daemon, tool, renamed, name: str):
+    songs, published, target = renamed
+    tool(replay(name, *(songs[:2] if name == "refused_after_two" else ())))
+    daemon._run_cycle(daemon.settings, [ROCK])
+    assert entries(target) == songs
+    assert "#PLAYLIST:Rock 2" in target.read_text(encoding="utf-8")
+    assert not published.exists()
+    assert not (published.parent / ".trash").exists()
+    status = daemon.status.read()[ROCK]
+    assert (status["playlistFile"], status["songCount"]) == (str(target), 5)
+
+
+def test_a_renamed_playlist_that_is_not_checked_keeps_its_file(daemon, tool, renamed):
+    songs, _, target = renamed
+    tool(replay("ok"))
+    daemon._run_cycle(daemon.settings, [ROCK, JAZZ], [JAZZ])
+    assert entries(target) == songs
+
+
+def test_a_rename_that_is_refused_keeps_the_old_file(daemon, tool, renamed, monkeypatch):
+    songs, published, _ = renamed
+
+    def refuse(*_args, **_options):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(module, "atomic_write_text", refuse)
+    tool(replay("404"))
+    daemon._run_cycle(daemon.settings, [ROCK])
+    assert entries(published) == songs
+
+
+def test_two_playlists_can_swap_names(daemon, tool, library):
+    songs, published = library
+    other = published.with_name("Jazz.m3u8")
+    other.write_text(f"#EXTM3U\n../{songs[0]}\n")
+    for url, name, path in ((ROCK, "Jazz", published), (JAZZ, "Rock", other)):
+        daemon.names.set_name(url, name)
+        daemon.status.mark_finished(url, "complete", playlist_file=str(path))
+    tool(replay("401"))
+    daemon._run_cycle(daemon.settings, [ROCK, JAZZ])
+    assert (entries(published), entries(other)) == (songs[:1], songs)
+
+
+def test_a_file_in_the_way_of_a_rename_goes_to_the_trash(daemon, tool, renamed):
+    songs, _, target = renamed
+    target.write_text("#EXTM3U\n../kept by hand.m4a\n")
+    tool(replay("401"))
+    daemon._run_cycle(daemon.settings, [ROCK])
+    assert entries(target) == songs
+    assert entries(target.parent / ".trash" / target.name) == ["kept by hand.m4a"]
+
+
+def test_a_new_playlist_folder_gets_the_published_playlists(daemon, tool, renamed, tmp_path: Path):
+    songs, published, _ = renamed
+    folder = tmp_path / "elsewhere"
+    settings = dataclasses.replace(daemon.settings, playlist_m3u_dir=str(folder))
+    tool(replay("401"))
+    daemon._run_cycle(settings, [ROCK])
+    assert read_entries(folder / "Rock 2.m3u8") == [f"../music/{song}" for song in songs]
+    # What is in the old folder is not touched.
+    assert published.exists()
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected"),
+    [
+        ("OSError: [Errno 28] No space left on device: '/data/music/x.m4a'", DISK_FULL),
+        ("PermissionError: [Errno 13] Permission denied: '/data/music/x.m4a'", NOT_ALLOWED),
+        ("OSError: [Errno 30] Read-only file system: '/data/music'", NOT_ALLOWED),
+        ("PermissionError: [Errno 13] Permission denied: '/usr/local/bin/N_m3u8DL-RE'", NO_TOOL),
+    ],
+)
+def test_a_reason_at_the_machine_is_named(daemon, tool, library, raised: str, expected: str):
+    tool(
+        started(1, "Song 1")
+        + "print('Traceback (most recent call last):\\n  File \"x\", line 1')\n"
+        + f"print({raised!r})\n"
+        + say("ERROR", "Track   1/-  ", 'Error downloading "Song 1"')
+    )
+    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert outcome.error == f"1 of 1 track failed. {expected}"
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "Media is not streamable: 1",
+        "Requested format is not available: 1 (codec: alac)",
+        "Decryption is not available: 1",
+    ],
+)
+def test_each_way_apple_does_not_offer_a_track(daemon, tool, reason: str):
+    skip = say("WARNING", "Track   1/-  ", f'Skipping "Song": {reason}')
+    tool(started(1, "Song") + skip)
+    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert (outcome.status, outcome.missing) == ("partial", 1)
+
+
+def test_the_reason_can_be_that_of_the_last_track(daemon, tool, library):
+    # gamdl ended without a word of its own after a track that failed.
+    tool(replay("refused_all", code=1))
+    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert "refused the request (403)" in outcome.error
+
+
+def test_the_log_has_the_exception_that_ended_gamdl(daemon, tool, library, caplog):
+    tool(replay("not_signed_in", code=1))
+    with caplog.at_level("INFO"):
+        daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert any('"media-user-token" cookie not found' in r.getMessage() for r in caplog.records)
+
+
+def test_only_a_failed_playlist_has_a_time_of_failure(tmp_path: Path):
+    store = StatusStore(tmp_path / "status.json")
+    store.mark_finished(ROCK, "partial")
+    assert "failedAt" not in store.read()[ROCK]
+
+
+@pytest.mark.parametrize(
+    "error", [EOFError("ended early"), zlib.error("bad data"), http.client.IncompleteRead(b"x")]
+)
+def test_a_cut_off_archive_is_an_update_that_failed(tmp_path: Path, monkeypatch, error):
+    def cut(*_args):
+        raise error
+
+    monkeypatch.setattr(updater, "_download", lambda *_: None)
+    monkeypatch.setattr(updater, "_safe_extract", cut)
+    monkeypatch.setattr(Updater, "_latest_nm3u8dlre_url", lambda _self: "https://example.test/x")
+    monkeypatch.setattr(Updater, "_update_gamdl", lambda _self, _outcome: None)
+    subject = Updater(nm3u8dlre_path=tmp_path / "n", state_path=tmp_path / "state.json")
+    assert "download failed" in subject.run(update_gamdl=True).errors[0]
+    assert not subject.due()
+
+
+def test_a_file_that_lists_all_tracks_keeps_the_line_of_a_failed_one(daemon, tool):
+    settings = dataclasses.replace(daemon.settings, prune_playlist_entries=False)
+    tool(replay_moved("refused_all"))
+    outcome = daemon.sync_one(settings, ROCK, "Rock", "Rock")
+    assert (outcome.status, outcome.available) == ("failed", 0)
+    assert len(entries(Path(outcome.playlist_file))) == 5
+
+
+def test_a_renamed_file_is_known_by_its_title_tag(daemon, tool, library, monkeypatch):
+    songs, published = library
+    for number, song in enumerate(songs, 1):
+        (published.parent.parent / song).rename(published.parent.parent / f"{number}.m4a")
+    names = [f"{number}.m4a" for number in range(1, 6)]
+    published.write_text("#EXTM3U\n" + "".join(f"../{name}\n" for name in names))
+    monkeypatch.setattr(
+        "gamdl_sync.m3u._tags_for", lambda path, _cache: (1, f"Song {path.stem}", "")
+    )
+    tool(replay("refused_after_two", *names[:2]))
+    daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert entries(published) == names
+
+
+def test_a_playlist_without_tracks_and_one_without_a_file(daemon, tool):
+    tool("print('[INFO     12:00:00] Finished with 0 error(s)')")
+    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert (outcome.status, outcome.error) == ("failed", "Apple lists no tracks in this playlist.")
+    tool(replay("ok"))
+    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert outcome.status == "failed"
+    assert "no playlist file was written" in outcome.error
+
+
+def test_atmos_does_not_fall_back_to_what_apple_refuses():
+    # gamdl takes the first quality that is listed, and lossless is listed.
+    assert "alac" not in SONG_CODEC_PRIORITIES["atmos"].split(",")

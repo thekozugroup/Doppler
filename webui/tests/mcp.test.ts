@@ -29,7 +29,7 @@ const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gamdl-mcp-'))
 process.env.CONFIG_DIR = directory
 const { callTool, describePlan, listStatus, mergeRules, TOOLS, INSTRUCTIONS } =
   await import('../lib/mcp/tools.ts')
-const { readMemory, readRules, readState, saveRules, saveState } =
+const { locked, readMemory, readRules, readState, saveRules, saveState } =
   await import('../lib/bridge/storage.ts')
 const { saveMcpConfig } = await import('../lib/mcp/config.ts')
 after(() => fs.rm(directory, { recursive: true, force: true }))
@@ -180,6 +180,7 @@ test('every sentence of the downloader is given to who can act on it', async () 
   ).replace(/"\s*\n\s*"/g, '')
   const again = /^Call check_downloads for this url to try again/
   const wait = /^Wait an hour, then call/
+  const why = /^Call read_log with the name of the playlist/
   const cookies = /^Ask the person to upload a new cookies/
   const pass = /^Pass this on to the person/
   const sentences: [string, 'agent' | 'user', RegExp][] = [
@@ -195,10 +196,11 @@ test('every sentence of the downloader is given to who can act on it', async () 
     ['The downloader is not allowed to write to the music or playlist folder.', 'user', pass],
     ['A folder the downloader needs does not exist.', 'user', pass],
     ['The disk is full.', 'user', pass],
-    ['The download stopped with an error.', 'agent', again],
+    ['The download stopped with an error.', 'agent', why],
+    ['Apple lists no tracks in this playlist.', 'user', pass],
     ['Apple Music could not be reached.', 'agent', again],
     ['Apple Music answered with a server error.', 'agent', again],
-    ['The download stopped with an unexpected error.', 'agent', again],
+    ['The download stopped with an unexpected error.', 'agent', why],
     ['The download finished, but no playlist file was written.', 'agent', again],
   ]
   const found = [...source.matchAll(/"([^"\n]{12,})"/g)]
@@ -231,6 +233,13 @@ test('a download that was cut short says why, and not that tracks are missing at
     ['download_failed', 'warning', 'user'],
   )
   assert.match(issue.message, /is incomplete: The Apple Music cookies/)
+  assert.match(issue.message, / Apple Music does not offer 3 more\.$/)
+  // The count of tracks is not the code of an answer.
+  const reason = (text: string) =>
+    findIssues({ ...healthy, playlists: [playlist({ status: 'partial', lastError: text })] })[0]
+  assert.equal(reason('2 of 403 tracks failed. Apple Music could not be reached.').actor, 'agent')
+  assert.match(reason('1 of 429 tracks failed. N_m3u8DL-RE failed.').next, /^Pass this on/)
+  assert.match(reason('5 of 5 tracks failed. The activity log says why.').next, /^Call read_log/)
   assert.deepEqual(
     kinds({ ...healthy, playlists: [playlist({ ...cut, missingCount: 0, lastError })] }),
     ['download_failed/user'],
@@ -845,6 +854,32 @@ test('get_status counts playlists as list_playlists lists them, and gives no sta
   assert.equal(alive.downloader.state, 'syncing')
   await fs.rm(path.join(directory, 'playlists.txt'))
   await fs.rm(path.join(directory, '.downloader-heartbeat'))
+})
+
+test('a running check is told by get_status, list_playlists and the refusal of anything else', async () => {
+  await saveState({
+    pairs: [pair({ id: 'a', name: 'Mix', error: 'No answer.' }), pair({ id: 'b', name: 'Other' })],
+    plans: [],
+    events: [],
+  })
+  const read = async (name: string) => JSON.parse((await callTool(name, {})).content[0].text)
+  assert.equal((await read('get_status')).check_running_for, null)
+  await locked(async () => {
+    const status = await read('get_status')
+    assert.equal(status.check_running_for, 'a')
+    const issue = status.issues.find((item: { pair_id?: string }) => item.pair_id === 'a')
+    assert.match(issue.next, /^A check of this playlist is running\. Call get_status again/)
+    const { playlists } = await read('list_playlists')
+    assert.deepEqual(
+      playlists.map((item: Record<string, unknown>) => [item.status, item.check_running]),
+      [
+        ['Checking…', true],
+        ['Not checked yet', undefined],
+      ],
+    )
+    const refused = await callTool('check_sync', { pair_id: 'b' })
+    assert.match(refused.content[0].text, /^“Mix” is being checked\. Try again when the check/)
+  }, 'a')
 })
 
 test('search_service is not called read-only, since it spends allowance', () => {

@@ -21,6 +21,7 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -226,7 +227,14 @@ class Updater:
             try:
                 _download(url, archive)
                 _safe_extract(archive, tmp)
-            except (http.client.HTTPException, OSError, tarfile.TarError, ValueError) as exc:
+            except (
+                http.client.HTTPException,
+                EOFError,
+                OSError,
+                ValueError,
+                tarfile.TarError,
+                zlib.error,
+            ) as exc:
                 outcome.errors.append(f"N_m3u8DL-RE download failed: {exc}")
                 return
 

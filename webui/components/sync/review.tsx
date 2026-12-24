@@ -1006,18 +1006,20 @@ export function Review({
               ? `Reconnect ${reconnect} to check or apply.`
               : recheckNote
                 ? recheckNote
-                : undecided > 0
-                  ? `Decide on the ${undecided === 1 ? 'track' : `${undecided} tracks`} under “Add to ${destination}” before applying.`
-                  : byHand
-                    ? // With additions to apply, the heading above already says the removals are made by hand.
-                      applying.additions
-                      ? readyNote
-                      : `Remove the listed tracks in ${destination}, then select Check now.`
-                    : plan.blocked
-                      ? plan.blocked
-                      : later > 0
-                        ? `${readyNote} ${formatCount(later, 'track')} above can be decided later.`.trim()
-                        : readyNote}
+                : elsewhere || busy === 'check'
+                  ? 'Both playlists are being checked. You can go on when that is finished.'
+                  : undecided > 0
+                    ? `Decide on the ${undecided === 1 ? 'track' : `${undecided} tracks`} under “Add to ${destination}” before applying.`
+                    : byHand
+                      ? // With additions to apply, the heading above already says the removals are made by hand.
+                        applying.additions
+                        ? readyNote
+                        : `Remove the listed tracks in ${destination}, then select Check now.`
+                      : plan.blocked
+                        ? plan.blocked
+                        : later > 0
+                          ? `${readyNote} ${formatCount(later, 'track')} above can be decided later.`.trim()
+                          : readyNote}
           </p>
           {/* One button, so keyboard focus stays on it when Apply becomes Check now. */}
           <Button

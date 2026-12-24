@@ -155,6 +155,10 @@ test('hostile input: numbers are clamped like config.py clamps them', () => {
   assert.equal(normalizeSettings({ concurrency: 999 }).concurrency, 8)
   assert.equal(normalizeSettings({ coverSize: 3 }).coverSize, 64)
   assert.equal(normalizeSettings({ truncate: 10000 }).truncate, 255)
+  assert.equal(normalizeSettings({ truncate: 5 }).truncate, 20)
+  // No limit, and not the shortest one. The downloader reads it the same way.
+  assert.equal(normalizeSettings({ truncate: 0 }).truncate, null)
+  assert.equal(normalizeSettings({ truncate: -1 }).truncate, null)
   assert.equal(normalizeSettings({ autoUpdateInterval: 1 }).autoUpdateInterval, 300)
 })
 

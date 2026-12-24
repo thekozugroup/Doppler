@@ -152,9 +152,6 @@ class Daemon:
         self._detail = ""
         #: When the loop last did anything. See _heartbeat_loop.
         self._active_at = time.monotonic()
-        #: Lowercased filenames claimed by the current plan. Read by
-        #: _drop_previous_file so cleanup cannot delete a sibling's file.
-        self._claimed_names: set[str] = set()
 
     # ------------------------------------------------------------------ #
     # Lifecycle
@@ -352,7 +349,7 @@ class Daemon:
             plan.append((url, unique, title))
             log.debug("resolved %s -> %r (via %s)", url, unique, source)
 
-        self._claimed_names = {name.casefold() for _, name, _ in plan}
+        self._rename_published(m3u_dir, output_root=Path(settings.output_location), plan=plan)
 
         work = [item for item in plan if item[0] in target_set]
         if len(work) != len(plan):
@@ -533,13 +530,16 @@ class Daemon:
             elif report.started and not offered:
                 # Apple offers none of its tracks. gamdl had nothing to write.
                 status = "partial"
+            elif existing is None:
+                status = "failed"
+                error = (
+                    "The download finished, but no playlist file was written. "
+                    "Check this playlist again."
+                    if report.started
+                    else "Apple lists no tracks in this playlist."
+                )
             else:
                 status = "complete"
-                if existing is None:
-                    error = (
-                        "The download finished, but no playlist file was written. "
-                        "Check this playlist again."
-                    )
             return SyncOutcome(
                 status=status,
                 name=name,
@@ -558,7 +558,7 @@ class Daemon:
             prune_missing=settings.prune_playlist_entries,
             source_dir=produced.parent,
             tag_cache=self.tags,
-            failed=report.failed,
+            failed={**report.failed, **report.no_tool},
             previous=target,
         )
 
@@ -567,12 +567,12 @@ class Daemon:
         # result is only accepted when it is not a regression.
         if not finished:
             existing_count = _count_entries(target) if target.is_file() else 0
-            if existing_count > len(repaired.entries):
+            if existing_count > repaired.available:
                 log.warning(
                     "%s: gamdl failed and produced only %d of %d known track(s) — "
                     "keeping the previous playlist file",
                     name,
-                    len(repaired.entries),
+                    repaired.available,
                     existing_count,
                 )
                 return SyncOutcome(
@@ -591,11 +591,13 @@ class Daemon:
         if legacy != target:
             legacy.unlink(missing_ok=True)
 
-        self._drop_previous_file(url, target)
-
         # What Apple does not offer, and nothing that failed here.
-        missing = len(report.not_offered | (repaired.absent - set(report.failed) - report.no_tool))
-        some = "partial" if repaired.available else "failed"
+        missing = len(
+            report.not_offered | (repaired.absent - set(report.failed) - set(report.no_tool))
+        )
+        lost = set(report.failed) | set(report.no_tool)
+        # With every track lost nothing was downloaded, whatever is still there.
+        some = "partial" if repaired.available and lost != report.started else "failed"
         if stopped:
             status, error = "idle", ""
         elif not finished:
@@ -634,26 +636,61 @@ class Daemon:
         count = entry.get("songCount") if isinstance(entry, dict) else 0
         return count if isinstance(count, int) else 0
 
-    def _drop_previous_file(self, url: str, current: Path) -> None:
-        """Remove the file this playlist used to occupy after a rename.
+    def _rename_published(
+        self, m3u_dir: Path, *, output_root: Path, plan: list[tuple[str, str, str]]
+    ) -> None:
+        """Give each published playlist file the name and folder it has now.
 
-        The check against ``_claimed_names`` matters when two playlists swap
-        titles through the overrides file: the second one to sync would otherwise
-        delete the file the first had just written, because that path is still
-        recorded as the second one's previous location.
+        Before anything is downloaded, so a playlist whose download then fails,
+        or that is not part of this cycle, has its tracks under the new name.
         """
-        entry = self.status.read().get(url) or {}
-        previous = entry.get("playlistFile")
-        if not previous or previous == str(current):
-            return
-        path = Path(previous)
-        if not path.is_file() or path.parent != current.parent:
-            return
-        if path.stem.casefold() in self._claimed_names:
-            log.info("keeping %s — another playlist now claims that name", path.name)
-            return
-        path.unlink(missing_ok=True)
-        log.info("removed superseded playlist file %s", path.name)
+        status = self.status.read()
+        moves: list[tuple[str, Path, Path, str]] = []
+        for url, name, title in plan:
+            recorded = (status.get(url) or {}).get("playlistFile")
+            target = m3u_dir / f"{name}.m3u8"
+            if not recorded or Path(recorded) == target or not Path(recorded).is_file():
+                continue
+            old = Path(recorded)
+            # Read before anything is written: two playlists can swap names.
+            text = repair_playlist(
+                old,
+                m3u_dir=m3u_dir,
+                output_root=output_root,
+                title=title,
+                prune_missing=False,
+                source_dir=old.parent,
+                tag_cache=self.tags,
+            ).text
+            moves.append((url, old, target, text))
+
+        leaving = [old for _, old, _, _ in moves]
+        for url, old, target, text in moves:
+            try:
+                if target.is_file() and not _is_one_of(target, leaving):
+                    # Of a playlist that is no longer listed.
+                    self._to_trash(target)
+                m3u_dir.mkdir(parents=True, exist_ok=True)
+                atomic_write_text(target, text)
+            except OSError as exc:
+                log.warning("could not rename %s to %s: %s", old.name, target.name, exc)
+                continue
+            self.status.update(url, playlistFile=str(target))
+            log.info("renamed playlist file %s to %s", old.name, target.name)
+
+        # A file in another folder is left there: that folder is not ours now.
+        written = [target for _, _, target, _ in moves if target.is_file()]
+        recorded_now = self._recorded_files()
+        for old in leaving:
+            if old.parent != m3u_dir or old in recorded_now or _is_one_of(old, written):
+                continue
+            with contextlib.suppress(OSError):
+                old.unlink(missing_ok=True)
+
+    def _recorded_files(self) -> set[Path]:
+        """Where each playlist is published, as the status has it."""
+        files = (entry.get("playlistFile") for entry in self.status.read().values())
+        return {Path(file) for file in files if file}
 
     def _sweep_orphans(self, settings: Settings, keep_names: list[str]) -> None:
         """Quarantine playlist files that no configured playlist claims.
@@ -665,19 +702,25 @@ class Daemon:
         if not m3u_dir.is_dir():
             return
         keep = {name.casefold() for name in keep_names}
-        trash = m3u_dir / ".trash"
+        # Also one that could not be given its new name.
+        recorded = self._recorded_files()
         for path in sorted(m3u_dir.glob("*.m3u*")):
-            if not path.is_file() or path.stem.casefold() in keep:
+            if not path.is_file() or path.stem.casefold() in keep or path in recorded:
                 continue
             try:
-                trash.mkdir(parents=True, exist_ok=True)
-                destination = trash / path.name
-                if destination.exists():
-                    destination = trash / f"{path.stem}.{int(time.time())}{path.suffix}"
-                shutil.move(str(path), str(destination))
-                log.info("moved unclaimed playlist file %s to .trash", path.name)
+                self._to_trash(path)
             except OSError as exc:
                 log.warning("could not quarantine %s: %s", path.name, exc)
+
+    @staticmethod
+    def _to_trash(path: Path) -> None:
+        trash = path.parent / ".trash"
+        trash.mkdir(parents=True, exist_ok=True)
+        destination = trash / path.name
+        if destination.exists():
+            destination = trash / f"{path.stem}.{int(time.time())}{path.suffix}"
+        shutil.move(str(path), str(destination))
+        log.info("moved unclaimed playlist file %s to .trash", path.name)
 
     # ------------------------------------------------------------------ #
     # Support
@@ -778,6 +821,11 @@ def _first_existing(*candidates: Path) -> Path | None:
     return None
 
 
+def _is_one_of(path: Path, others: Iterable[Path]) -> bool:
+    """Also true for two spellings of one file, where the case does not count."""
+    return any(path == other or (other.exists() and path.samefile(other)) for other in others)
+
+
 def _count_entries(path: Path) -> int:
     try:
         return sum(
@@ -808,7 +856,13 @@ _BY_STATUS = {
     "404": "Apple could not find that playlist. Check that its link still opens in Apple Music.",
     "429": "Apple is limiting requests (429). Wait an hour, then check this playlist again.",
 }
+DISK_FULL = "The disk is full. Free some space, then check this playlist again."
+NOT_ALLOWED = (
+    "The downloader is not allowed to write to the music or playlist folder. "
+    "Check the folder's permissions and the folders set in Settings."
+)
 _KNOWN_FAILURES = (
+    (r"no space left on device|\berrno 28\b", DISK_FULL),
     (r"media-user-token|netscape format|cookies?\S* does not exist|cookies\.txt", _COOKIES),
     (
         r"no active apple music subscription",
@@ -816,6 +870,7 @@ _KNOWN_FAILURES = (
     ),
     (r"url is not valid or supported", _BY_STATUS["404"]),
     (r"n_m3u8dl-re", NO_TOOL),
+    (r"permission denied|\berrno 13\b|read-only file system", NOT_ALLOWED),
     (
         r"\bConnect(?:Error|Timeout)\b|\b(?:Read|Write|Pool)(?:Error|Timeout)\b|\bRemoteProtocolError\b",
         "Apple Music could not be reached. Check the internet connection of the machine.",
@@ -871,12 +926,9 @@ def _tracks_failed(report: RunReport, settings: Settings, count: int) -> str:
 def _explain_exception(exc: Exception) -> str:
     """One sentence for a failure of the downloader itself, not of gamdl."""
     if isinstance(exc, PermissionError):
-        return (
-            "The downloader is not allowed to write to the music or playlist folder. "
-            "Check the folder's permissions and the folders set in Settings."
-        )
+        return NOT_ALLOWED
     if isinstance(exc, FileNotFoundError):
         return "A folder the downloader needs does not exist. Check the folders set in Settings."
     if isinstance(exc, OSError) and exc.errno == 28:
-        return "The disk is full. Free some space, then check this playlist again."
+        return DISK_FULL
     return "The download stopped with an unexpected error. The activity log has the details."

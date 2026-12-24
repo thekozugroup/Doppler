@@ -178,6 +178,8 @@ const AT_MACHINE =
  * nobody has to do something first.
  */
 export function downloadFailure(error: string): { actor: 'agent' | 'user'; next: string } {
+  // "2 of 403 tracks failed." is a number of tracks.
+  error = error.replace(/^\d+ of \d+ tracks? failed\. /, '')
   if (/limiting requests|\b429\b/i.test(error))
     return { actor: 'agent', next: 'Wait an hour, then call check_downloads for this url.' }
   if (/sign-?in|cookie|\b40[13]\b|unauthori[sz]ed/i.test(error))
@@ -186,13 +188,19 @@ export function downloadFailure(error: string): { actor: 'agent' | 'user'; next:
       next: 'Ask the person to upload a new cookies.txt under Settings, Apple Music sign-in. Trying again will not help.',
     }
   if (
-    /installed gamdl|N_m3u8DL-RE|subscription|could not find|not allowed to write|does not exist|disk is full|audio quality/i.test(
+    /installed gamdl|N_m3u8DL-RE|lists no tracks|subscription|could not find|not allowed to write|does not exist|disk is full|audio quality/i.test(
       error,
     )
   )
     return {
       actor: 'user',
       next: 'Pass this on to the person. Trying again will not help until it is done; then call check_downloads for this url.',
+    }
+  // The sentence does not say why, so trying again blindly could go on forever.
+  if (/activity log/i.test(error))
+    return {
+      actor: 'agent',
+      next: 'Call read_log with the name of the playlist as `contains` and tell the person the reason. Then call check_downloads for this url once.',
     }
   return {
     actor: 'agent',
@@ -320,7 +328,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         severity: cut ? 'warning' : 'error',
         ...downloadFailure(playlist.lastError ?? ''),
         ...about,
-        message: `The last download of “${playlist.name}” ${cut ? 'is incomplete' : 'failed'}${playlist.lastError ? `: ${forAgent(playlist.lastError)}` : '.'}`,
+        message: `The last download of “${playlist.name}” ${cut ? 'is incomplete' : 'failed'}${playlist.lastError ? `: ${forAgent(playlist.lastError)}` : '.'}${cut && playlist.missingCount ? ` Apple Music does not offer ${playlist.missingCount} more.` : ''}`,
       })
     } else if (playlist.status === 'partial' && (playlist.missingCount ?? 0) > 0)
       issues.push({

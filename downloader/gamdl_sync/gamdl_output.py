@@ -25,7 +25,7 @@ __all__ = ["RunReport"]
 
 _LEVEL_RE = re.compile(r"^\[(\w+)\s+[\d:]+\]\s*(?:\[(URL|Track)\s+(\d+)\s*/[^\]]*\]\s*)?")
 _FAILED_RE = re.compile(r'^Error downloading "(.*)"$')
-_SKIPPED_RE = re.compile(r'^Skipping ".*?": (?=Media |Requested |Required |Decryption )(.*)$')
+_SKIPPED_RE = re.compile(r'^Skipping "(.*?)": (?=Media |Requested |Required |Decryption )(.*)$')
 _NOT_OFFERED = ("Media is not streamable", "Requested format is not", "Decryption is not")
 _NO_TOOL = "Required dependency not found"
 #: The title or link gamdl puts first. A song can be called "Cookies & Cream".
@@ -45,8 +45,8 @@ class RunReport:
         self.failed: dict[int, str] = {}
         #: Tracks Apple does not offer.
         self.not_offered: set[int] = set()
-        #: Tracks left out because a tool is not installed.
-        self.no_tool: set[int] = set()
+        #: Tracks left out because a tool is not installed: place and title.
+        self.no_tool: dict[int, str] = {}
         #: Whether gamdl stopped working on the playlist itself.
         self.gave_up = False
         #: What was said about the playlist, about its tracks, and outside the log.
@@ -93,10 +93,10 @@ class RunReport:
         elif scope == "Track" and text.startswith("Downloading "):
             self.started.add(number)
         elif scope == "Track" and level == "WARNING" and (skipped := _SKIPPED_RE.match(text)):
-            if skipped[1].startswith(_NOT_OFFERED):
+            if skipped[2].startswith(_NOT_OFFERED):
                 self.not_offered.add(number)
-            elif skipped[1].startswith(_NO_TOOL):
-                self.no_tool.add(number)
+            elif skipped[2].startswith(_NO_TOOL):
+                self.no_tool[number] = skipped[1]
         return [line, *(f"  {cause}" for cause in causes[-1:])]
 
     def close(self) -> list[str]:
