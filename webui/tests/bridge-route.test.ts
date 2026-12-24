@@ -424,3 +424,37 @@ test('the id in a comparison request is never used as a path', async () => {
     assert.deepEqual(answer.body.rows, [], id)
   }
 })
+
+test('a download uses the address the playlist is already listed under', async (t) => {
+  const listed = 'https://music.apple.com/gb/playlist/from/pl.u-1'
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) =>
+    String(input instanceof Request ? input.url : input).includes('googleapis')
+      ? Response.json({ items: [{ id: 'yt', snippet: { title: 'To' } }] })
+      : Response.json({
+          data: [
+            {
+              id: 'p.a',
+              attributes: { name: 'From', canEdit: true, playParams: { globalId: 'pl.u-1' } },
+            },
+          ],
+        }),
+  )
+  await saveCredentials({
+    apple: { developerToken: 'developer', userToken: 'user', storefront: 'us' },
+    youtube: { accessToken: 'access', expiresAt: Date.now() + 3_600_000 },
+  })
+  await saveState({ pairs: [], plans: [], events: [] })
+  const list = path.join(sandbox, 'playlists.txt')
+  await fsp.writeFile(list, `${listed}\n`)
+  const answer = await post({
+    action: 'create',
+    source: 'apple',
+    sourceId: 'p.a',
+    destinationId: 'yt',
+    download: true,
+  })
+  assert.equal(answer.status, 201)
+  assert.equal((await saved()).pair.downloadUrl, listed)
+  assert.equal((await fsp.readFile(list, 'utf-8')).trim(), listed)
+  await fsp.rm(list)
+})

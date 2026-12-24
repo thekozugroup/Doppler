@@ -177,3 +177,21 @@ test('a sign-in that finishes while a check runs is kept', async () => {
   await locked(() => finishOAuth('test-code', state, flow.cookie))
   assert.equal((await readCredentials()).youtube?.accessToken, 'during-check')
 })
+
+test('a sign-in waits for a lock that is held for a moment', async () => {
+  await saveCredentials({})
+  const flow = beginOAuth()
+  const state = new URL(flow.url).searchParams.get('state')!
+  globalThis.fetch = async () =>
+    Response.json({ access_token: 'after', refresh_token: 'r', expires_in: 3600 })
+  let during: unknown = 'not read'
+  const held = locked(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    during = (await readCredentials()).youtube
+  })
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  await finishOAuth('test-code', state, flow.cookie)
+  await held
+  assert.equal(during, undefined)
+  assert.equal((await readCredentials()).youtube?.accessToken, 'after')
+})

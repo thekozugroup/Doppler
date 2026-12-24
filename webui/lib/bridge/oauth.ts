@@ -123,11 +123,15 @@ export async function finishOAuth(code: string, state: string, cookie: string): 
   }
   // Google's code works once, so the session is kept even while a check holds
   // the lock. A renewal that is under way there reads the credentials again
-  // before it saves, and leaves a new session as it is.
-  try {
-    await locked(save)
-  } catch (error) {
-    if (!(error instanceof Refusal)) throw error
-    await save()
+  // before it saves, and leaves a new session as it is. What holds the lock
+  // for a moment only, such as Disconnect, is waited for.
+  for (let left = 5; ; left--) {
+    try {
+      return await locked(save)
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error
+      if (left === 0) return save()
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
   }
 }

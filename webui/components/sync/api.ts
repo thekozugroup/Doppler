@@ -16,7 +16,8 @@ export interface Snapshot extends BridgeState {
 
 /** `fallback` is said when the read fails without a reason of its own; without one, the general sentence for the status is. */
 export const readBridge = <T>(query = '', fallback?: string) =>
-  request<T>(`/api/bridge${query}`, undefined, fallback)
+  // The header tells the server that this page asks: another site's page cannot set it.
+  request<T>(`/api/bridge${query}`, { headers: { 'X-Requested-With': 'gamdl' } }, fallback)
 
 export const action = <T = Record<string, unknown>>(
   name: string,

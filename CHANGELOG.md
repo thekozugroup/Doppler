@@ -12,9 +12,15 @@
     same place. A check that fails clears the listed changes: the page then
     goes to the reason under the playlist name and focus to the **Check now**
     beside it.
-  - When the connection is lost while changes are being applied, the page says
-    "Applying changes…" and then how it ended. Before, it said that the
-    changes were not applied while they still were.
+  - When the request to apply changes is cut off, the page says "Applying
+    changes…" and then how it ended. Until the page can tell, it says that
+    it is not known whether the changes were applied. Before, it said that
+    they were not applied while they still were. Changes that finish being
+    applied this way, or by an hourly check while the page is open, are
+    announced.
+  - Why **Library rules**, **Sync options** or **Sync two playlists** could not
+    be saved is scrolled into view. Before, it could be below the visible part
+    of the dialog, so **Save** seemed to do nothing.
   - A **Check now** that fails again for the same reason is announced again,
     and the old reason is grey while the check runs.
   - The button says "Applying…" for as long as changes are being applied, also
@@ -39,7 +45,8 @@
     "En Concert" and "En Direct". A sync that adds such recordings lists them
     to decide. The matcher reads the same notes, so "Song (feat. Guest En
     Vivo)" is no longer taken for "Song", and a video named "Song - En Vivo"
-    keeps its artist.
+    keeps its artist. The same holds with a year or a place after the note:
+    "Song - Live 1999", "Song (feat. Guest Dal Vivo all'Arena di Verona)".
   - Disconnecting YouTube Music while its session is being renewed stays
     disconnected. Before, the renewed session could be saved again.
   - An agent that uses a `plan_id` from before the last decision, search or
@@ -49,12 +56,17 @@
     plan that no longer waits in the words of `decide`. A `source_id` or
     `issue_id` that is not in the plan is answered with "Call get_decisions
     for the current list."
+  - A download set up for a playlist that is already listed under another
+    country's address uses that address, so a check of that one playlist does
+    not become a check of all.
   - A YouTube Music sign-in that finishes while a check runs is kept. Before,
     it had to be done again.
-  - A `cookies.txt` whose expiry dates are out of range no longer stops the
+  - A `cookies.txt` whose expiry dates are not in seconds no longer stops the
     status page. It is shown without an expiry date.
   - A page of another site can no longer have the web UI ask a service for its
-    playlists. This applied only without a sign-in.
+    playlists, also where the web UI is opened over plain HTTP. A script that
+    calls `GET /api/bridge?playlists=` now needs an `X-Requested-With` or
+    `Authorization` header.
 - **Review page, round 14.**
   - Under "Changes and decisions" one line is always shown: "Keep this
     recording, Never add and Stop listing this are remembered. To undo one

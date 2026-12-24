@@ -275,7 +275,7 @@ export class AppleProvider implements MusicProvider {
   private async songs(term: string, limit = 25): Promise<AppleItem[]> {
     const store = encodeURIComponent(this.credentials.storefront)
     const page = await this.call<{ results?: { songs?: ApplePage } }>(
-      `/v1/catalog/${store}/search?types=songs&limit=${limit}&term=${encodeURIComponent(term.slice(0, 200))}`,
+      `/v1/catalog/${store}/search?types=songs&limit=${limit}&term=${encodeURIComponent(cut(term))}`,
     )
     return page.results?.songs?.data || []
   }
@@ -405,6 +405,8 @@ function isoSeconds(value?: string): number | undefined {
 type YouTubePage = { items?: YouTubeItem[]; nextPageToken?: string }
 const youtubeArtwork = (item: YouTubeItem) =>
   artworkUrl((item.snippet?.thumbnails?.medium || item.snippet?.thumbnails?.default)?.url)
+/** The words of a search, cut to what the services take. Whole characters, as half an emoji cannot be sent. */
+const cut = (words: string) => words.slice(0, 200).replace(/[\uD800-\uDBFF]$/, '')
 // What follows a dash when it describes the version and is not the song's
 // name: "Bohemian Rhapsody - Remastered 2011", "Song - Live", "Song - Official Video".
 // These are the pressing and video notes. The words that name another
@@ -692,7 +694,7 @@ export class YoutubeProvider implements MusicProvider {
       videoCategoryId: '10',
       // Ten results cost the same as five.
       maxResults: '10',
-      q: q.slice(0, 200),
+      q: cut(q),
     })
     return (page.items || [])
       .filter((p) => p.id.videoId)
