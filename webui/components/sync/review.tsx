@@ -26,7 +26,7 @@ import {
   type Track,
   PLAN_MAX_AGE_MS,
 } from '@/lib/bridge/types'
-import { additionRows, applyLabel, readyToApply, removalsByHand } from '@/lib/entries'
+import { additionRows, applyLabel, readyToApply, removalsByHand, waitingNote } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { useNow } from '../use-now'
 import { TrackText, VerdictNote } from './track'
@@ -239,11 +239,7 @@ function Addition({
         {match.target ? null : (
           <p className="verdict verdict-suspect">
             <WarningTriangle />
-            {match.candidates.length
-              ? 'Several recordings fit. Choose the right one.'
-              : match.reason?.startsWith('Not searched')
-                ? 'Not searched for yet: today’s search allowance is used up. The next check after it resets searches for it.'
-                : 'No matching recording was found. Select Search to look for it by another name, or Never add.'}
+            {waitingNote(match)}
           </p>
         )}
         <div className="review-actions">

@@ -42,6 +42,7 @@ import {
   buildEntries,
   entryStatus,
   OPTIONS_CHANGED_LABEL,
+  recordingGone,
   RULES_CHANGED_LABEL,
   type Entry,
 } from '../entries.ts'
@@ -267,6 +268,7 @@ const PLAN_FIELDS = {
           },
           ['status', 'by', 'issues'],
         ),
+        reason: STRING,
         needs_decision: BOOLEAN,
         decisions: ONE_OF(ADDITION_DECISIONS),
       },
@@ -842,6 +844,11 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
       plan.searchLimited
         ? `${plan.searchLimited} of the tracks to add were not searched for: the service’s daily search allowance is used up. A later check searches for them.`
         : '',
+      open &&
+      !plan.searchLimited &&
+      plan.additions.some((match) => !match.candidates.length && !match.target)
+        ? 'For an addition without candidates, call search_recordings before you ask the person. skip_track leaves the track out for good.'
+        : '',
       plan.error || '',
     ]
       .filter(Boolean)
@@ -868,6 +875,8 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
         original_year: match.verdict.originalYear,
         kept_by_person: match.verdict.accepted || undefined,
       },
+      // Only where a recording was chosen: the rest is told by the candidates.
+      reason: recordingGone(match) ? match.reason : undefined,
       needs_decision: !additionReady(match),
       decisions: !open
         ? []
@@ -976,6 +985,7 @@ export async function describeApplied(result: Applied, pairId?: string) {
   // The tracks were written, but the playlist could not be read again
   // afterwards, so nothing more can be decided or applied before a new check.
   const unread = saved?.state === 'failed'
+  const missed = result.missed ? `${result.missed} ` : ''
   const listed = `${problems === 1 ? '1 problem track is' : `${problems} problem tracks are`} still listed.`
   return {
     applied: true,
@@ -987,11 +997,11 @@ export async function describeApplied(result: Applied, pairId?: string) {
     pair_id: rest || problems || unread ? pairId : undefined,
     plan_id: rest?.id,
     next: unread
-      ? `The playlist could not be read again after the apply. Call check_sync${problems ? `: ${listed.slice(0, -1)} and can be decided after it` : ''}.`
+      ? `${missed}The playlist could not be read again after the apply. Call check_sync${problems ? `: ${listed.slice(0, -1)} and can be decided after it` : ''}.`
       : result.left
         ? byHand && byHand === result.left && !problems
           ? 'Ask the person to remove the tracks listed under removals in get_decisions in Apple Music, then call check_sync.'
-          : `${result.missed ? `${result.missed} ` : ''}Call get_decisions to see what is still waiting.`
+          : `${missed}Call get_decisions to see what is still waiting.`
         : problems
           ? `${listed} ${rest ? 'Call get_decisions' : 'Call check_sync'}, then decide keep_entry or replace_entry for each, approved by the person.`
           : undefined,

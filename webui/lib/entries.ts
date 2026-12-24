@@ -319,3 +319,18 @@ export function optionsSummary(options: {
     .filter(Boolean)
     .join(' · ')
 }
+
+/** Whether the service withdrew the recording that was chosen. The engine's sentence says so. */
+export const recordingGone = (match: Match): boolean =>
+  !match.target && Boolean(match.reason?.includes(' no longer has the recording “'))
+/** Why a track to add has no recording yet, and what the person can do about it. */
+export function waitingNote(match: Match): string {
+  const { candidates, reason = '' } = match
+  if (recordingGone(match))
+    return `${reason}. ${candidates.length ? 'Choose another.' : 'Select Search to look for another, or Never add.'}`
+  if (candidates.length > 1) return 'Several recordings fit. Choose the right one.'
+  if (candidates.length) return 'One recording may fit. Choose it if it is the right one.'
+  if (reason.startsWith('Not searched'))
+    return 'Not searched for yet: today’s search allowance is used up. The next check after it resets searches for it.'
+  return 'No matching recording was found. Select Search to look for it by another name, or Never add.'
+}

@@ -838,6 +838,9 @@
 - Every **Try again** button says that it is loading, and the tracks of a synced
   playlist load after a retry.
 - A check that finds nothing to do no longer says that both playlists are the same.
+- A track whose recording the service withdrew says so in the list, and a
+  withdrawn replacement is not suggested again.
+- A playlist that is deleted while changes are applied ends the apply at once.
 - The page and agents warn before removals when the playlist that is copied from
   had tracks at an earlier check and is empty now.
 - A new Apple Music playlist without tracks can be synced, also when Apple answers

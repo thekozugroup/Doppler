@@ -582,6 +582,20 @@ type SavedSearch = NonNullable<Memory['searches']>[string]
  * search the app made itself that found nothing is asked again after a day:
  * the catalogue may have the recording by then.
  */
+const without = (tracks: Track[], id: string) => tracks.filter((track) => track.id !== id)
+/** Take a recording the service no longer has out of a saved search. */
+function dropFound(memory: Memory, key: string | undefined, id: string): void {
+  const saved = key ? memory.searches?.[key] : undefined
+  if (saved) saved.candidates = without(saved.candidates, id)
+}
+/** Whether an add was answered with "not found": for the recording, or for the whole playlist. */
+const notFound = (error: unknown) => error instanceof ServiceError && error.status === 404
+/** Whether the playlist can still be read. If so, what was not found is the recording. */
+const stillThere = (provider: MusicProvider, playlistId: string) =>
+  provider.tracks(playlistId).then(
+    () => true,
+    () => false,
+  )
 const searchFresh = (entry: SavedSearch | undefined, free = false) =>
   Boolean(entry) &&
   Date.now() - Date.parse(entry!.at) <
@@ -1586,12 +1600,26 @@ export async function repairIssue(
         'That recording is the entry being replaced. Choose another recording. Nothing was done.',
       )
     const name = (issue.was || issue.now)?.title
+    let added = false
     try {
       // Add before removing: a failed add must not cost the playlist a track.
       if (!existing) await provider.add(playlistId, target, position)
+      added = true
       if (provider.canRemove && old) await provider.remove(playlistId, old)
     } catch (error) {
-      const message = `Could not replace “${name || 'the track'}”. ${explain(error, 'The service did not answer.')}`
+      let reason = explain(error, 'The service did not answer.')
+      if (!added && notFound(error) && (await stillThere(provider, playlistId))) {
+        // The recording is not offered again, by this check or the next.
+        reason = `${providerName(service)} no longer has that recording, so the playlist was not changed. Choose another recording, or search for one.`
+        const rest = without(issue.candidates, target.id)
+        if (issue.suggestedId === target.id) rankReplacements(issue, [], await readRules(), rest)
+        else issue.candidates = rest
+        const memory = await readMemory(pair.id)
+        dropFound(memory, issueKey(issue), target.id)
+        await saveMemory(pair.id, memory)
+        plan.id = randomUUID()
+      }
+      const message = `Could not replace “${name || 'the track'}”. ${reason}`
       log(state, pair, message, 'error')
       await saveState(state)
       throw new Error(message)
@@ -1855,25 +1883,23 @@ export interface Applied {
  */
 function dropRecording(match: Match, memory: Memory, service: string): void {
   const { id, title } = match.target as Track
-  const without = (tracks: Track[]) => tracks.filter((track) => track.id !== id)
-  match.candidates = without(match.candidates)
+  match.candidates = without(match.candidates, id)
   match.reason = `${service} no longer has the recording “${title}”`
   delete match.target
   delete match.verdict
   delete match.pickedByModel
   if (memory.links[match.source.id] === id) delete memory.links[match.source.id]
   setPicked(memory, memory.picked || {})
-  const saved = memory.searches?.[match.source.id]
-  if (saved) saved.candidates = without(saved.candidates)
+  dropFound(memory, match.source.id, id)
 }
 function missedText(missed: Match[], service: string): string | undefined {
   if (!missed.length) return undefined
   const names = [...new Set(missed.map((match) => `“${match.source.title}”`))]
-  const shown = names.slice(0, 3).join(', ')
-  const more = names.length > 3 ? ` and ${names.length - 3} more` : ''
+  const last = names.length > 3 ? `${names.length - 3} more` : names[names.length - 1]
+  const first = names.slice(0, Math.min(3, names.length - 1)).join(', ')
   return names.length === 1
-    ? `${shown} was not added, because ${service} no longer has the recording chosen for it.`
-    : `${shown}${more} were not added, because ${service} no longer has the recordings chosen for them.`
+    ? `${last} was not added, because ${service} no longer has the recording chosen for it.`
+    : `${first} and ${last} were not added, because ${service} no longer has the recordings chosen for them.`
 }
 export async function applyPlan(
   planId: string,
@@ -1950,6 +1976,8 @@ export async function applyPlan(
     /** Additions that were made, and those whose recording the service no longer has. */
     const made: Match[] = []
     const missed: Match[] = []
+    // Set by the first recording that is not found, until an add succeeds.
+    let playlistSeen = false
     let added = 0
     let removed = 0
     try {
@@ -1963,12 +1991,15 @@ export async function applyPlan(
           }
           await destination.add(pair.destinationId, match.target as Track)
         } catch (error) {
-          // The playlist was read a moment ago, so it is the recording that is
-          // not found. The other tracks do not wait for it.
-          if (!(error instanceof ServiceError) || error.status !== 404) throw error
+          // A deleted playlist ends the apply. For a recording the service no
+          // longer has, the other tracks do not wait.
+          if (!notFound(error)) throw error
+          playlistSeen ||= await stillThere(destination, pair.destinationId)
+          if (!playlistSeen) throw error
           missed.push(match)
           continue
         }
+        playlistSeen = false
         made.push(match)
         memory.links[match.source.id] = (match.target as Track).id
         // The track has an entry of its own now. A second copy of a sharing

@@ -834,14 +834,10 @@ export function PairDetail({
                   // the effect above): what is left decides where it goes.
                   applied.current = true
                   applying.current = null
+                  const done = `${changedText(result.added, result.removed)}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`
                   if (result.missed)
-                    notifyError(
-                      `${result.added ? `${changedText(result.added, result.removed)}. ` : ''}${result.missed}`,
-                    )
-                  else
-                    notifySuccess(
-                      `${changedText(result.added, result.removed)}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
-                    )
+                    notifyError(`${result.added ? `${done} ` : ''}${result.missed}`)
+                  else notifySuccess(done)
                 },
                 'The changes were not applied.',
                 'review',
