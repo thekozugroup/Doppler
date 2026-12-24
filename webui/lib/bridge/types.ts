@@ -153,6 +153,12 @@ export interface Plan {
   outOfOrder?: number
   /** Removals were left out because a dead source entry could not be named. */
   removalsHeld?: boolean
+  /**
+   * The playlist that is copied to had tracks at an earlier check, and none
+   * now. Whether it was emptied or is read wrongly cannot be told, and what is
+   * added again by mistake cannot always be removed, so a person applies this.
+   */
+  emptied?: boolean
   /** Why the verifier model was not consulted for this check, if it failed. */
   verifierError?: string
   /** Tracks not searched for because the service's daily request limit was reached. */

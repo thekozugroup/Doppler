@@ -42,7 +42,7 @@ const searchedFor = (
   filter,
   lines,
   after,
-  matches: last?.filter === filter ? last.matches : lines.length,
+  matches: (last?.filter === filter && last.matches) || lines.length,
 })
 
 /** What a search of the log found, in words. */
@@ -160,14 +160,12 @@ function useLog(filter: string, paused: boolean) {
       if (paused) source.close()
     })
     source.addEventListener('log', (event: MessageEvent<string>) => {
-      show(
-        (last) =>
-          last && {
-            ...last,
-            lines: added(last.lines, split(event.data)),
-            after: event.lastEventId,
-          },
-      )
+      show((last) => {
+        if (!last) return last
+        const lines = added(last.lines, split(event.data))
+        // The first line that a search finds later ends "No lines contain".
+        return { ...last, lines, after: event.lastEventId, matches: last.matches || lines.length }
+      })
       setEmptyReason('')
     })
     // Not a log line: why there is no log yet.

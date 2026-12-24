@@ -147,6 +147,11 @@ export function ConnectionPanel({
     )
   }
   const needsSetup = provider === 'youtube' && !youtubeConfigured
+  const failure = error ? (
+    <p role="alert" className="form-error">
+      <Reason>{error}</Reason>
+    </p>
+  ) : null
   return (
     <Dialog
       open
@@ -154,7 +159,7 @@ export function ConnectionPanel({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent busy={busy} className="sm:max-w-lg">
+      <DialogContent busy={busy} className={leave ? 'sm:max-w-md' : 'sm:max-w-lg'}>
         <DialogHeader>
           <DialogTitle>
             {leave ? (
@@ -175,70 +180,71 @@ export function ConnectionPanel({
                 : 'Sign in with Google to read your YouTube Music playlists and apply the changes you approve.'}
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className="space-y-5">
-          {!leave && provider === 'apple' ? (
-            <Field
-              label="MusicKit developer token"
-              htmlFor="developer-token"
-              error={tokenError}
-              help={
-                <>
-                  A signed token you generate from your MusicKit key. It is stored in the config
-                  folder, readable only by its owner. The signing key itself is never needed here.{' '}
-                  <a
-                    href="https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-link text-foreground"
-                  >
-                    How to generate one
-                    <ArrowUpRight className="ml-0.5 inline size-3" />
-                    <span className="sr-only"> (opens in a new tab)</span>
-                  </a>
-                </>
-              }
-            >
-              <Input
-                id="developer-token"
-                type="password"
-                value={developerToken}
-                onChange={(event) => {
-                  setDeveloperToken(event.target.value)
-                  setTokenError('')
-                }}
-                // The field is not in a form, so Enter is given its usual meaning here.
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !busy) void connect()
-                }}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="eyJhbGciOi…"
-                aria-invalid={tokenError ? true : undefined}
-                aria-describedby={describedBy('developer-token', {
-                  help: true,
-                  error: Boolean(tokenError),
-                })}
-              />
-            </Field>
-          ) : null}
-          {!leave && needsSetup ? (
-            <div className="inline-note">
-              <p className="font-medium">Google sign-in is not set up yet</p>
-              <p className="mt-1 text-muted-foreground">
-                Create a Google OAuth web client with the YouTube Data API enabled, then set{' '}
-                <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code> and{' '}
-                <code>WEBUI_BASE_URL</code> in <code>.env</code> and run{' '}
-                <code>docker compose up -d</code>. Full steps are in{' '}
-                <code>docs/CROSS_PLATFORM_SYNC.md</code>.
-              </p>
-            </div>
-          ) : null}
-          {error ? (
-            <p role="alert" className="form-error">
-              <Reason>{error}</Reason>
-            </p>
-          ) : null}
-        </DialogBody>
+        {/* A question alone, as in the other dialogs that ask one. */}
+        {leave ? (
+          failure
+        ) : (
+          <DialogBody className="space-y-5">
+            {provider === 'apple' ? (
+              <Field
+                label="MusicKit developer token"
+                htmlFor="developer-token"
+                error={tokenError}
+                help={
+                  <>
+                    A signed token you generate from your MusicKit key. It is stored in the config
+                    folder, readable only by its owner. The signing key itself is never needed here.{' '}
+                    <a
+                      href="https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-link text-foreground"
+                    >
+                      How to generate one
+                      <ArrowUpRight className="ml-0.5 inline size-3" />
+                      <span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                  </>
+                }
+              >
+                <Input
+                  id="developer-token"
+                  type="password"
+                  value={developerToken}
+                  onChange={(event) => {
+                    setDeveloperToken(event.target.value)
+                    setTokenError('')
+                  }}
+                  // The field is not in a form, so Enter is given its usual meaning here.
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !busy) void connect()
+                  }}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="eyJhbGciOi…"
+                  aria-invalid={tokenError ? true : undefined}
+                  aria-describedby={describedBy('developer-token', {
+                    help: true,
+                    error: Boolean(tokenError),
+                  })}
+                />
+              </Field>
+            ) : null}
+            {needsSetup ? (
+              <div className="inline-note">
+                <p className="font-medium">Google sign-in is not set up yet</p>
+                <p className="mt-1 text-muted-foreground">
+                  Create a Google OAuth web client with the YouTube Data API enabled, then set{' '}
+                  <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code> and{' '}
+                  <code>WEBUI_BASE_URL</code> in <code>.env</code> and run{' '}
+                  <code>docker compose up -d</code>. Full steps are in{' '}
+                  <code>docs/CROSS_PLATFORM_SYNC.md</code>.
+                </p>
+              </div>
+            ) : null}
+            {failure}
+          </DialogBody>
+        )}
         <DialogFooter>
           <Button variant="secondary" busy={busy} onClick={onClose}>
             {leave ? 'Keep connected' : 'Cancel'}

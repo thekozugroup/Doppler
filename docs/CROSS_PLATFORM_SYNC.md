@@ -53,6 +53,9 @@ on its page:
 | Add verified tracks automatically | Additions with a confident match that pass the library rules | Uncertain matches, flagged recordings, all removals |
 | Add and remove automatically | The above, plus removals | Uncertain matches, flagged recordings, and all removals when one check would remove more than a quarter of the playlist (and more than five tracks), or when no track of the playlist matched, or while a track is still to decide |
 
+Nothing is added automatically to a playlist that had tracks at an earlier check
+and is empty now. Those changes wait until you apply them.
+
 Automatic applying never replaces a playlist track and never writes to the
 playlist that is copied from. "Add and remove automatically" is not offered
 when Apple Music is copied to, because Apple's API cannot remove playlist
@@ -314,7 +317,7 @@ The sync covers track membership, including repeated tracks. It does not rename
 playlists, synchronize artwork or descriptions, or reorder tracks; order
 differences are shown in the track list only. New tracks are appended in the
 order of the playlist that is copied from. Create both playlists in their
-services before syncing them. A playlist cannot take part in two syncs that
+services before syncing them; the one that is copied to can be empty. A playlist cannot take part in two syncs that
 conflict; this prevents feedback loops.
 
 Matching: when both tracks carry an ISRC, the ISRCs decide. Otherwise the

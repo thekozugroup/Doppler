@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 
-import { Reason } from '@/components/reason'
+import { Reason, useLoadAgain } from '@/components/reason'
 import Link from 'next/link'
 import { toast } from 'sonner'
 
@@ -56,6 +56,8 @@ export function AccountPage() {
   React.useEffect(() => {
     void load()
   }, [load])
+
+  useLoadAgain(load, loadError)
 
   const upload = async (file: File) => {
     setUploading(true)
@@ -149,7 +151,9 @@ export function AccountPage() {
         {loadError && !state ? (
           <div role="alert">
             <p className="status status-bad status-lead">Sign-in status could not be loaded</p>
-            <p className="form-help mt-1">{loadError}</p>
+            <p className="form-help mt-1">
+              <Reason>{loadError}</Reason>
+            </p>
             <Button
               variant="secondary"
               className="mt-3"

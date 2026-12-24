@@ -827,12 +827,15 @@
 - **Download log** saves the whole current log, not only the lines on the page.
 - A playlist that waited for another one to give up its file name is no longer
   shown as failed once it has the name.
-- A new Apple Music playlist without tracks can be synced. Apple can answer "not
-  found" for its tracks, which was read as a deleted playlist.
+- Nothing is added automatically to a playlist that had tracks at an earlier check
+  and is empty now. The changes wait for you.
+- A new Apple Music playlist without tracks can be synced, also when Apple answers
+  "not found" for its tracks. It counts as empty only if Apple says so.
 - What a search of the log found is announced to screen readers, and a search that
   could not be made is no longer shown as one without a match.
 - A message that the web UI cannot be reached is replaced when it answers again, on
-  every page and in every dialog. Settings then shows what was saved.
+  every page and in every dialog. Settings then shows what was saved, also for the
+  switch that lets agents make changes, and a page that could not load does so.
 - The highlighted option of a list can be read in a light high-contrast theme.
 - The track list of a playlist that is only downloaded stays when it could not be
   read again.

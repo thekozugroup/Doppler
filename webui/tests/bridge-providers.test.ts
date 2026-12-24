@@ -43,13 +43,33 @@ test('an empty Apple playlist is not taken for a deleted one', async () => {
     globalThis.fetch = async (input) =>
       String(input).includes('/tracks') ? new Response('{}', { status: 404 }) : playlist()
   }
-  const one = (attributes: object) => () =>
-    Response.json({ data: [{ id: 'p.one', attributes: { name: 'New', ...attributes } }] })
-  answer(one({}))
-  assert.deepEqual(await provider.tracks('p.one'), [])
-  answer(one({ trackCount: 0 }))
-  assert.deepEqual(await provider.tracks('p.one'), [])
-  answer(one({ trackCount: 12 }))
+  const one = (attributes: object, tracks?: { data?: object[]; next?: string }) => () =>
+    Response.json({
+      data: [
+        {
+          id: 'p.one',
+          attributes: { name: 'New', ...attributes },
+          ...(tracks && { relationships: { tracks } }),
+        },
+      ],
+    })
+  // Only what Apple says itself counts.
+  for (const empty of [one({ trackCount: 0 }), one({}, { data: [] })]) {
+    answer(empty)
+    assert.deepEqual(await provider.tracks('p.one'), [])
+  }
+  for (const other of [
+    one({}),
+    one({}, {}),
+    one({ trackCount: 12 }),
+    one({ trackCount: 12 }, { data: [] }),
+    one({ trackCount: 0 }, { data: [{ id: 'i.1' }] }),
+    one({}, { data: [], next: '/v1/me/library/playlists/p.one/tracks?offset=100' }),
+  ]) {
+    answer(other)
+    await assert.rejects(provider.tracks('p.one'), /could not find that playlist/)
+  }
+  answer(() => Response.json({ data: [{ id: 'p.two', attributes: { trackCount: 0 } }] }))
   await assert.rejects(provider.tracks('p.one'), /could not find that playlist/)
   answer(() => Response.json({ data: [] }))
   await assert.rejects(provider.tracks('p.one'), /could not find that playlist/)
@@ -57,6 +77,33 @@ test('an empty Apple playlist is not taken for a deleted one', async () => {
   await assert.rejects(provider.tracks('p.one'), /could not find that playlist/)
   answer(() => new Response('{}', { status: 401 }))
   await assert.rejects(provider.tracks('p.one'), /refused access/)
+  // Any other failure of the tracks is one, whatever the playlist says.
+  globalThis.fetch = async (input) =>
+    String(input).includes('/tracks')
+      ? new Response('{}', { status: 403 })
+      : one({ trackCount: 0 })()
+  await assert.rejects(provider.tracks('p.one'), /refused access/)
+})
+test('an Apple playlist that is lost after its first page is not an empty one', async () => {
+  const provider = new AppleProvider({
+    developerToken: 'test-developer',
+    userToken: 'test-user',
+    storefront: 'us',
+  })
+  let asked = 0
+  globalThis.fetch = async (input) => {
+    asked++
+    if (!String(input).includes('/tracks'))
+      return Response.json({ data: [{ id: 'p.one', attributes: { trackCount: 0 } }] })
+    return String(input).includes('offset')
+      ? new Response('{}', { status: 404 })
+      : Response.json({
+          data: [{ id: 'i.1', attributes: { name: 'Song', artistName: 'Artist' } }],
+          next: '/v1/me/library/playlists/p.one/tracks?offset=100',
+        })
+  }
+  await assert.rejects(provider.tracks('p.one'), /could not find that playlist/)
+  assert.equal(asked, 2)
 })
 test('YouTube follows pagination and uses playlist entry IDs for deletion', async () => {
   const calls: { url: string; method?: string }[] = []

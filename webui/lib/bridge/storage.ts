@@ -79,6 +79,8 @@ export interface Memory {
    * listed for as long as the entry it is linked to is in the playlist.
    */
   shared?: string[]
+  /** The playlist that is copied to had tracks before it was read as empty. */
+  emptied?: boolean
 }
 export interface Replaced {
   side: 'source' | 'destination'

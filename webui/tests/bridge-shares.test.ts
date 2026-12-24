@@ -696,8 +696,12 @@ test('a share is forgotten once its track is off the leading playlist and its en
   await remember(['l'], { a: 'd', l: 'd' })
   await engine.previewPair('pair', factory)
   assert.deepEqual((await readMemory('pair')).shared, ['l'])
-  // The entry gone as well, nothing is left to share.
+  // The whole playlist read as empty says nothing about the one entry.
   to.records = []
+  await engine.previewPair('pair', factory)
+  assert.deepEqual((await readMemory('pair')).shared, ['l'])
+  // The entry gone as well, nothing is left to share.
+  to.records = [track('o', 'Other', { entryId: 'de9' })]
   await engine.previewPair('pair', factory)
   assert.equal((await readMemory('pair')).shared, undefined)
   // Nor is a share kept that is linked to nothing, or to a recording that is not there.

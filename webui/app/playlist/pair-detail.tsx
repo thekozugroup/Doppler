@@ -1002,7 +1002,7 @@ export function PairDetail({
             if (!open && !removing) closePanel()
           }}
         >
-          <DialogContent busy={removing}>
+          <DialogContent busy={removing} className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>Remove sync for “{pair.name}”?</DialogTitle>
               <DialogDescription>

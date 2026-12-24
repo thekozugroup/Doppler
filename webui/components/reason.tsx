@@ -3,6 +3,7 @@
 import * as React from 'react'
 
 import { isReachable, onReachable, reasonNow } from '@/lib/api'
+import { restoreLostFocus } from '@/lib/focus'
 
 /** Whether the web UI answered the last request. */
 export const useReachable = () => React.useSyncExternalStore(onReachable, isReachable, () => true)
@@ -13,4 +14,49 @@ export const useReachable = () => React.useSyncExternalStore(onReachable, isReac
  */
 export function Reason({ children }: { children: string }) {
   return <>{reasonNow(children, useReachable())}</>
+}
+
+/** Loads what could not be read as soon as the web UI answers again. */
+export function useLoadAgain(load: () => Promise<unknown>, error: string) {
+  const answers = useReachable()
+  React.useEffect(() => {
+    if (!answers || !error) return
+    // A Try again button that has focus leaves with the message.
+    const focused = document.activeElement !== document.body
+    void load().then(() => {
+      if (focused) restoreLostFocus()
+    })
+  }, [answers, error, load])
+}
+
+const READ_AGAIN_MS = 5000
+
+/**
+ * For a save that got no answer. `read` finds out what was stored, once the web
+ * UI answers, and returns whether that worked: until then it is tried again.
+ * Call the returned function when such a save has ended.
+ */
+export function useReadBack(read: () => Promise<boolean>) {
+  const answers = useReachable()
+  // The number of the last request for it. Zero when there is nothing to find out.
+  const [asked, setAsked] = React.useState(0)
+  const latest = React.useRef(read)
+  React.useEffect(() => {
+    latest.current = read
+  })
+  React.useEffect(() => {
+    if (!answers || !asked) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const attempt = async () => {
+      const done = await latest.current()
+      if (!done && !stopped) timer = setTimeout(() => void attempt(), READ_AGAIN_MS)
+    }
+    void attempt()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [answers, asked])
+  return React.useCallback(() => setAsked((count) => count + 1), [])
 }

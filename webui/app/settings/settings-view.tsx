@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 
-import { useReachable } from '@/components/reason'
+import { Reason, useLoadAgain, useReadBack } from '@/components/reason'
 import {
   AgentsGroup,
   ServicesGroup,
@@ -158,20 +158,18 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
 
   // Values whose save got no answer. What was stored is read once the web UI answers.
   const unanswered = React.useRef<Partial<Settings>>({})
-  const answers = useReachable()
-  React.useEffect(() => {
-    if (!answers) return
-    queue.current = queue.current.then(async () => {
+  const readBack = useReadBack(() => {
+    // In turn with the saves, so an older answer never follows a newer one.
+    const reading = queue.current.then(async () => {
       const asked = Object.entries(unanswered.current) as [keyof Settings, unknown][]
-      if (!asked.length) return
+      if (!asked.length) return true
       const saved = await api.settings().catch(() => null)
-      if (!saved) return
+      if (!saved) return false
       unanswered.current = {}
       remember(saved)
       const done = asked
         .filter(([key, value]) => JSON.stringify(saved[key]) === JSON.stringify(value))
         .map(([key]) => key)
-      if (!done.length) return
       setSettings((current) => {
         if (!current) return current
         const next = { ...current }
@@ -181,13 +179,21 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
       })
       setErrors((current) => {
         const next = { ...current }
-        for (const key of done) delete next[key]
+        for (const [key] of asked)
+          if (done.includes(key)) delete next[key]
+          else if (next[key])
+            next[key] = TYPED.has(key)
+              ? 'Not saved. Press Enter in the field to try again.'
+              : 'Not saved. Try again.'
         return next
       })
-      setSavedOnce(true)
+      if (done.length) setSavedOnce(true)
+      return true
     })
-    // `pending`: a save can fail after another request was answered.
-  }, [answers, pending])
+    queue.current = reading.then(() => undefined)
+    return reading
+  })
+  useLoadAgain(load, loadError)
 
   const persist = (requested: Partial<Settings>, typed = false) => {
     const changes = Object.fromEntries(
@@ -238,7 +244,10 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
         setSavedOnce(true)
       } catch (err) {
         const said = actionError(err, 'Not saved.')
-        if (outcomeUnknown(err)) Object.assign(unanswered.current, unreplaced(changes))
+        if (outcomeUnknown(err)) {
+          Object.assign(unanswered.current, unreplaced(changes))
+          readBack()
+        }
         // A typed value stays in its field, and there is no button to press again.
         const reason = typed
           ? said
@@ -371,7 +380,9 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
         <PageHeader title="Settings" />
         <div className="empty-state" role="alert">
           <p className="empty-title">Settings could not be loaded</p>
-          <p>{loadError} Nothing has been changed.</p>
+          <p>
+            <Reason>{loadError}</Reason> Nothing has been changed.
+          </p>
           {/* Asks again for everything the page reads, so this is the one button. */}
           <Button
             variant="secondary"
