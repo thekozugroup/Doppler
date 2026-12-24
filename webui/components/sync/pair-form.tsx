@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+
+import { Reason } from '@/components/reason'
 import { ArrowRight, NavArrowRight } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { describedBy, Field } from '@/components/ui/field'
@@ -399,7 +401,9 @@ export function PairForm({
                   </p>
                 ) : loadError ? (
                   <div role="alert" className="space-y-3">
-                    <p className="form-error">{loadError}</p>
+                    <p className="form-error">
+                      <Reason>{loadError}</Reason>
+                    </p>
                     {mentionsReconnect(loadError) ? <ServicesLink className="mr-2" /> : null}
                     <Button
                       variant="secondary"
@@ -528,7 +532,9 @@ export function PairForm({
             )}
             {error ? (
               <DialogError className="space-y-3">
-                <p className="form-error">{error}</p>
+                <p className="form-error">
+                  <Reason>{error}</Reason>
+                </p>
                 {mentionsReconnect(error) ? <ServicesLink /> : null}
               </DialogError>
             ) : null}

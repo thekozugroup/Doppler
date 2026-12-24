@@ -373,6 +373,7 @@ class Daemon:
             # the reason why it failed.
             self._fail(url, names[url], exc)
             self._unfinished.discard(url)
+        self._forget_solved([url for url in names if url not in stuck and url not in target_set])
 
         work = [item for item in plan if item[0] in target_set and item[0] not in stuck]
         if len(work) != len(plan):
@@ -442,6 +443,10 @@ class Daemon:
             self._unfinished.discard(url)
             return
 
+        # gamdl does not call each of these an error, and an empty playlist is not
+        # said at all. A sentence that points to the log has its reason there.
+        if outcome.error and "activity log" not in outcome.error:
+            log.error("%s | Error: %s", outcome.name, outcome.error)
         self.status.mark_finished(
             url,
             outcome.status,
@@ -807,6 +812,19 @@ class Daemon:
             with contextlib.suppress(OSError):
                 old.unlink(missing_ok=True)
         return failed
+
+    def _forget_solved(self, urls: list[str]) -> None:
+        """Clears the failure of playlists that have got their names, and are not checked now."""
+        status = self.status.read()
+        for url in urls:
+            entry = status.get(url) or {}
+            waited = str(entry.get("lastError") or "").startswith(NAME_IN_USE.partition("{}")[0])
+            if waited and entry.get("status") == "failed":
+                if not entry.get("playlistFile"):
+                    state = "idle"
+                else:
+                    state = "partial" if entry.get("missingCount") else "complete"
+                self.status.update(url, status=state, lastError="")
 
     @staticmethod
     def _tracks_on_disk(playlist: Path, *, output_root: Path) -> set[str]:

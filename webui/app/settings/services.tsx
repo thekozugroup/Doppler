@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+
+import { Reason } from '@/components/reason'
 import Link from 'next/link'
 import { toast } from 'sonner'
 
@@ -516,7 +518,9 @@ export function AgentsGroup({
       </div>
       {loadError && quiet ? null : loadError ? (
         <div role="alert" className="py-3.5">
-          <p className="form-error">{loadError}</p>
+          <p className="form-error">
+            <Reason>{loadError}</Reason>
+          </p>
           <Button variant="secondary" size="sm" className="mt-3" onClick={() => void load()}>
             Try again
           </Button>

@@ -107,6 +107,12 @@ test('rules flag versions and compilations but not look-alike titles', () => {
     [{ title: 'Song (Take 1, June 1965)' }, /Demo/],
     [{ title: 'Song (Take 7 / Instrumental)' }, /Demo/],
     [{ title: 'Song (Take 3 - Stereo Version)' }, /Demo/],
+    [{ title: 'Song (Take 3 Version)' }, /Demo/],
+    [{ title: 'Song (Take 16 Version)' }, /Demo/],
+    [{ title: 'Song (Take 6 / Mono)' }, /Demo/],
+    ...'alternate,outtake,demo,mix,complete,remake,rehearsal,false start,breakdown,insert,master,remaster,remastered,instrumental,take 4,1965'
+      .split(',')
+      .map((note): [{ title: string }, RegExp] => [{ title: `Song (Take 2 ${note})` }, /Demo/]),
     [{ title: 'Song (Alternate)' }, /Demo/],
     [{ title: 'Song (Alternative Version)' }, /Demo/],
     [{ title: 'Song (Alt. Version)' }, /Demo/],
@@ -139,6 +145,7 @@ test('rules flag versions and compilations but not look-alike titles', () => {
     { title: 'Song (feat. Take 6)' },
     { title: 'Song (Take 6, Stevie Wonder)' },
     { title: 'Song (Take 6 Version)' },
+    { title: 'Song (Take 6 / Stevie Wonder)' },
     { title: 'Song - Take 5, Pt. 2' },
     { title: 'Concerto (Piano Concerto No. 2)' },
     { title: 'Song (Remastered 2009)' },

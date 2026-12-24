@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+
+import { Reason } from '@/components/reason'
 import { Check } from '@/components/icons'
 import { SettingSwitch } from '@/components/setting-row'
 import { Button } from '@/components/ui/button'
@@ -332,7 +334,7 @@ export function VerifierPanel({
               >
                 {error ? (
                   <p role="alert" className="form-error">
-                    {error}
+                    <Reason>{error}</Reason>
                   </p>
                 ) : null}
                 {/* Always in the dialog, so a result that appears later is announced. */}

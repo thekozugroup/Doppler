@@ -1,5 +1,6 @@
 import * as React from 'react'
 
+import { Reason } from '@/components/reason'
 import { WarningCircle, WarningTriangle } from '@/components/icons'
 import { cn } from '@/lib/utils'
 
@@ -18,7 +19,7 @@ export function RowError({
   return (
     <p className={cn('row-error', warn && 'text-warning', className)} {...props}>
       <Icon className="size-4" />
-      <span>{children}</span>
+      <span>{typeof children === 'string' ? <Reason>{children}</Reason> : children}</span>
     </p>
   )
 }

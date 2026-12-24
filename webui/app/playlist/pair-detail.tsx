@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+
+import { Reason } from '@/components/reason'
 import { useRouter, useSearchParams } from 'next/navigation'
 
 import { ArrowRight, Check, MoreHoriz, Refresh, WarningCircle } from '@/components/icons'
@@ -390,7 +392,7 @@ export function PairDetail({
       // Whether the server did it cannot be told yet, but this page can be read.
       const back =
         notKnown(what) !== what
-          ? `${notKnown(what)} If so, this page shows it in a moment. If not, try again.`
+          ? `${notKnown(what)} No answer came. If nothing changes here in a moment, try again.`
           : `${what} No answer came. Try again.`
       if (unsure && latest && notKnown(what) !== what) failed = back
       // A check or a search has its own sentence. The page was just read, so
@@ -628,9 +630,11 @@ export function PairDetail({
       {comparison.error ? (
         <div role="alert" className={cn('space-y-3', comparison.data && 'mb-6')}>
           <p className="form-error">
-            {comparison.data
-              ? 'The track list could not be updated. It is from the check before.'
-              : comparison.error}
+            {comparison.data ? (
+              'The track list could not be updated. It is from the check before.'
+            ) : (
+              <Reason>{comparison.error}</Reason>
+            )}
           </p>
           <Button
             variant="secondary"
@@ -1008,7 +1012,7 @@ export function PairDetail({
             </DialogHeader>
             {removeError ? (
               <p role="alert" className="form-error">
-                {removeError}
+                <Reason>{removeError}</Reason>
               </p>
             ) : null}
             <DialogFooter>

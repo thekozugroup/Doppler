@@ -1149,7 +1149,8 @@ test('other error answers say what to do and are not repeated', async () => {
   assert.equal(log.calls.length, 1)
   log = answers(status(404))
   await assert.rejects(apple().tracks('p.1'), /could not find that playlist or track/)
-  assert.equal(log.calls.length, 1)
+  // The tracks once, and then whether the playlist itself is there.
+  assert.equal(log.calls.length, 2)
   globalThis.fetch = async () => new Response('<html>', { status: 200 })
   await assert.rejects(apple().listPlaylists(), /sent an answer that could not be read/)
 })

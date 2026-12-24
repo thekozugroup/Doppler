@@ -509,8 +509,10 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
 /* A note that receives focus because it alone says what to do next. */
 .inline-note[tabindex='-1']:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .dialog-body + .dialog-footer { margin-top: -1rem; }
+.dialog-body:empty + .dialog-footer { margin-top: 0; }
 /* The description, once it is in the body, keeps one gap whatever spacing the body's fields use. */
 .dialog-body > .dialog-lede { margin-bottom: 1.25rem; }
+.dialog-body > .dialog-lede:last-child { margin-bottom: 0; }
 .dialog-body > .dialog-lede + * { margin-top: 0; }
 .dialog-body:has(+ .dialog-footer) { padding-bottom: 1.25rem; }
 
@@ -740,6 +742,7 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
   [role='switch'][data-state='checked'] > span { background: HighlightText; }
   .choice input:checked::before { background: Highlight; forced-color-adjust: none; }
   [role='radio'][aria-checked='true'], nav [aria-current='page'], [data-highlighted] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  [data-highlighted] :is(span, svg) { color: HighlightText !important; }
   .status::before { background: CanvasText; forced-color-adjust: none; }
   .form-error:not(:empty)::before { background-color: CanvasText; forced-color-adjust: none; }
   .track-legend i, .song-row::before { forced-color-adjust: none; }

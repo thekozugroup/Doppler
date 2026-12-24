@@ -4,8 +4,11 @@ import { test } from 'node:test'
 import {
   actionError,
   ApiError,
+  isReachable,
   notKnown,
+  onReachable,
   outcomeUnknown,
+  reasonNow,
   request,
   ShownError,
   whileRetrying,
@@ -108,4 +111,41 @@ test('an answer that breaks off is no answer', async (t) => {
     assert.equal(outcomeUnknown(error), true)
     return true
   })
+})
+
+test('a reason stops saying that the web UI cannot be reached once it answers', () => {
+  const lost = 'The web UI cannot be reached. Check that it is running, then try again.'
+  const said = actionError(new ApiError(lost, 0), 'Not saved.')
+  assert.equal(reasonNow(said, false), said)
+  assert.equal(
+    reasonNow(said, true),
+    'It is not known whether this was saved. No answer came. Try again.',
+  )
+  assert.equal(
+    reasonNow(
+      said.replace(', then try again.', ', then press Enter in the field to try again.'),
+      true,
+    ),
+    'It is not known whether this was saved. No answer came. Press Enter in the field to try again.',
+  )
+  assert.equal(reasonNow('The playlist is private.', true), 'The playlist is private.')
+})
+
+test('a request tells whether the web UI answers', async () => {
+  const real = globalThis.fetch
+  const seen: boolean[] = []
+  globalThis.fetch = () => Promise.resolve(new Response('{}'))
+  await request('/api/status')
+  const stop = onReachable(() => seen.push(isReachable()))
+  try {
+    globalThis.fetch = () => Promise.reject(new TypeError('refused'))
+    await assert.rejects(request('/api/status'))
+    await assert.rejects(request('/api/status'))
+    globalThis.fetch = () => Promise.resolve(new Response('{"error":"x"}', { status: 500 }))
+    await assert.rejects(request('/api/status'))
+  } finally {
+    globalThis.fetch = real
+    stop()
+  }
+  assert.deepEqual(seen, [false, true])
 })

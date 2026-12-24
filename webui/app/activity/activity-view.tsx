@@ -15,6 +15,8 @@ import { cn } from '@/lib/utils'
 // The log is searched once typing pauses for this long.
 const SEARCH_DELAY_MS = 250
 const READ_AGAIN_MS = 10_000
+// The live stream is tried again after it has been read for this long instead.
+const STREAM_AGAIN_MS = 60_000
 
 // Bounds the DOM: an all-night sync would otherwise add tens of thousands of lines.
 const added = (previous: string[], more: string[]) => [...previous, ...more].slice(-LOG_MAX_LINES)
@@ -29,6 +31,25 @@ interface Lines {
   /** How many lines were found when the log was searched, before new ones came. */
   matches: number
 }
+
+/** Lines that were read. What the search found first stays: it is announced once. */
+const searchedFor = (
+  filter: string,
+  lines: string[],
+  after: string,
+  last: Lines | null,
+): Lines => ({
+  filter,
+  lines,
+  after,
+  matches: last?.filter === filter ? last.matches : lines.length,
+})
+
+/** What a search of the log found, in words. */
+const foundWords = (count: number, text: string) =>
+  count >= LOG_MAX_LINES
+    ? `The last ${count.toLocaleString('en')} lines that contain “${text}” are shown.`
+    : `${count ? formatCount(count, 'line contains', 'lines contain') : 'No lines contain'} “${text}”.`
 
 /** Whether the tab is in the background. */
 function useHidden(): boolean {
@@ -60,16 +81,21 @@ function useLog(filter: string, paused: boolean) {
   const [stalled, setStalled] = React.useState('')
   // The live stream failed, so the log is read again every 10 seconds.
   const [polling, setPolling] = React.useState(false)
+  // The filter that could not be searched for, if that is so.
+  const [failed, setFailed] = React.useState('')
   const [connected, setConnected] = React.useState(false)
+  // Whether that is how the log is updated. It stays so while the stream is tried again.
+  const [slow, setSlow] = React.useState(false)
   const hidden = useHidden()
 
-  // The filter to search for. Clearing it needs no wait.
-  const [wanted, setWanted] = React.useState('')
+  // The filter to search for. Clearing it needs no wait, nor does one from the
+  // address. Null until that has been read, so only one stream is opened.
+  const [wanted, setWanted] = React.useState<string | null>(null)
   const text = filter.trim() ? filter : ''
   React.useEffect(() => {
-    const wait = setTimeout(() => setWanted(text), text ? SEARCH_DELAY_MS : 0)
+    const wait = setTimeout(() => setWanted(text), text && wanted !== null ? SEARCH_DELAY_MS : 0)
     return () => clearTimeout(wait)
-  }, [text])
+  }, [text, wanted])
 
   // What is there already, for the effect below, which must not run for each line.
   const have = React.useRef<Lines | null>(null)
@@ -83,6 +109,7 @@ function useLog(filter: string, paused: boolean) {
   }, [hidden, paused])
 
   React.useEffect(() => {
+    if (wanted === null) return
     const known = have.current?.filter === wanted ? have.current : null
     // While paused a new search is still answered, once.
     if (hidden || (paused && known)) return
@@ -95,17 +122,22 @@ function useLog(filter: string, paused: boolean) {
           const result = await api.logs(wanted ? LOG_MAX_LINES : LOG_HISTORY_LINES, wanted)
           if (stopped) return
           const lines = split(result.logs)
-          show({ filter: wanted, lines, after: '', matches: lines.length })
+          show((last) => searchedFor(wanted, lines, '', last))
+          setFailed('')
           setEmptyReason(result.message || '')
           setStalled('')
         } catch (error) {
           // The reason is the route's own, or that the web UI gave no answer.
-          if (!stopped) setStalled(errorMessage(error, 'The log could not be loaded.'))
+          if (stopped) return
+          setStalled(errorMessage(error, 'The log could not be loaded.'))
+          setFailed(wanted)
         }
       }
       void read()
       const timer = paused ? undefined : setInterval(() => void read(), READ_AGAIN_MS)
+      const again = setTimeout(() => setPolling(false), STREAM_AGAIN_MS)
       return () => {
+        clearTimeout(again)
         stopped = true
         clearInterval(timer)
       }
@@ -117,11 +149,13 @@ function useLog(filter: string, paused: boolean) {
     const source = new EventSource(`/api/logs/stream${query.size ? `?${query}` : ''}`)
     source.onopen = () => {
       setConnected(true)
+      setSlow(false)
       setStalled('')
     }
     source.addEventListener('found', (event: MessageEvent<string>) => {
       const lines = split(event.data)
-      show({ filter: wanted, lines, after: event.lastEventId, matches: lines.length })
+      show((last) => searchedFor(wanted, lines, event.lastEventId, last))
+      setFailed('')
       setEmptyReason('')
       if (paused) source.close()
     })
@@ -142,6 +176,7 @@ function useLog(filter: string, paused: boolean) {
       source.close()
       setConnected(false)
       setPolling(true)
+      setSlow(true)
     }
     return () => source.close()
   }, [wanted, paused, hidden, polling])
@@ -156,14 +191,17 @@ function useLog(filter: string, paused: boolean) {
     lines,
     /** Whether the lines are the answer, not what is shown until it is here. */
     ready: Boolean(text ? searched : all),
+    /** The whole log could not be searched, so any lines are from the part on the page. */
+    failed: Boolean(text && !searched && failed === text),
     /** What the search found, for a screen reader. New lines do not change it. */
-    result:
-      text && found && searched
-        ? `${found.matches ? formatCount(found.matches, 'line contains', 'lines contain') : 'No lines contain'} “${text}”.`
-        : '',
+    result: !text
+      ? ''
+      : !searched && failed === text
+        ? 'The log could not be searched.'
+        : emptyReason || (found && searched ? foundWords(found.matches, text) : ''),
     emptyReason,
     stalled,
-    polling,
+    slow,
     connected,
   }
 }
@@ -179,7 +217,10 @@ export function ActivityPage() {
   const [paused, setPaused] = React.useState(false)
   const [filter, setFilter] = React.useState('')
   const [follow, setFollow] = React.useState(true)
-  const { lines, ready, result, emptyReason, stalled, polling, connected } = useLog(filter, paused)
+  const { lines, ready, failed, result, emptyReason, stalled, slow, connected } = useLog(
+    filter,
+    paused,
+  )
   const viewport = React.useRef<HTMLPreElement>(null)
 
   // A failed playlist on the library page links here with its name as the filter.
@@ -200,7 +241,7 @@ export function ActivityPage() {
       ? 'Log: live'
       : stalled
         ? `Log: not updating. ${whileRetrying(stalled)}`
-        : polling
+        : slow
           ? 'Log: updating every 10 seconds'
           : 'Log: connecting…'
 
@@ -248,17 +289,26 @@ export function ActivityPage() {
             <span className="sr-only"> updates</span>
           </Button>
           {/* The whole current log, also while a filter is set. */}
-          <Button asChild variant="secondary" size="field" className="flex-1 sm:flex-none">
-            <a href="/api/logs?file=1" download="gamdl-downloader.log">
+          {emptyReason ? (
+            <Button variant="secondary" size="field" className="flex-1 sm:flex-none" disabled>
               <Download />
               Download log
-            </a>
-          </Button>
+            </Button>
+          ) : (
+            <Button asChild variant="secondary" size="field" className="flex-1 sm:flex-none">
+              <a href="/api/logs?file=1" download="gamdl-downloader.log">
+                <Download />
+                Download log
+              </a>
+            </Button>
+          )}
         </div>
 
         {/* The log itself is not a live region. */}
-        <p role="status" className="sr-only">
-          {result}
+        <p role="status" className={failed && lines.length ? 'form-help' : 'sr-only'}>
+          {failed && lines.length
+            ? `${result} These lines are from the part on this page.`
+            : result}
         </p>
         <pre
           ref={viewport}
@@ -279,13 +329,11 @@ export function ActivityPage() {
         >
           {lines.length === 0 ? (
             <span className="font-sans text-subhead text-muted-foreground">
-              {stalled && !ready ? (
+              {failed ? (
+                'The log could not be searched.'
+              ) : stalled && !ready && !filter.trim() ? (
                 // The page header says why. It is not said twice.
-                filter.trim() ? (
-                  'The log could not be searched.'
-                ) : (
-                  'No log lines to show.'
-                )
+                'No log lines to show.'
               ) : emptyReason ? (
                 // Nothing to filter: the reason there is no log comes first.
                 emptyReason

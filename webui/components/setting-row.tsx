@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 
+import { Reason } from '@/components/reason'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -129,7 +130,7 @@ export function SettingRow({
           squeeze the label. */}
       {error ? (
         <p id={errorId} role="alert" className="form-error -mt-1.5 w-full">
-          {error}
+          <Reason>{error}</Reason>
         </p>
       ) : null}
     </div>

@@ -257,10 +257,21 @@ export class AppleProvider implements MusicProvider {
       }
     })
   }
+  /** Whether Apple has this playlist and does not say that there are tracks in it. */
+  private async isEmpty(id: string): Promise<boolean> {
+    const page = await this.call<ApplePage>(`/v1/me/library/playlists/${encodeURIComponent(id)}`)
+    const found = page.data?.find((item) => item.id === id)
+    return Boolean(found && !found.attributes?.trackCount)
+  }
   async tracks(id: string): Promise<Track[]> {
     const items = await this.all(
       `/v1/me/library/playlists/${encodeURIComponent(id)}/tracks?limit=100&include=catalog`,
-    )
+    ).catch(async (error: unknown) => {
+      // "Not found" is also the answer for the tracks of a playlist without any.
+      if (error instanceof ServiceError && error.status === 404 && (await this.isEmpty(id)))
+        return []
+      throw error
+    })
     if (items.some((item) => !item.id))
       throw new Error(
         'Apple Music sent an incomplete playlist. No changes were sent. Select Check now again later.',

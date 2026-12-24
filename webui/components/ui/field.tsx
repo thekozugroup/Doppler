@@ -1,5 +1,6 @@
 import * as React from 'react'
 
+import { Reason } from '@/components/reason'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
@@ -34,7 +35,7 @@ export function Field({
       {children}
       {error ? (
         <p id={`${htmlFor}-error`} role="alert" className="form-error">
-          {error}
+          <Reason>{error}</Reason>
         </p>
       ) : null}
       {help ? (

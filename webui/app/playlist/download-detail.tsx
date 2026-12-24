@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 
+import { Reason } from '@/components/reason'
 import { useTryAgain } from '@/components/use-try-again'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -224,13 +225,20 @@ function FileTracks({ playlist }: { playlist: Playlist }) {
         Tracks
       </h2>
       {error ? (
-        <div role="alert" className="space-y-3">
-          <p className="form-error">{error}</p>
+        <div role="alert" className="mb-4 space-y-3">
+          <p className="form-error">
+            {tracks ? (
+              'The track list could not be updated. It may be out of date.'
+            ) : (
+              <Reason>{error}</Reason>
+            )}
+          </p>
           <Button variant="secondary" size="sm" pending={loading} onClick={again}>
             {loading ? 'Loading…' : 'Try again'}
           </Button>
         </div>
-      ) : tracks === undefined ? (
+      ) : null}
+      {error && !tracks ? null : tracks === undefined ? (
         <div className="space-y-2" aria-busy="true" aria-label="Loading tracks">
           <Skeleton className="h-14" />
           <Skeleton className="h-14" />
@@ -340,7 +348,7 @@ export function DownloadDetail({ entry, playlist }: { entry: Entry; playlist: Pl
             </DialogHeader>
             {removeError ? (
               <p role="alert" className="form-error">
-                {removeError}
+                <Reason>{removeError}</Reason>
               </p>
             ) : null}
             <DialogFooter>
