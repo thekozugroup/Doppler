@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 
-import { Reason } from '@/components/reason'
+import { Reason, useLoadAgain, useReadBack } from '@/components/reason'
 import Link from 'next/link'
 import { toast } from 'sonner'
 
@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
-import { actionError, errorMessage, request, whileRetrying } from '@/lib/api'
+import { actionError, errorMessage, outcomeUnknown, request, whileRetrying } from '@/lib/api'
 import { describeRules } from '@/lib/bridge/rules'
 import { providerName, type Provider } from '@/lib/bridge/types'
 import { restoreLostFocus } from '@/lib/focus'
@@ -384,6 +384,7 @@ export function useAgentSettings(): AgentStore {
   React.useEffect(() => {
     void load()
   }, [load])
+  useLoadAgain(load, loadError)
   return { state, setState, loadError, load }
 }
 
@@ -431,9 +432,27 @@ export function AgentsGroup({
   )
   const [copied, setCopied] = React.useState(false)
 
+  // The value whose save got no answer. What was stored is then read.
+  const unanswered = React.useRef<boolean | null>(null)
+  const readBack = useReadBack(async () => {
+    const asked = unanswered.current
+    if (asked === null) return true
+    const stored = await request<AgentSettings>('/api/mcp/settings').catch(() => null)
+    // The switch was used again meanwhile: that save answers for it.
+    if (unanswered.current !== asked) return true
+    if (!stored) return false
+    unanswered.current = null
+    setState(stored)
+    const saved = stored.writes === asked
+    setSaveError(saved ? '' : 'The setting was not saved. Try again.')
+    if (saved) onSave?.('saved')
+    return true
+  })
+
   const setWrites = async (writes: boolean) => {
     if (!state) return
     const before = state
+    unanswered.current = null
     setSaveError('')
     // Shown at once, and put back if the server does not accept it.
     setState({ ...state, writes })
@@ -448,6 +467,10 @@ export function AgentsGroup({
     } catch (err) {
       setState(before)
       setSaveError(actionError(err, 'The setting was not saved.'))
+      if (outcomeUnknown(err)) {
+        unanswered.current = writes
+        readBack()
+      }
       onSave?.('failed')
     }
   }

@@ -1919,6 +1919,10 @@ def test_what_a_playlist_is_after_it_waited(daemon, entry, state):
     daemon.status.update(JAZZ, status="failed", lastError="The disk is full.")
     daemon._forget_solved([ROCK, JAZZ, POP])
     status = daemon.status.read()
+    # One that is being downloaded again is not touched.
+    daemon.status.update(ROCK, status="running", lastError=NAME_IN_USE.format("x"))
+    daemon._forget_solved([ROCK])
+    assert daemon.status.read()[ROCK]["status"] == "running"
     assert (status[ROCK]["status"], status[ROCK]["lastError"]) == (state, "")
     assert status[JAZZ]["lastError"] == "The disk is full." and POP not in status
 

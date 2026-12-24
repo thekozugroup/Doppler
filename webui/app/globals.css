@@ -255,7 +255,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .page { @apply flex w-full max-w-[44rem] flex-col gap-12; }
   .page-wide { @apply max-w-none; }
   /* A page whose one surface fills the window height, such as the log. */
-  .page-fill { @apply h-[calc(100dvh-12.5rem)] min-h-96 lg:h-[calc(100dvh-10.5rem)]; }
+  .page-fill { @apply h-[calc(100dvh-12.5rem)] min-h-[28rem] lg:h-[calc(100dvh-10.5rem)]; }
   .page-fill-body { @apply flex min-h-0 flex-1 flex-col gap-4; }
   .page-header { @apply flex flex-wrap items-end justify-between gap-x-6 gap-y-3; }
   .page-title { @apply font-display text-title1 tracking-[-0.04em]; }
@@ -742,6 +742,8 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
   [role='switch'][data-state='checked'] > span { background: HighlightText; }
   .choice input:checked::before { background: Highlight; forced-color-adjust: none; }
   [role='radio'][aria-checked='true'], nav [aria-current='page'], [data-highlighted] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  /* A transparent border is drawn here, and the rule cannot fade in: the footer's is the only one. */
+  .dialog-header, .dialog::before { border-bottom-color: Canvas; animation: none; }
   [data-highlighted] :is(span, svg) { color: HighlightText !important; }
   .status::before { background: CanvasText; forced-color-adjust: none; }
   .form-error:not(:empty)::before { background-color: CanvasText; forced-color-adjust: none; }

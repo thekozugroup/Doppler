@@ -838,6 +838,12 @@ export function Review({
             still belong to it.
           </p>
         ) : null}
+        {plan.emptied && pair.auto && plan.additions.length > 0 ? (
+          <p className="inline-note">
+            This playlist had tracks on <span translate="no">{destination}</span> at an earlier
+            check and is empty now, so nothing is added until you apply it.
+          </p>
+        ) : null}
         {plan.verifierError ? (
           <p className="inline-note">
             The decision model was not used for this check, so only the built-in checks ran.{' '}

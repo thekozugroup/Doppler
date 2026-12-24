@@ -43,6 +43,9 @@ in to the same account.
 **"Apple could not find that playlist".** The playlist was deleted or made
 private. Open it from the Playlists page and choose Remove playlist.
 
+**"Apple lists no tracks in this playlist".** Add tracks to it in Apple Music, or
+remove the playlist here. A file that was published before is kept.
+
 **"Apple refused some tracks in this audio quality".** Apple listed the track in
 Lossless or another quality and then refused it. gamdl's documentation says that
 this is usual for Lossless with a `cookies.txt` sign-in. Under **Settings** →

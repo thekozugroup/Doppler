@@ -47,7 +47,11 @@ type AppleItem = {
     artwork?: { url?: string }
     playParams?: { globalId?: string }
   }
-  relationships?: { catalog?: { data?: AppleItem[] }; albums?: { data?: AppleItem[] } }
+  relationships?: {
+    catalog?: { data?: AppleItem[] }
+    albums?: { data?: AppleItem[] }
+    tracks?: { data?: AppleItem[]; next?: string }
+  }
 }
 type ApplePage = { data?: AppleItem[]; next?: string }
 const TESTING = process.env.NODE_ENV === 'test'
@@ -215,7 +219,7 @@ export class AppleProvider implements MusicProvider {
       )
     this.credentials.storefront = page.data[0].id
   }
-  private async all(route: string): Promise<AppleItem[]> {
+  private async all(route: string, onPage?: () => void): Promise<AppleItem[]> {
     const data: AppleItem[] = []
     const seen = new Set<string>()
     const first = new URLSearchParams(route.split('?')[1] || '')
@@ -226,6 +230,7 @@ export class AppleProvider implements MusicProvider {
         )
       seen.add(route)
       const page = await this.call<ApplePage>(route)
+      onPage?.()
       if (!Array.isArray(page.data))
         throw new Error(
           'Apple Music sent an incomplete playlist. No changes were sent. Select Check now again later.',
@@ -257,18 +262,32 @@ export class AppleProvider implements MusicProvider {
       }
     })
   }
-  /** Whether Apple has this playlist and does not say that there are tracks in it. */
+  /**
+   * Whether Apple says that this playlist has no tracks. It has to say so: a
+   * list that is taken for empty by mistake would get all its tracks again.
+   */
   private async isEmpty(id: string): Promise<boolean> {
-    const page = await this.call<ApplePage>(`/v1/me/library/playlists/${encodeURIComponent(id)}`)
+    const page = await this.call<ApplePage>(
+      `/v1/me/library/playlists/${encodeURIComponent(id)}?include=tracks`,
+    )
     const found = page.data?.find((item) => item.id === id)
-    return Boolean(found && !found.attributes?.trackCount)
+    const count = found?.attributes?.trackCount
+    const tracks = found?.relationships?.tracks
+    if (count) return false
+    return tracks?.data ? !tracks.data.length && !tracks.next : count === 0
   }
   async tracks(id: string): Promise<Track[]> {
-    const items = await this.all(
-      `/v1/me/library/playlists/${encodeURIComponent(id)}/tracks?limit=100&include=catalog`,
-    ).catch(async (error: unknown) => {
-      // "Not found" is also the answer for the tracks of a playlist without any.
-      if (error instanceof ServiceError && error.status === 404 && (await this.isEmpty(id)))
+    const route = `/v1/me/library/playlists/${encodeURIComponent(id)}/tracks?limit=100&include=catalog`
+    let first = true
+    const items = await this.all(route, () => (first = false)).catch(async (error: unknown) => {
+      // "Not found" can also be the answer for the tracks of a playlist without
+      // any. After a first page there are some, so there it is a failure.
+      if (
+        first &&
+        error instanceof ServiceError &&
+        error.status === 404 &&
+        (await this.isEmpty(id))
+      )
         return []
       throw error
     })

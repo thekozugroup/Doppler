@@ -1696,6 +1696,72 @@ test('an automatic run that applies nothing says what waits, once for the same c
   assert.deepEqual((await readState()).events, [])
 })
 
+test('a playlist that is suddenly empty gets nothing by itself', async () => {
+  await save({ auto: 'additions' })
+  const songs = ['Alpha', 'Beta', 'Gamma']
+  const source = new Fake(songs.map((name) => track(name, name)))
+  const all = songs.map((name) => track(`y${name}`, name, { entryId: `e${name}` }))
+  const destination = new Fake([], all)
+  const factory = factoryFor(source, destination)
+  // Empty from the start: this is what a new playlist looks like.
+  await engine.runScheduled(pair.id, factory)
+  assert.equal(destination.records.length, 3)
+  // Read as empty, again and again: nothing is added.
+  destination.records = []
+  for (let run = 0; run < 3; run++) await engine.runScheduled(pair.id, factory)
+  assert.equal(destination.records.length, 0)
+  let state = await readState()
+  assert.equal(state.plans[0].emptied, true)
+  assert.equal(
+    state.events.filter((event) => event.message.startsWith('Nothing applied')).length,
+    1,
+  )
+  assert.equal(
+    state.events[0].message,
+    'Nothing applied: 3 ready for you to apply, because the playlist had tracks at an earlier check and is empty now.',
+  )
+  // A person can, and after that it goes on by itself.
+  await engine.applyPlan(state.plans[0].id, factory)
+  assert.equal(destination.records.length, 3)
+  destination.records.pop()
+  await engine.runScheduled(pair.id, factory)
+  state = await readState()
+  assert.equal(state.plans[0].emptied, undefined)
+  assert.equal(destination.records.length, 3)
+})
+
+test('one reading of an empty playlist does not undo what was decided', async () => {
+  await save({ auto: 'additions' })
+  const source = new Fake([track('a', 'Alpha'), track('b', 'Alpha by another name')])
+  const entries = [
+    track('ya', 'Alpha', { entryId: 'e1' }),
+    track('old', 'Old recording', { entryId: 'e2' }),
+    track('new', 'New recording', { entryId: 'e3' }),
+  ]
+  const destination = new Fake(entries, [track('yb', 'Alpha by another name')])
+  const factory = factoryFor(source, destination)
+  // "Use the one that is there", and a replaced entry that waits to be removed by hand.
+  const replaced = { side: 'destination' as const, entryId: 'e2', id: 'old', by: 'new' }
+  await saveMemory(pair.id, {
+    source: source.records,
+    destination: entries,
+    links: { a: 'ya', b: 'ya' },
+    verdicts: {},
+    shared: ['b'],
+    replaced: [replaced],
+  })
+  destination.records = []
+  await engine.runScheduled(pair.id, factory)
+  await engine.runScheduled(pair.id, factory)
+  destination.records = entries
+  await engine.runScheduled(pair.id, factory)
+  assert.deepEqual(destination.added, [])
+  const memory = await readMemory(pair.id)
+  assert.deepEqual(memory.shared, ['b'])
+  assert.deepEqual(memory.replaced, [replaced])
+  assert.equal(memory.emptied, undefined)
+})
+
 test('an automatic run that holds back only removals says so, with the reason, once', async () => {
   const messages = async () => (await readState()).events.map((event) => event.message)
   const extras = (count: number) =>
@@ -2796,7 +2862,11 @@ test('a replacement dated in the future is not trusted, and a share list that is
       memory.replaced = [{ side: 'destination', entryId: 'd1', id: 'a', by: 'a2', removed: true }]
     memory.replaced![0].at = '2099-01-01T00:00:00Z'
     await saveMemory(pair.id, memory)
-    destination.tracks = async () => (await read()).filter((item) => item.id !== 'a2')
+    // Another entry is there, as an empty playlist would make this wait.
+    destination.tracks = async () => [
+      ...(await read()).filter((item) => item.id !== 'a2'),
+      track('other', 'Other', { entryId: 'd9' }),
+    ]
     const plan = await engine.previewPair(pair.id, factory)
     // The record is dropped: the old entry is a problem again where it still
     // is, and the track is one to add where it is not.

@@ -934,6 +934,7 @@ export async function analyse(
   const stillShared = [...shared].filter((id) =>
     destinationTracks.some((candidate, at) => candidate.id === links[id] && !hand.includes(at)),
   )
+  const emptied = !destinationRaw.length && Boolean(old.destination.length || old.emptied)
   const plan: Plan = {
     id: randomUUID(),
     pairId: pair.id,
@@ -947,6 +948,7 @@ export async function analyse(
     issues,
     outOfOrder: outOfSequence(order).size,
     removalsHeld: removalsHeld || undefined,
+    emptied: emptied || undefined,
     verifierError,
     searchLimited: searchLimited || undefined,
     state: 'pending',
@@ -976,8 +978,11 @@ export async function analyse(
       verdicts,
       rulesKey: key,
       searches,
-      replaced: replaced.length ? replaced : undefined,
-      shared: stillShared.length ? stillShared : undefined,
+      // What a person decided about entries that are gone only because the
+      // whole playlist reads as empty is kept: they can be back at the next check.
+      replaced: emptied ? old.replaced : replaced.length ? replaced : undefined,
+      shared: emptied ? old.shared : stillShared.length ? stillShared : undefined,
+      emptied: emptied || undefined,
     },
   }
 }
@@ -1780,8 +1785,13 @@ export async function applyPlan(
           'Some recordings are flagged by your library rules. Choose another recording, select Keep this recording, or select Never add, before applying.',
         )
     }
-    const additions = options.auto ? plan.additions.filter(additionCertain) : plan.additions
-    const refused = options.auto ? removalsRefused(pair, plan) : undefined
+    const certain = options.auto ? plan.additions.filter(additionCertain) : plan.additions
+    const additions = options.auto && plan.emptied ? [] : certain
+    const refused = !options.auto
+      ? undefined
+      : additions.length < certain.length
+        ? ', because the playlist had tracks at an earlier check and is empty now.'
+        : removalsRefused(pair, plan)
     const allowed = plan.blocked || refused ? [] : plan.removals
     // An addition that waits for a person often has its counterpart already
     // on the destination under another name, where it is listed as a removal:
