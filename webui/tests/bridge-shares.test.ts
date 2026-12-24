@@ -1100,14 +1100,22 @@ test('a late replacement goes to the track that waits, not only to those that sh
     [
       track('s1', 'Alpha', { entryId: 'se1', ...alpha }),
       track('s2', 'Alpha', { entryId: 'se2', album: 'Second' }),
-      track('s3', 'Alpha (Live)', { entryId: 'se3', album: 'Live Again' }),
+      track('s3', 'Alpha (Live)', { entryId: 'se3', album: 'Live at Home' }),
     ],
     [liveAlpha],
     { destination: releases },
     { auto: 'additions' },
   )
-  await saveMemory('pair', { ...(await readMemory('pair')), links: { s2: 'dx' } })
-  await engine.previewPair('pair', factory)
+  await saveMemory('pair', {
+    ...(await readMemory('pair')),
+    links: { s2: 'dx', s3: 'dx' },
+    shared: ['s2'],
+  })
+  const plan = await engine.previewPair('pair', factory)
+  assert.deepEqual(
+    plan.additions.map((match) => match.source.id),
+    ['s1'],
+  )
   const caughtUp = lagging(to)
   await replaceLive(factory, 'dc')
   await engine.runScheduled('pair', factory)
