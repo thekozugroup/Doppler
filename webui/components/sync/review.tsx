@@ -126,6 +126,18 @@ function RowSearch({
   const [query, setQuery] = React.useState('')
   const [missing, setMissing] = React.useState(false)
   const field = React.useRef<HTMLInputElement>(null)
+  // Words sent while something else was running. They are searched for once it ends.
+  const [next, setNext] = React.useState<{ words: string }>()
+  const sent = React.useRef<string>(undefined)
+  const send = (words: string) => {
+    sent.current = words
+    onSearch(words || undefined)
+  }
+  React.useEffect(() => {
+    if (busy || !next) return
+    setNext(undefined)
+    send(next.words)
+  }, [busy, next])
   const id = React.useId()
   // Closing the field removes what had focus, so focus goes back to the button that opened it.
   const opener = React.useRef<HTMLButtonElement>(null)
@@ -137,9 +149,12 @@ function RowSearch({
   const close = () => {
     onEdit()
     setMissing(false)
+    setNext(undefined)
     closed.current = true
     setOpen(false)
   }
+  // Other words can be sent while a search runs, so the button is held only for the same ones.
+  const searching = Boolean(next) || (pending && query.trim() === sent.current)
   if (!open)
     return (
       <Button ref={opener} size="sm" variant="ghost" busy={busy} onClick={() => setOpen(true)}>
@@ -154,9 +169,11 @@ function RowSearch({
       onSubmit={(event) => {
         event.preventDefault()
         const words = query.trim()
-        if (words || title) return onSearch(words || undefined)
-        setMissing(true)
-        field.current?.focus()
+        if (!words && !title) {
+          setMissing(true)
+          field.current?.focus()
+        } else if (busy) setNext({ words })
+        else send(words)
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
@@ -178,6 +195,7 @@ function RowSearch({
         onChange={(event) => {
           onEdit()
           setMissing(false)
+          setNext(undefined)
           setQuery(event.target.value)
         }}
         placeholder="Song, artist or album"
@@ -186,14 +204,9 @@ function RowSearch({
         aria-invalid={missing ? true : undefined}
         aria-describedby={missing ? `${id}-error ${id}-help` : `${id}-help`}
       />
-      {missing ? (
-        <p id={`${id}-error`} role="alert" className="form-error basis-full">
-          Enter a song, artist or album.
-        </p>
-      ) : null}
       <div className="flex gap-2">
-        <Button type="submit" size="field" variant="secondary" busy={busy} pending={pending}>
-          {pending ? 'Searching…' : 'Search'}
+        <Button type="submit" size="field" variant="secondary" pending={searching}>
+          {searching ? 'Searching…' : 'Search'}
         </Button>
         <Button size="field" variant="ghost" onClick={close}>
           Cancel
@@ -201,6 +214,12 @@ function RowSearch({
           <For title={title} />
         </Button>
       </div>
+      {/* Below the buttons, so that the one just pressed stays where it is. */}
+      {missing ? (
+        <p id={`${id}-error`} role="alert" className="form-error basis-full">
+          Enter a song, artist or album.
+        </p>
+      ) : null}
       <p id={`${id}-help`} className="form-help basis-full">
         {title ? 'Leave it empty to search for this track again, more widely. ' : ''}What is found
         is listed above.
@@ -215,6 +234,13 @@ function useOutcome(busy: string) {
   // After the first search of a problem track the row itself shows what came of it.
   const [spokenOnly, setSpokenOnly] = React.useState(false)
   const edits = React.useRef(0)
+  const line = React.useRef<HTMLParagraphElement>(null)
+  // On a small screen it can end up under the tab bar.
+  React.useEffect(() => {
+    if (!text || spokenOnly) return
+    const row = line.current?.closest('[data-row]')
+    if (row?.contains(document.activeElement)) line.current?.scrollIntoView({ block: 'nearest' })
+  }, [text, spokenOnly])
   // It is about the list as the search left it, so any later action ends it.
   React.useEffect(() => {
     if (busy) setText('')
@@ -233,6 +259,7 @@ function useOutcome(busy: string) {
     },
     line: (
       <p
+        ref={line}
         role="status"
         className={spokenOnly ? 'sr-only' : 'text-footnote wrap-anywhere not-empty:mt-2'}
       >

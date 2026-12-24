@@ -2155,17 +2155,18 @@ export async function applyPlan(
       noteEmpty(memory, lastHeld(memory, 'destination'), made, removed)
       plan.state = 'failed'
       await forgetMissed()
-      const reason = [missedText(missed, service), explain(error, 'The service stopped answering.')]
-        .filter(Boolean)
-        .join(' ')
+      const reason = explain(error, 'The service stopped answering.')
+      const skipped = missedText(missed, service)
       // Most reasons already end by saying to check again.
       const next = reason.includes('Check now')
         ? ''
         : ' Select Check now to see the remaining changes.'
       const done =
         added + removed
-          ? `${changedText(added, removed)}, then stopped.`
-          : 'Stopped at the first change.'
+          ? `${changedText(added, removed)}, then stopped.${skipped ? ` ${skipped}` : ''}`
+          : skipped
+            ? `${skipped} Stopped at the next change.`
+            : 'Stopped at the first change.'
       plan.error = `${done} ${reason}${next}`
       pair.error = plan.error
       log(state, pair, plan.error, 'error')

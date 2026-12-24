@@ -610,6 +610,14 @@ test('a search says what it brought', () => {
     searchOutcome(list(), { ...list('a'), target: { ...target, album: undefined } }).text,
     '1 recording was found. “Song” is now chosen.',
   )
+  // For a problem track, a recording that follows the rules is suggested.
+  const suggested = (id?: string) => ({ ...list('a'), suggestedId: id })
+  assert.equal(
+    searchOutcome(list(), suggested('a')).text,
+    '1 recording was found. “a” is now suggested.',
+  )
+  assert.equal(searchOutcome(suggested('a'), suggested('a')).text, 'Nothing new was found.')
+  assert.equal(searchOutcome(suggested('a'), suggested()).text, 'Nothing new was found.')
   // One that was chosen before is not news.
   assert.equal(
     searchOutcome({ ...list('a'), target }, { ...list('a'), target }).text,

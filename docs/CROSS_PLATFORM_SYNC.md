@@ -130,7 +130,7 @@ and channel only, so the checks have less to work with.
 | A track to add | Apple Music: the recording's ISRC, then title and artist, then the title without version notes such as "(Live)". YouTube Music: artist and title, ten results |
 | A flagged track on Apple Music | Searched during the check. The recording that follows the rules is preselected as **Suggested**; with a decision model, the model picks it |
 | A flagged track on YouTube Music | Searched when you select **Find a replacement**, to spare the daily allowance |
-| **Search**, on a track to add or a problem track | Any words you type, on the service concerned. With the field empty, a wider search for the track itself |
+| **Search**, on a track to add or a problem track | Any words you type, on the service concerned. With the field empty, a wider search for the track itself. A track whose title is unknown needs words |
 
 On YouTube Music, **Find a replacement** and a search with the field empty make
 two searches, and use twice the allowance of a search for words you type.

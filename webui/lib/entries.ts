@@ -7,6 +7,8 @@ import {
   type Match,
   type Pair,
   type Plan,
+  type Issue,
+  type Track,
 } from './bridge/types.ts'
 import { formatCount } from './format.ts'
 import type { PlaylistView } from './store.ts'
@@ -347,7 +349,7 @@ export function waitingNote(match: Match): string {
   return 'No matching recording was found. Select Search to look for it by another name, or Never add.'
 }
 
-type Listed = Pick<Match, 'candidates' | 'target'>
+type Listed = Pick<Match, 'candidates' | 'target'> & Pick<Issue, 'suggestedId'>
 export interface SearchOutcome {
   text: string
   /** Whether the row changed. */
@@ -364,9 +366,16 @@ export function searchOutcome(before: Listed, after: Listed, query?: string): Se
     `${formatCount(added, 'recording')} ${verb} ${known.size ? 'added to the list' : `found${words}`}.`
   // A result that is the only clear match is chosen for a track that had none.
   const target = before.target ? undefined : after.target
-  const chosen =
-    target && `“${[target.title, target.album].filter(Boolean).join(' · ')}” is now chosen.`
-  const text = [found, chosen].filter(Boolean).join(' ')
+  // For a problem track the best one is suggested, and preselected.
+  const suggested =
+    after.suggestedId === before.suggestedId
+      ? undefined
+      : after.candidates.find((track) => track.id === after.suggestedId)
+  const named = (track: Track | undefined, state: string) =>
+    track && `“${[track.title, track.album].filter(Boolean).join(' · ')}” is now ${state}.`
+  const text = [found, named(target, 'chosen'), named(suggested, 'suggested')]
+    .filter(Boolean)
+    .join(' ')
   return text
     ? { text, changed: true }
     : { text: `Nothing${known.size ? ' new' : ''} was found${words}.`, changed: false }

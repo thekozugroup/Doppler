@@ -2255,7 +2255,7 @@ test('a withdrawn recording is forgotten also when a later add fails', async () 
   const plan = await engine.previewPair(pair.id, factory)
   await assert.rejects(
     engine.applyPlan(plan.id, factory),
-    /^Error: Stopped at the first change\. “Alpha” was not added, because .* YouTube Music is having problems\./,
+    /^Error: “Alpha” was not added, because .* Stopped at the next change\. YouTube Music is having problems\./,
   )
   const next = await engine.previewPair(pair.id, factory)
   assert.deepEqual(
