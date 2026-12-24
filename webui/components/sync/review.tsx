@@ -161,14 +161,16 @@ function RowSearch({
         maxLength={200}
         aria-describedby={`${id}-help`}
       />
-      <Button type="submit" size="field" variant="secondary" busy={busy} pending={pending}>
-        {pending ? 'Searching…' : 'Search'}
-      </Button>
-      <Button size="field" variant="ghost" onClick={close}>
-        Cancel
-        <span className="sr-only"> search</span>
-        <For title={title} />
-      </Button>
+      <div className="flex gap-2">
+        <Button type="submit" size="field" variant="secondary" busy={busy} pending={pending}>
+          {pending ? 'Searching…' : 'Search'}
+        </Button>
+        <Button size="field" variant="ghost" onClick={close}>
+          Cancel
+          <span className="sr-only"> search</span>
+          <For title={title} />
+        </Button>
+      </div>
       <p id={`${id}-help`} className="form-help basis-full">
         Leave it empty to search for this track again, more widely. What is found is added to the
         list above.
@@ -843,6 +845,13 @@ export function Review({
             This playlist had tracks on <span translate="no">{destination}</span> at an earlier
             check and is empty now.{pair.auto ? ' Nothing is added automatically.' : ''} If you did
             not empty it, look at it there before you apply: its tracks could be added twice.
+          </p>
+        ) : null}
+        {plan.sourceEmptied && plan.removals.length > 0 ? (
+          <p className="inline-note">
+            This playlist had tracks on <span translate="no">{source}</span> at an earlier check and
+            is empty now. If you did not empty it, look at it there before you remove anything, then
+            select Check now.
           </p>
         ) : null}
         {plan.verifierError ? (

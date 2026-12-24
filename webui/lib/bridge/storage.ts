@@ -52,6 +52,13 @@ export interface Memory {
   destination: Track[]
   /** Source recording id → the destination recording it was matched to. */
   links: Record<string, string>
+  /**
+   * The recordings a person chose, by source recording id. A search need not
+   * return one again, and a playlist can lose it, so it is kept whole. It
+   * counts for as long as the link names it. A match the checks made is not
+   * here: they may find a better one once its entry is gone.
+   */
+  picked?: Record<string, Track>
   /** Decision-model verdicts by `<side>:<recording id>`, so each is asked once. */
   verdicts: Record<string, Verdict>
   /** The rules those verdicts were given under. Other rules: the verdicts are dropped. */
@@ -122,8 +129,50 @@ export function cleanReplaced(saved: unknown): Replaced[] {
   })
 }
 export function setBefore(memory: Memory, before: NonNullable<Memory['before']>): void {
-  if (before.source?.length || before.destination?.length) memory.before = before
+  const { source, destination } = before
+  if (source?.length || destination?.length)
+    memory.before = {
+      ...(source?.length ? { source } : {}),
+      ...(destination?.length ? { destination } : {}),
+    }
   else delete memory.before
+}
+/** The parts of a saved memory that can be read. Anything else is left out. */
+function cleanMemory(saved: unknown): Memory {
+  const record = <T>(value: unknown, fits: (item: T) => boolean): Record<string, T> =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value as Record<string, T>).filter(([, it]) => fits(it)))
+      : {}
+  const isTrack = (item: unknown): item is Track =>
+    Boolean(item) && typeof (item as Track).id === 'string'
+  const tracks = (value: unknown) => (Array.isArray(value) ? value.filter(isTrack) : [])
+  const read = record<unknown>(saved, () => true) as Partial<Memory>
+  const memory: Memory = {
+    ...read,
+    source: tracks(read.source),
+    destination: tracks(read.destination),
+    links: record<string>(read.links, (id) => typeof id === 'string'),
+    verdicts: record<Verdict>(read.verdicts, (item) => Array.isArray(item?.issues)),
+    searches: record<NonNullable<Memory['searches']>[string]>(
+      read.searches,
+      (item) => Array.isArray(item?.candidates) && item.candidates.every(isTrack),
+    ),
+  }
+  setPicked(memory, record<Track>(read.picked, isTrack))
+  setBefore(memory, {
+    source: tracks(read.before?.source),
+    destination: tracks(read.before?.destination),
+  })
+  const replaced = cleanReplaced(read.replaced)
+  if (replaced.length) memory.replaced = replaced
+  else delete memory.replaced
+  return memory
+}
+/** Keep the chosen recordings the links still name. */
+export function setPicked(memory: Memory, picked: Record<string, Track>): void {
+  const kept = Object.entries(picked).filter(([id, track]) => memory.links[id] === track.id)
+  if (kept.length) memory.picked = Object.fromEntries(kept)
+  else delete memory.picked
 }
 const memoryFile = (pairId: string) => {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(pairId))
@@ -131,23 +180,12 @@ const memoryFile = (pairId: string) => {
   return path.join(BRIDGE_DIR, 'pairs', `${pairId}.json`)
 }
 export async function readMemory(pairId: string): Promise<Memory> {
-  const empty: Memory = { source: [], destination: [], links: {}, verdicts: {} }
   try {
     // Memory is a cache: losing it costs one round of searches, so a corrupt
     // file is dropped rather than treated as an outage.
-    const saved = JSON.parse(await fs.readFile(memoryFile(pairId), 'utf8'))
-    const memory: Memory = { ...empty, ...(saved && typeof saved === 'object' ? saved : {}) }
-    const replaced = cleanReplaced(memory.replaced)
-    if (replaced.length) memory.replaced = replaced
-    else delete memory.replaced
-    const before = (side: 'source' | 'destination') => {
-      const tracks = memory.before?.[side]
-      return Array.isArray(tracks) && tracks.length ? { [side]: tracks } : {}
-    }
-    setBefore(memory, { ...before('source'), ...before('destination') })
-    return memory
+    return cleanMemory(JSON.parse(await fs.readFile(memoryFile(pairId), 'utf8')))
   } catch {
-    return empty
+    return { source: [], destination: [], links: {}, verdicts: {} }
   }
 }
 export async function saveMemory(pairId: string, memory: Memory): Promise<void> {

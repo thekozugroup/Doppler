@@ -159,6 +159,8 @@ export interface Plan {
    * added again by mistake cannot always be removed, so a person applies this.
    */
   emptied?: boolean
+  /** The playlist that is copied from had tracks at an earlier check, and none now. */
+  sourceEmptied?: boolean
   /** Why the verifier model was not consulted for this check, if it failed. */
   verifierError?: string
   /** Tracks not searched for because the service's daily request limit was reached. */

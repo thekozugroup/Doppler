@@ -20,23 +20,29 @@ const LOAD_AGAIN_MS = 10_000
 
 /**
  * Loads what could not be read as soon as the web UI answers again. A proxy can
- * answer for it with an error, so it is tried until it works.
+ * answer for it with an error, so it is tried until it works. One try starts
+ * after the last has ended: a proxy can take a minute to give up.
  */
 export function useLoadAgain(load: () => Promise<unknown>, error: string) {
   const answers = useReachable()
+  const failed = Boolean(error)
   React.useEffect(() => {
-    if (!answers || !error) return
-    // A Try again button that has focus leaves with the message.
-    const attempt = () => {
+    if (!answers || !failed) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const attempt = async () => {
+      // A Try again button that has focus leaves with the message.
       const focused = document.activeElement !== document.body
-      void load().then(() => {
-        if (focused) restoreLostFocus()
-      })
+      await load()
+      if (focused) restoreLostFocus()
+      if (!stopped) timer = setTimeout(() => void attempt(), LOAD_AGAIN_MS)
     }
-    attempt()
-    const timer = setInterval(attempt, LOAD_AGAIN_MS)
-    return () => clearInterval(timer)
-  }, [answers, error, load])
+    void attempt()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [answers, failed, load])
 }
 
 const READ_AGAIN_MS = 5000

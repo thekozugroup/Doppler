@@ -1845,11 +1845,13 @@ test('one empty reading of the leading playlist does not undo a replacement', as
     source.records = []
     await engine.runScheduled(pair.id, factory)
     await engine.runScheduled(pair.id, factory)
+    assert.equal((await readState()).plans[0].sourceEmptied, true)
     source.records = entries
     await engine.runScheduled(pair.id, factory)
     assert.deepEqual([destination.added, destination.removed], [[], []], mode)
     assert.equal((await readMemory(pair.id)).replaced?.length, 1)
     assert.deepEqual((await readState()).plans[0].issues, [])
+    assert.equal((await readState()).plans[0].sourceEmptied, undefined)
   }
 })
 
@@ -1885,6 +1887,229 @@ test('a withdrawn entry keeps its name over an empty reading', async () => {
       (await readState()).plans[0].issues?.map((issue) => [issue.side, issue.was?.title]),
       [[side, 'Beta']],
     )
+  }
+})
+
+/** Beta is waiting, a person finds "live" by its name and chooses it. */
+async function chosenByName(auto?: 'additions') {
+  await fs.rm(bridge, { recursive: true, force: true })
+  await save({ auto })
+  const source = new Fake([
+    track('a', 'Alpha', { entryId: 's1' }),
+    track('b', 'Beta', { entryId: 's2' }),
+  ])
+  const destination = new Fake(
+    [track('ya', 'Alpha', { entryId: 'e1' })],
+    [track('ya', 'Alpha'), track('yb', 'Beta')],
+  )
+  destination.searchText = async () => [track('live', 'Beta (Special Take)')]
+  const factory = factoryFor(source, destination)
+  const first = await engine.previewPair(pair.id, factory)
+  const found = await engine.searchMatch(first.id, 'b', undefined, 'special', factory)
+  const plan = await engine.resolveMatch(found.id, 'b', 'live')
+  return { source, destination, factory, plan }
+}
+const held = (service: Fake) => service.records.map((item) => item.id)
+
+test('a recording a person chose is not swapped for the first search result', async () => {
+  // The playlist is emptied, or loses that entry only, after it was added.
+  for (const how of ['emptied', 'one gone', 'no searches left', 'none left before']) {
+    const { source, destination, factory, plan } = await chosenByName('additions')
+    await engine.applyPlan(plan.id, factory)
+    assert.deepEqual(held(destination), ['ya', 'live'])
+    // In sync again: nothing waits, so no search is kept.
+    await engine.runScheduled(pair.id, factory)
+    if (how === 'emptied') {
+      destination.records = []
+      await engine.applyPlan((await engine.previewPair(pair.id, factory)).id, factory)
+    } else {
+      if (how !== 'one gone') {
+        destination.search = async () => {
+          throw new QuotaError('The daily request limit was reached.')
+        }
+        // Known already when the chosen one is reached.
+        if (how.endsWith('before')) source.records.splice(1, 0, track('c', 'Gamma'))
+      }
+      destination.records.pop()
+      await engine.runScheduled(pair.id, factory)
+    }
+    assert.deepEqual(held(destination), ['ya', 'live'], how)
+  }
+  // It still waits when the leading playlist reads as empty, or when the search is too old.
+  for (const how of ['misread', 'old']) {
+    const { source, destination, factory } = await chosenByName('additions')
+    if (how === 'misread') {
+      const { records } = source
+      source.records = []
+      await engine.runScheduled(pair.id, factory)
+      assert.ok((await readMemory(pair.id)).searches?.b, 'the search is kept')
+      source.records = records
+    } else {
+      const memory = await readMemory(pair.id)
+      memory.searches!.b.at = new Date(Date.now() - 8 * 86_400_000).toISOString()
+      await saveMemory(pair.id, memory)
+    }
+    await engine.runScheduled(pair.id, factory)
+    assert.deepEqual(held(destination), ['ya', 'live'], how)
+  }
+})
+
+test('a chosen recording counts only while it can be used and is the latest choice', async () => {
+  const { source, destination, factory, plan } = await chosenByName()
+  await engine.applyPlan(plan.id, factory)
+  await engine.previewPair(pair.id, factory)
+  // Its entry was withdrawn: a further copy gets what the search finds.
+  destination.records[1] = { ...destination.records[1], unavailable: true }
+  source.records.push(track('b', 'Beta', { entryId: 's3' }))
+  const next = await engine.previewPair(pair.id, factory)
+  assert.deepEqual(
+    next.additions.map((match) => match.target?.id),
+    ['yb'],
+  )
+  // The entry is replaced with another recording: that one is the choice now.
+  source.records.pop()
+  const again = await engine.previewPair(pair.id, factory)
+  const issue = again.issues!.find((item) => item.kind === 'unavailable')!
+  destination.searchText = async () => [track('other', 'Beta (Other Take)')]
+  const searched = await engine.findReplacements(again.id, issue.id, factory, 'other')
+  await engine.repairIssue(searched.id, issue.id, 'other', factory)
+  assert.equal((await readMemory(pair.id)).picked?.b.id, 'other')
+  destination.records = [track('ya', 'Alpha', { entryId: 'e1' })]
+  const memory = await readMemory(pair.id)
+  delete memory.replaced
+  await saveMemory(pair.id, memory)
+  const last = await engine.previewPair(pair.id, factory)
+  assert.deepEqual(
+    last.additions.map((match) => match.target?.id),
+    ['other'],
+  )
+})
+
+test('a match the checks made is made anew when its entry is gone', async () => {
+  await save({ auto: 'additions' })
+  const destination = new Fake([], [track('old', 'Alpha')])
+  const factory = factoryFor(new Fake([track('a', 'Alpha')]), destination)
+  await engine.runScheduled(pair.id, factory)
+  assert.deepEqual(held(destination), ['old'])
+  assert.equal((await readMemory(pair.id)).picked, undefined)
+  await engine.runScheduled(pair.id, factory)
+  destination.catalog = [track('new', 'Alpha')]
+  destination.records = [track('x', 'Else', { entryId: 'e9' })]
+  await engine.runScheduled(pair.id, factory)
+  assert.deepEqual(held(destination), ['x', 'new'])
+})
+
+test('a new playlist whose first apply was killed is not filled twice', async () => {
+  await save({ auto: 'additions' })
+  const names = ['Alpha', 'Beta', 'Gamma']
+  const destination = new Fake(
+    [],
+    names.map((name) => track(`y${name}`, name)),
+  )
+  const factory = factoryFor(new Fake(names.map((name) => track(name, name))), destination)
+  // What is on the disk when the process ends: nothing is saved after the last addition.
+  const add = destination.add.bind(destination)
+  const copy = `${bridge}-copy`
+  destination.add = async (id, target, position) => {
+    await add(id, target, position)
+    if (destination.added.length === 3) await fs.cp(bridge, copy, { recursive: true })
+  }
+  await engine.runScheduled(pair.id, factory)
+  await fs.rm(bridge, { recursive: true, force: true })
+  await fs.rename(copy, bridge)
+  await fs.rm(lock, { recursive: true, force: true })
+  const tracks = destination.tracks.bind(destination)
+  destination.tracks = async () => []
+  await engine.runScheduled(pair.id, factory)
+  assert.equal(destination.added.length, 3)
+  destination.tracks = tracks
+  await engine.runScheduled(pair.id, factory)
+  assert.equal(destination.added.length, 3)
+  assert.equal((await readMemory(pair.id)).before, undefined)
+})
+
+test('what one playlist held is kept while the other is written to', async () => {
+  // Names restored by the reading after an apply, once the playlist read as empty.
+  await save()
+  const known = track('yb', 'Beta', { entryId: 'e2' })
+  const dead = { id: 'dead', entryId: 'e2', title: 'Unavailable track', artist: '' }
+  const destination = new Fake([], [track('ya', 'Alpha')])
+  const source = new Fake([track('a', 'Alpha')])
+  const factory = factoryFor(source, destination)
+  await saveMemory(pair.id, { source: [], destination: [known], links: {}, verdicts: {} })
+  const plan = await engine.previewPair(pair.id, factory)
+  assert.deepEqual((await readMemory(pair.id)).before?.destination, [known])
+  const memory = await readMemory(pair.id)
+  memory.before!.source = [track('s', 'Before')]
+  await saveMemory(pair.id, memory)
+  const add = destination.add.bind(destination)
+  destination.add = async (id, target, position) => {
+    await add(id, target, position)
+    destination.records.push({ ...dead, unavailable: true })
+  }
+  await engine.applyPlan(plan.id, factory)
+  const after = await readMemory(pair.id)
+  assert.equal(after.destination.find((item) => item.entryId === 'e2')?.title, 'Beta')
+  assert.deepEqual(after.before, { source: [track('s', 'Before')] })
+})
+
+test('a playlist emptied by an apply is not taken for a suddenly empty one', async () => {
+  await save({ mode: 'mirror' })
+  const source = new Fake([])
+  const destination = new Fake([track('ya', 'Alpha', { entryId: 'e1' })], [track('yb', 'Beta')])
+  const factory = factoryFor(source, destination)
+  const plan = await engine.previewPair(pair.id, factory)
+  const tracks = destination.tracks.bind(destination)
+  destination.tracks = async () => {
+    if (destination.removed.length) throw new Error('The service stopped answering.')
+    return tracks()
+  }
+  await engine.applyPlan(plan.id, factory).catch(() => {})
+  destination.tracks = tracks
+  source.records = [track('b', 'Beta')]
+  assert.equal((await engine.previewPair(pair.id, factory)).emptied, undefined)
+})
+
+test('a chosen recording is forgotten once another match took its place', async () => {
+  const chosen = track('live', 'Beta')
+  await saveMemory(pair.id, {
+    source: [],
+    destination: [],
+    links: { b: 'live', c: 'other' },
+    verdicts: {},
+    picked: { b: chosen, c: chosen, d: chosen },
+  })
+  assert.deepEqual((await readMemory(pair.id)).picked, { b: chosen })
+})
+
+test('a damaged memory file never stops a check', async () => {
+  const file = path.join(bridge, 'pairs', `${pair.id}.json`)
+  for (const damage of [
+    { source: null },
+    { source: [null, 'x', { title: 'No id' }] },
+    { links: null },
+    { links: { a: 7 } },
+    { verdicts: { 'source:a': null } },
+    { searches: { a: {} } },
+    { searches: { a: { at: '', candidates: [null] } } },
+    { picked: { a: null } },
+    { before: 'x' },
+    { before: { source: 'x', destination: [null] } },
+    [],
+    7,
+  ]) {
+    await save()
+    const factory = factoryFor(
+      new Fake([track('a', 'Alpha')]),
+      new Fake([], [track('ya', 'Alpha')]),
+    )
+    await engine.previewPair(pair.id, factory)
+    await fs.writeFile(
+      file,
+      JSON.stringify(Array.isArray(damage) || typeof damage === 'number' ? damage : { ...damage }),
+    )
+    const plan = await engine.previewPair(pair.id, factory)
+    assert.deepEqual([plan.additions.length, plan.emptied], [1, undefined], JSON.stringify(damage))
   }
 })
 

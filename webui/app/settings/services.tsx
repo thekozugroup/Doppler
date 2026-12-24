@@ -373,11 +373,17 @@ export interface AgentStore {
 export function useAgentSettings(): AgentStore {
   const [state, setState] = React.useState<AgentSettings | null>(null)
   const [loadError, setLoadError] = React.useState('')
+  // Whether one request was answered. A later answer to an earlier one says nothing new.
+  const read = React.useRef(false)
   const load = React.useCallback(async () => {
     try {
-      setState(await request<AgentSettings>('/api/mcp/settings'))
+      const loaded = await request<AgentSettings>('/api/mcp/settings')
+      if (read.current) return
+      read.current = true
+      setState(loaded)
       setLoadError('')
     } catch (err) {
+      if (read.current) return
       setLoadError(errorMessage(err, 'The agent settings could not be loaded. Try again.'))
     }
   }, [])

@@ -10,6 +10,7 @@ import type { MusicProvider } from '../lib/bridge/providers.ts'
 import type { Pair, Plan, Track } from '../lib/bridge/types.ts'
 import {
   checkFailure,
+  emptiedNote,
   findIssues,
   forAgent,
   reviewSummary,
@@ -32,6 +33,7 @@ const { callTool, describePlan, listStatus, mergeRules, TOOLS, INSTRUCTIONS } =
 const { locked, readMemory, readRules, readState, saveRules, saveState } =
   await import('../lib/bridge/storage.ts')
 const { saveMcpConfig } = await import('../lib/mcp/config.ts')
+const { ServiceError } = await import('../lib/bridge/providers.ts')
 after(() => fs.rm(directory, { recursive: true, force: true }))
 
 const host: RpcHost = {
@@ -3365,6 +3367,34 @@ test('an agent is told when a playlist that is copied to is suddenly empty', asy
   )
   assert.equal(open.kind, 'decisions_waiting')
   assert.match(open.message, asked)
+  // Nothing to warn about: not waiting, or nothing to add or remove.
+  for (const quiet of [
+    waiting({ emptied: true, state: 'failed' }),
+    waiting({ emptied: true, additions: [], unchanged: 1 }),
+    waiting({ sourceEmptied: true }),
+  ])
+    assert.equal(emptiedNote(quiet), '')
+  // The other way round: applying would empty the playlist that is copied to.
+  const gone = /copied from had tracks at an earlier check and reads as empty now.*should stay/
+  const removals = { additions: [], removals: [song('t1')], sourceEmptied: true }
+  const less = await seen(waiting(removals))
+  assert.equal(less.severity, 'warning')
+  assert.match(less.message, gone)
+  assert.doesNotMatch(less.message, /ready to apply/)
+  assert.match(less.notes, gone)
+  await saveState({
+    pairs: [pair()],
+    plans: [waiting({ ...removals, blocked: BLOCKED })],
+    events: [],
+  })
+  const listed = (await callTool('get_status', {})).structuredContent!.issues as Array<{
+    kind: string
+    message: string
+    next: string
+  }>
+  const byHand = listed.find((item) => item.kind === 'removals_by_hand')!
+  assert.match(byHand.message, gone)
+  assert.match(byHand.next, /^Ask the person whether they emptied the playlist\. Only if/)
   const usual = await seen(waiting({}))
   assert.match(usual.message, /ready to apply/)
   assert.doesNotMatch(usual.message + usual.notes, asked)
@@ -3391,7 +3421,39 @@ test('a search of the log says when it gives only the last of the lines', async 
     assert.match(some[80], /downloading 299$/)
     const all = await ask({ contains: 'downloading 29', lines: 400 })
     assert.deepEqual([all.length, /The last/.test(all[0])], [11, false])
+    // As many as asked for is all of them.
+    assert.match((await ask({ contains: 'downloading 29', lines: 11 }))[0], /^gamdl/)
   } finally {
     await fs.rm(log)
   }
+})
+
+test('no tool sends an agent round in a circle for a playlist that is gone', async () => {
+  await saveState({ pairs: [pair()], plans: [], events: [] })
+  const { factory } = services({})
+  const missing = async (...args: Parameters<typeof factory>) => ({
+    ...(await factory(...args)),
+    tracks: async () => {
+      throw new ServiceError(
+        'Apple Music could not find that playlist or track. It may have been deleted. Select Check now to see the current list.',
+        404,
+      )
+    },
+  })
+  const checked = await callTool('check_sync', { pair_id: 'a' }, missing as typeof factory)
+  assert.equal(checked.isError, true)
+  const said =
+    /could not find that playlist or track\. It may have been deleted\. Ask the person whether both playlists still exist/
+  assert.match(checked.content[0].text, said)
+  assert.doesNotMatch(checked.content[0].text, /current list/)
+  const { message } = (await callTool('get_decisions', { pair_id: 'a' })).structuredContent!
+  assert.match(String(message), said)
+  const issues = (await callTool('get_status', {})).structuredContent!.issues as Array<{
+    kind: string
+    actor: string
+    message: string
+  }>
+  const failed = issues.find((item) => item.kind === 'sync_check_failed')!
+  assert.equal(failed.actor, 'user')
+  assert.doesNotMatch(failed.message, /check_sync|Check now/)
 })
