@@ -667,13 +667,20 @@ export function PairDetail({
           ) : null}
         </p>
         <p id="sync-status" tabIndex={-1} className={cn('status mt-2 flex w-fit', status.tone)}>
-          {waiting ? (
-            <StatusLink href="#decisions">{status.label}</StatusLink>
-          ) : status.about ? (
-            <StatusLink href="#download-title">{status.label}</StatusLink>
-          ) : (
-            status.label
-          )}
+          <span className={cn(status.also && 'status-links flex flex-wrap')}>
+            {[status, ...(status.also ? [status.also] : [])].map((part, index) => (
+              <span key={part.about ?? 'sync'}>
+                {part.about ? (
+                  <StatusLink href="#download-title">{part.label}</StatusLink>
+                ) : waiting ? (
+                  <StatusLink href="#decisions">{part.label}</StatusLink>
+                ) : (
+                  part.label
+                )}
+                {status.also && index === 0 ? <span className="whitespace-pre"> · </span> : null}
+              </span>
+            ))}
+          </span>
         </p>
         <p className="pair-facts tnum">
           {facts.join(' · ')}
@@ -708,7 +715,7 @@ export function PairDetail({
               ? 'Pausing hourly checks…'
               : 'Resuming hourly checks…'
             : // The list of changes says it itself, when there is one.
-              elsewhere && !(plan && reviewing)
+              elsewhere && !(plan && reviewing && plan.additions.length + plan.removals.length)
               ? 'This playlist is being checked.'
               : ''}
         </p>

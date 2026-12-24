@@ -17,6 +17,7 @@ reflects the playlist as it exists right now.
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import re
@@ -149,6 +150,16 @@ def _keep_failed(
     return slots
 
 
+def _exists(path: Path) -> bool:
+    """A name too long for the disk is not there. Any other error is raised."""
+    try:
+        return path.exists()
+    except OSError as exc:
+        if exc.errno == errno.ENAMETOOLONG:
+            return False
+        raise
+
+
 def _resolve(raw_line: str, m3u_dir: Path, output_root: Path) -> tuple[Path, bool]:
     """Resolve a playlist line to an absolute path, and say whether it exists.
 
@@ -162,12 +173,12 @@ def _resolve(raw_line: str, m3u_dir: Path, output_root: Path) -> tuple[Path, boo
     """
     candidate = Path(raw_line)
     if candidate.is_absolute():
-        return candidate, candidate.exists()
+        return candidate, _exists(candidate)
     from_m3u = (m3u_dir / candidate).resolve(strict=False)
-    if from_m3u.exists():
+    if _exists(from_m3u):
         return from_m3u, True
     from_root = (output_root / candidate).resolve(strict=False)
-    if from_root.exists():
+    if _exists(from_root):
         return from_root, True
     return from_m3u, False
 

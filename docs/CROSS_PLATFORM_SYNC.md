@@ -90,7 +90,7 @@ The kinds of recording, each with its own switch:
 | Remix | Remix, Extended Mix, Club Mix, DJ mix albums |
 | Cover or karaoke | Karaoke, Tribute, "made famous by" |
 | Re-recording | Re-recorded, "Taylor's Version", "2011 Version" |
-| Demo or outtake | Demo, alternate take, rehearsal |
+| Demo or outtake | Demo, alternate take or version, "Take 3", rehearsal |
 | Instrumental or a cappella | Instrumental, backing track |
 | Alternate arrangement | Acoustic, stripped, piano version |
 | Altered audio | Sped up, slowed, nightcore, 8D |
@@ -230,7 +230,23 @@ No account credentials are bundled with this project.
 
 1. Join the Apple Developer Program (a paid membership; a free Apple Developer
    account cannot create the key). Enable MusicKit for an identifier and create
-   a MusicKit key. Generate a signed developer token using Apple's instructions:
+   a MusicKit key: a file named `AuthKey_<Key ID>.p8`, which can be downloaded
+   once. Sign a developer token with it. Replace `TEAMID` with the Team ID from your
+   membership page and `KEYID` with the Key ID:
+
+   ```bash
+   docker compose exec -T webui node -e '
+     const { sign } = require("crypto"), [, team, kid] = process.argv
+     const part = (data) => Buffer.from(JSON.stringify(data)).toString("base64url")
+     const now = Math.floor(Date.now() / 1000)
+     const text = part({ alg: "ES256", kid }) + "." + part({ iss: team, iat: now, exp: now + 180 * 86400 })
+     const key = require("fs").readFileSync(0)
+     console.log(text + "." + sign("sha256", text, { key, dsaEncoding: "ieee-p1363" }).toString("base64url"))
+   ' TEAMID KEYID < AuthKey_KEYID.p8
+   ```
+
+   It prints a token that is valid for 180 days; Apple allows six months at most. The
+   key is only read by this command and is not stored. Apple describes the format under
    <https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens>.
 2. Under **Settings → Sync services**, select **Connect** for Apple Music, enter the developer
    token, and continue to Apple's MusicKit authorization. An active Apple Music

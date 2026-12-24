@@ -23,6 +23,7 @@ import {
   readRules,
   readState,
   saveRules,
+  checkInTheWay,
   runningCheck,
 } from '../bridge/storage.ts'
 import {
@@ -906,7 +907,8 @@ export function listStatus(entry: Entry, downloaderOffline: boolean): string {
   const waiting = status.tone === 'status-warn' && status.attention
   if (status.label === RULES_CHANGED_LABEL) return RULES_CHANGED
   if (status.label === OPTIONS_CHANGED_LABEL) return OPTIONS_CHANGED
-  return (waiting && reviewSummary(entry.plan)) || status.label
+  const summary = waiting && reviewSummary(entry.plan)
+  return summary ? `${summary}${entry.checking ? ' (being checked now)' : ''}` : status.label
 }
 
 async function overview() {
@@ -1081,12 +1083,12 @@ export async function callTool(
           playlists: buildEntries(o.playlists, o.state.pairs, o.state.plans).length,
           // Started by the person, by an agent or by the hourly check.
           check_running_for: o.checking ?? null,
-          // Everything else about that sync is refused until its check is over.
+          // Whatever a sync needs is refused until the check is over.
           issues: issues.map((issue) =>
-            o.checking && issue.pair_id === o.checking
+            o.checking && issue.pair_id
               ? {
                   ...issue,
-                  next: `A check of this playlist is running. Call get_status again in a minute; when check_running_for is null: ${issue.next}`,
+                  next: `A check of ${issue.pair_id === o.checking ? 'this' : 'another'} playlist is running. Call get_status again in a minute; when check_running_for is null: ${issue.next}`,
                 }
               : issue,
           ),
@@ -1134,7 +1136,12 @@ export async function callTool(
                     ? OPTIONS_CHANGED
                     : 'Nothing is saved from the last check. Call check_sync.',
           })
-        return text(describePlan(pair, plan, Date.now(), await readRules()))
+        const described = describePlan(pair, plan, Date.now(), await readRules())
+        // A running check replaces this plan, or is in the way of an apply.
+        const running = await checkInTheWay()
+        return text(
+          running ? { ...described, can_apply: false, cannot_apply_because: running } : described,
+        )
       }
       case 'read_log': {
         const count = typeof args.lines === 'number' ? args.lines : 80

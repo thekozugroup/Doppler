@@ -43,7 +43,14 @@ const TITLE_RULES: Array<[RegExp, RuleId]> = [
   [/\b(remix(ed|es)?|rmx|rework(ed)?|re-?edit|bootleg|mash-?up|flip)\b/, 'remix'],
   [/\b(live|unplugged|in concert|session|sessions)\b/, 'live'],
   [LIVE_ABROAD_NOTE, 'live'],
-  [/\b(acoustic|stripped|piano version|orchestral|symphonic)\b/, 'arrangement'],
+  [
+    /\b(acoustic|stripped|piano (version|arrangement)|orchestral|orchestra version|symphonic)\b/,
+    'arrangement',
+  ],
+  // On its own only: "(Piano Concerto No. 2)" is the name of a work.
+  [/^(solo )?piano( solo)?$/, 'arrangement'],
+  // The same: Take 6 is a group.
+  [/^(alternate|take \d+)$/, 'demo'],
   [
     /\b(karaoke|tribute|cover(ed)?( by| version)?|made famous by|originally performed by|in the style of|as made popular by)\b/,
     'cover',
@@ -53,7 +60,10 @@ const TITLE_RULES: Array<[RegExp, RuleId]> = [
     /\b(re-?record(ed|ing)?|taylor's version|new version|\d{4} version|redux|revisited|reimagined)\b/,
     'rerecording',
   ],
-  [/\b(demo|alternate take|alt\.? take|outtake|rehearsal|early version|rough mix)\b/, 'demo'],
+  [
+    /\b(demo|alternat(e|ive) (version|take|mix)|alt\.? (take|version)|outtake|rehearsal|early version|rough mix)\b/,
+    'demo',
+  ],
   [/\b(sped up|slowed|reverb|nightcore|8d( audio)?|bass boosted|tiktok version)\b/, 'altered'],
 ]
 

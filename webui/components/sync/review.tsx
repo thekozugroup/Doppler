@@ -1004,10 +1004,10 @@ export function Review({
           <p id="apply-note" role="status" className="track-meta tnum">
             {!ready
               ? `Reconnect ${reconnect} to check or apply.`
-              : recheckNote
-                ? recheckNote
-                : elsewhere || busy === 'check'
-                  ? 'Both playlists are being checked. You can go on when that is finished.'
+              : !inProgress && (elsewhere || busy === 'check')
+                ? 'Both playlists are being checked. You can go on when that is finished.'
+                : recheckNote
+                  ? recheckNote
                   : undecided > 0
                     ? `Decide on the ${undecided === 1 ? 'track' : `${undecided} tracks`} under “Add to ${destination}” before applying.`
                     : byHand

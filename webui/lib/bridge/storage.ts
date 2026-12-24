@@ -422,20 +422,21 @@ export async function runningCheck(): Promise<string | undefined> {
   const owner = await lockOwner(LOCK_DIR)
   return owner?.checking && !(await abandoned(LOCK_DIR, owner)) ? owner.checking : undefined
 }
+/** The refusal a running check gives to everything else, or undefined when none runs. */
+export async function checkInTheWay(): Promise<string | undefined> {
+  const id = await runningCheck()
+  const name =
+    id && (await readState().catch(() => null))?.pairs.find((pair) => pair.id === id)?.name
+  return name ? `“${name}” is being checked. Try again when the check is finished.` : undefined
+}
 /** Runs `fn` alone. `checking` names the sync when `fn` is a check, for `runningCheck`. */
 export async function locked<T>(fn: () => Promise<T>, checking?: string): Promise<T> {
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
   // Refused before anything ran, so nothing was written.
-  const busy = async () => {
-    const id = await runningCheck()
-    const name =
-      id && (await readState().catch(() => null))?.pairs.find((pair) => pair.id === id)?.name
-    return new Refusal(
-      name
-        ? `“${name}” is being checked. Try again when the check is finished.`
-        : 'Another check or change is still running. Try again in a moment.',
+  const busy = async () =>
+    new Refusal(
+      (await checkInTheWay()) ?? 'Another check or change is still running. Try again in a moment.',
     )
-  }
   try {
     await fs.mkdir(LOCK_DIR)
   } catch (error) {

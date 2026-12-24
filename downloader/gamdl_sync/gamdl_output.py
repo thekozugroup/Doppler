@@ -97,7 +97,8 @@ class RunReport:
                 self.not_offered.add(number)
             elif skipped[2].startswith(_NO_TOOL):
                 self.no_tool[number] = skipped[1]
-        return [line, *(f"  {cause}" for cause in causes[-1:])]
+        # On one line, so whoever searches the log finds the track with its reason.
+        return [" | ".join([line, *causes[-1:]])]
 
     def close(self) -> list[str]:
         """Take in the end of the output. A traceback at the end ended gamdl."""

@@ -75,15 +75,19 @@ export function PlaylistCard({ entry, offline }: { entry: Entry; offline: boolea
         <span className={cn('status card-status', status.tone)}>
           {/* A line breaks between the parts first: "5 to decide · 2 waiting to apply" or "2 ready to apply" is not cut inside one. Any wording works: only " · " is looked for. */}
           <span>
-            {status.label.split(' · ').map((part, index, parts) => (
-              <React.Fragment key={index}>
-                <span className="inline-block">
-                  {part}
-                  {index < parts.length - 1 ? ' ·' : ''}
-                </span>
-                {index < parts.length - 1 ? ' ' : ''}
-              </React.Fragment>
-            ))}
+            {[status.label, status.also?.label]
+              .filter(Boolean)
+              .join(' · ')
+              .split(' · ')
+              .map((part, index, parts) => (
+                <React.Fragment key={index}>
+                  <span className="inline-block">
+                    {part}
+                    {index < parts.length - 1 ? ' ·' : ''}
+                  </span>
+                  {index < parts.length - 1 ? ' ' : ''}
+                </React.Fragment>
+              ))}
           </span>
         </span>
         <NavArrowRight className="card-arrow" />

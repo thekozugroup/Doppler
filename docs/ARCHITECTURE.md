@@ -132,13 +132,16 @@ So the daemon:
 4. **Keeps what failed**: a track that failed this time gets the entry it had in
    the published file back, in its place, and the playlist is marked partial with
    the reason. gamdl writes a track's line before it downloads the track, so a line
-   whose file never came counts as failed too. If gamdl gave up on the whole playlist and produced fewer tracks
-   than the file already on disk, or no file at all, the existing file is kept.
+   whose file never came counts as failed too. If gamdl gave up on the whole playlist,
+   or was stopped, the existing file is kept unless the new one has all its tracks.
 5. **Replaces** the published `.m3u8` in one step.
 
 A playlist whose name or folder changed has its published file written under the
 new name at the start of the cycle, before anything is downloaded. A download that
-then fails, or a cycle for another playlist, leaves it complete.
+then fails, or a cycle for another playlist, leaves it complete. All new files are
+written before one is put in place, because two playlists can swap names. A playlist
+whose file cannot be read or written is marked failed with the reason, keeps its old
+file and is not downloaded in that cycle; the others go on.
 
 ### Naming
 

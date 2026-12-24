@@ -66,7 +66,9 @@ async function readNow(): Promise<Snapshot | null> {
     return snapshot
   } catch (err) {
     if (!reads.current(turn)) return state.snapshot
-    set({ ...state, error: errorMessage(err, 'Playlist sync could not be loaded.') })
+    // Whether a check still runs is not known now, so it is no longer said.
+    const snapshot = state.snapshot && { ...state.snapshot, checking: undefined }
+    set({ snapshot, error: errorMessage(err, 'Playlist sync could not be loaded.') })
     return null
   } finally {
     lastTry = Date.now()
