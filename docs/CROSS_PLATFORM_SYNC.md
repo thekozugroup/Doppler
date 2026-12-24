@@ -132,6 +132,9 @@ and channel only, so the checks have less to work with.
 | A flagged track on YouTube Music | Searched when you select **Find a replacement**, to spare the daily allowance |
 | **Search**, on a track to add or a problem track | Any words you type, on the service concerned. With the field empty, a wider search for the track itself |
 
+On YouTube Music, **Find a replacement** and a search with the field empty make
+two searches, and use twice the allowance of a search for words you type.
+
 Results from a typed search join the list; they do not replace it, and the
 chosen recording stays chosen. A replacement is made only when you select
 **Replace track**.
@@ -291,7 +294,7 @@ It accesses playlists on the linked YouTube channel. YouTube Music's generated
 mixes, radio, uploads, subscriptions, and liked-song libraries are outside this
 workflow. Some YouTube playlists may not appear in YouTube Music. Use owned,
 editable music playlists on the same channel. No Spotify or Soundiiz credentials
-are required. Search calls consume YouTube API quota (typically 100 units each).
+are required. Search calls consume YouTube API quota (100 units each; see [Search and replacements](#search-and-replacements)).
 When a check reaches the API quota, pause the hourly checks of the synced
 playlist or wait for it to reset at midnight Pacific time, then select
 **Check now**. Reconnecting the account does not reset it. Requests answered

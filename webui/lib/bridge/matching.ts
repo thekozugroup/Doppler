@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { eraIssues, LIVE_ABROAD, rankByEra } from './era.ts'
 import { DEFAULT_RULES, type Rules } from './rules.ts'
-import type { Match, Track } from './types.ts'
+import { SEVERAL_FIT, type Match, type Track } from './types.ts'
 
 // What an uploader adds to say which kind of video it is: "(Official Lyric
 // Video)", "[4K]", "(Audio)", "(Video Oficial)", "(Clip Officiel)",
@@ -671,9 +671,11 @@ export function chooseMatch(
     candidates: [...top, ...rest].slice(0, keep),
     reason: target
       ? undefined
-      : candidates.length
-        ? 'Choose the correct recording'
-        : 'No recording found',
+      : best >= 0.9
+        ? SEVERAL_FIT
+        : candidates.length
+          ? 'No clear match'
+          : 'No recording found',
   }
 }
 export function fingerprint(tracks: Track[]): string {

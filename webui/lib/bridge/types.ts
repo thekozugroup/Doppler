@@ -93,14 +93,19 @@ export interface Pair {
    */
   nothingApplied?: string
 }
+/** The reason of a match with two or more recordings that pass as the track. */
+export const SEVERAL_FIT = 'Several recordings fit'
 export interface Match {
   source: Track
   target?: Track
   candidates: Track[]
+  /** Why there is no `target`. The page words it for a person (`waitingNote`). */
   reason?: string
   verdict?: Verdict
   /** The decision model moved the choice to this recording from the first match. */
   pickedByModel?: boolean
+  /** Someone asked for a search for this track, and it still has no candidates. */
+  searched?: true
 }
 /** A playlist entry the service changed or withdrew since the last check. */
 export interface Issue {

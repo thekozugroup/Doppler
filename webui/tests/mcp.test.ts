@@ -3494,6 +3494,13 @@ test('an agent is told which track an apply had to leave out', async () => {
     }).additions[0].reason
   const gone = 'YouTube Music no longer has the recording “Song”'
   assert.deepEqual([reasonOf(gone), reasonOf('No recording found')], [gone, undefined])
+  // One that was searched for already is not searched for again: the person is asked.
+  const after = describePlan(pair(), {
+    ...plan,
+    additions: [{ source: song1, candidates: [], searched: true }],
+  }).notes.join(' ')
+  assert.match(after, /search was already made .* Ask the person for other words/)
+  assert.doesNotMatch(after, /call search_recordings/)
   // Not where nothing can be searched for today, and not for one with candidates.
   const quiet = (extra: Partial<Plan>) =>
     describePlan(pair(), { ...plan, ...extra }).notes.join(' ')
@@ -3511,4 +3518,7 @@ test('a refused replacement tells an agent how to go on', () => {
     'Could not replace “Beta”. YouTube Music no longer has that recording, so the playlist was not changed. Choose another recording, or search for one.',
   )
   assert.match(said, /not changed\. Call get_decisions for the new plan_id .* find_replacements/)
+  // Nothing is left to choose from.
+  const none = forAgent('The playlist was not changed. Select Search to look for another.')
+  assert.match(none, /not changed\. No other recording is listed\. .* find_replacements/)
 })

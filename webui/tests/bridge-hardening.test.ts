@@ -2071,7 +2071,7 @@ test('a replacement the service no longer has is not offered again', async () =>
   assert.equal(plan.issues![0].suggestedId, 'gone')
   await assert.rejects(
     engine.repairIssue(plan.id, id, 'gone', factory),
-    /^Error: Could not replace “Beta \(Karaoke\)”\. YouTube Music no longer has that recording, so the playlist was not changed\./,
+    /^Error: Could not replace “Beta \(Karaoke\)”\. YouTube Music no longer has that recording, so the playlist was not changed\. Choose another recording/,
   )
   assert.deepEqual(destination.records, [flagged])
   const left = (plan?: Plan) => [
@@ -2109,6 +2109,96 @@ test('the tracks an apply left out are named as a list', async () => {
       `${said} not added, because YouTube Music no longer has the recordings chosen for them.`,
     )
   }
+})
+
+test('a search that found nothing is remembered until something changes', async () => {
+  await save()
+  const source = new Fake([
+    track('b', 'Beta', { entryId: 's1' }),
+    track('b', 'Beta', { entryId: 's2' }),
+  ])
+  const destination = new Fake([])
+  const factory = factoryFor(source, destination)
+  const flags = (plan: Plan) => plan.additions.map((match) => match.searched)
+  const first = await engine.previewPair(pair.id, factory)
+  // The search the check made by itself does not count.
+  assert.deepEqual(flags(first), [undefined, undefined])
+  const plan = await engine.searchMatch(first.id, 'b', undefined, undefined, factory)
+  assert.deepEqual(flags(plan), [true, true])
+  const next = await engine.previewPair(pair.id, factory)
+  assert.deepEqual(flags(next), [true, true])
+  // One that finds something ends it, and so does a recording that is withdrawn.
+  destination.catalog = [track('yb', 'Beta')]
+  const found = await engine.searchMatch(next.id, 'b', undefined, undefined, factory)
+  assert.deepEqual(flags(found), [undefined, undefined])
+  withoutRecordings(destination, ['yb'])
+  await engine.applyPlan(found.id, factory)
+  assert.deepEqual(flags((await readState()).plans[0]), [undefined, undefined])
+  assert.deepEqual(flags(await engine.previewPair(pair.id, factory)), [undefined, undefined])
+})
+
+test('a withdrawn replacement is not offered for the other tracks either', async () => {
+  await save()
+  const destination = new Fake(
+    ['e1', 'e2'].map((entryId) => track('yb', 'Beta (Karaoke)', { entryId })),
+    [track('gone', 'Beta', { album: 'One' }), track('good', 'Beta', { album: 'Two' })],
+  )
+  destination.search = async () => destination.catalog
+  withoutRecordings(destination, ['gone'])
+  const source = new Fake(['s1', 's2'].map((entryId) => track('b', 'Beta', { entryId })))
+  const factory = factoryFor(source, destination)
+  await saveMemory(pair.id, { source: [], destination: [], links: { b: 'yb' }, verdicts: {} })
+  const first = await engine.previewPair(pair.id, factory)
+  await engine.findReplacements(first.id, first.issues![0].id, factory)
+  const plan = await engine.previewPair(pair.id, factory)
+  const listed = (plan: Plan) => plan.issues?.map((item) => item.candidates.map(({ id }) => id))
+  assert.deepEqual(listed(plan), Array(2).fill(['gone', 'good']))
+  await assert.rejects(engine.repairIssue(plan.id, plan.issues![0].id, 'gone', factory))
+  const [now] = (await readState()).plans
+  assert.deepEqual(listed(now), Array(2).fill(['good']))
+  assert.deepEqual(
+    now.issues?.map((item) => item.suggestedId),
+    ['good', 'good'],
+  )
+})
+
+test('only recordings that pass as the track are said to fit', async () => {
+  const { waitingNote } = await import('../lib/entries.ts')
+  await save()
+  const other = track('x', 'Midnight City', { artist: 'M83' })
+  const another = track('y', 'Midnight Train', { artist: 'Journey' })
+  const twin = (id: string) => track(id, 'Midnight Ferry', { album: id })
+  const destination = new Fake([], [other, another])
+  destination.search = async () => destination.catalog
+  const factory = factoryFor(new Fake([track('m', 'Midnight Ferry')]), destination)
+  const said = (plan: Plan) => waitingNote(plan.additions[0]).split('.')[0]
+  const first = await engine.previewPair(pair.id, factory)
+  assert.equal(first.additions[0].candidates.length, 2)
+  assert.equal(said(first), 'No clear match was found')
+  // A search by words that brings the track in several releases.
+  destination.searchText = async () => [twin('One'), twin('Two')]
+  const plan = await engine.searchMatch(first.id, 'm', undefined, 'midnight ferry', factory)
+  assert.deepEqual([plan.additions[0].target, said(plan)], [undefined, 'Several recordings fit'])
+  destination.searchText = async () => []
+  destination.catalog = [other, another, twin('One'), twin('Two')]
+  assert.equal(said(await engine.previewPair(pair.id, factory)), 'Several recordings fit')
+})
+
+test('a withdrawn replacement that was the only one leads to Search', async () => {
+  await save()
+  const flagged = track('yb', 'Beta (Karaoke)', { entryId: 'e2' })
+  const destination = new Fake([flagged], [track('gone', 'Beta')])
+  destination.search = async () => destination.catalog
+  withoutRecordings(destination, ['gone'])
+  const factory = factoryFor(new Fake([track('b', 'Beta')]), destination)
+  await saveMemory(pair.id, { source: [], destination: [], links: { b: 'yb' }, verdicts: {} })
+  const first = await engine.previewPair(pair.id, factory)
+  const id = first.issues![0].id
+  const plan = await engine.findReplacements(first.id, id, factory)
+  await assert.rejects(
+    engine.repairIssue(plan.id, id, 'gone', factory),
+    /not changed\. Select Search to look for another\.$/,
+  )
 })
 
 test('a playlist deleted before a replacement keeps its candidates', async () => {

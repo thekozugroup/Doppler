@@ -572,6 +572,14 @@ test('a track without a recording says why it waits', () => {
     note(0, 'Not searched yet: today’s search allowance is used up'),
     /^Not searched for/,
   )
-  assert.match(note(1, 'Choose the correct recording'), /^One recording may fit/)
-  assert.match(note(2, 'Choose the correct recording'), /^Several recordings fit/)
+  assert.match(note(2, 'Several recordings fit'), /^Several recordings fit/)
+  // Search results that are not the track are not said to fit.
+  assert.match(
+    note(2, 'No clear match'),
+    /^No clear match .* a recording if one is right, or select/,
+  )
+  assert.match(
+    note(1, 'No clear match'),
+    /^No clear match .* the recording if it is right, or select/,
+  )
 })

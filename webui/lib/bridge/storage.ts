@@ -68,8 +68,9 @@ export interface Memory {
    * `issue:<side>:<recording id>` for problem tracks (`issue:<side>:entry:<entry id>`
    * for a dead entry whose recording is not known). `listed`: the
    * recordings as a search on request listed them, already in order.
+   * `asked`: someone asked for this search of a track to add.
    */
-  searches?: Record<string, { at: string; candidates: Track[]; listed?: true }>
+  searches?: Record<string, { at: string; candidates: Track[]; listed?: true; asked?: true }>
   /**
    * Replacements a person made that a check still has to know about. Where
    * the service cannot remove playlist tracks, the old entry stays in its

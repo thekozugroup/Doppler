@@ -1,6 +1,13 @@
 import { canonicalKey } from './apple-music.ts'
 import { applyFailed } from './bridge/outcome.ts'
-import { additionReady, PLAN_MAX_AGE_MS, type Match, type Pair, type Plan } from './bridge/types.ts'
+import {
+  additionReady,
+  PLAN_MAX_AGE_MS,
+  SEVERAL_FIT,
+  type Match,
+  type Pair,
+  type Plan,
+} from './bridge/types.ts'
 import { formatCount } from './format.ts'
 import type { PlaylistView } from './store.ts'
 
@@ -328,8 +335,10 @@ export function waitingNote(match: Match): string {
   const { candidates, reason = '' } = match
   if (recordingGone(match))
     return `${reason}. ${candidates.length ? 'Choose another.' : 'Select Search to look for another, or Never add.'}`
-  if (candidates.length > 1) return 'Several recordings fit. Choose the right one.'
-  if (candidates.length) return 'One recording may fit. Choose it if it is the right one.'
+  if (candidates.length > 1 && reason === SEVERAL_FIT)
+    return 'Several recordings fit. Choose the right one.'
+  if (candidates.length)
+    return `No clear match was found. Choose ${candidates.length === 1 ? 'the recording if it is' : 'a recording if one is'} right, or select Search or Never add.`
   if (reason.startsWith('Not searched'))
     return 'Not searched for yet: today’s search allowance is used up. The next check after it resets searches for it.'
   return 'No matching recording was found. Select Search to look for it by another name, or Never add.'

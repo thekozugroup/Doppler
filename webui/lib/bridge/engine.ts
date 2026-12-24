@@ -316,7 +316,7 @@ export function sameForCopies(
     if (!first) leads.set(id, copy)
     else if (first !== copy) {
       copy.candidates = [...first.candidates]
-      for (const field of ['target', 'reason', 'pickedByModel'] as const)
+      for (const field of ['target', 'reason', 'pickedByModel', 'searched'] as const)
         if (first[field] === undefined) delete copy[field]
         else (copy[field] as Match[typeof field]) = first[field]
       if (first.verdict) copy.verdict = structuredClone(first.verdict)
@@ -577,16 +577,14 @@ const issueKey = (issue: Issue): string | undefined => {
   return issue.entryId ? `issue:${issue.side}:entry:${issue.entryId}` : undefined
 }
 type SavedSearch = NonNullable<Memory['searches']>[string]
-/**
- * Whether a saved search still stands. Where searching costs nothing, a
- * search the app made itself that found nothing is asked again after a day:
- * the catalogue may have the recording by then.
- */
 const without = (tracks: Track[], id: string) => tracks.filter((track) => track.id !== id)
 /** Take a recording the service no longer has out of a saved search. */
 function dropFound(memory: Memory, key: string | undefined, id: string): void {
   const saved = key ? memory.searches?.[key] : undefined
-  if (saved) saved.candidates = without(saved.candidates, id)
+  if (!saved) return
+  saved.candidates = without(saved.candidates, id)
+  // Nobody has searched since the recording went.
+  delete saved.asked
 }
 /** Whether an add was answered with "not found": for the recording, or for the whole playlist. */
 const notFound = (error: unknown) => error instanceof ServiceError && error.status === 404
@@ -596,6 +594,11 @@ const stillThere = (provider: MusicProvider, playlistId: string) =>
     () => true,
     () => false,
   )
+/**
+ * Whether a saved search still stands. Where searching costs nothing, a
+ * search the app made itself that found nothing is asked again after a day:
+ * the catalogue may have the recording by then.
+ */
 const searchFresh = (entry: SavedSearch | undefined, free = false) =>
   Boolean(entry) &&
   Date.now() - Date.parse(entry!.at) <
@@ -754,6 +757,7 @@ export async function analyse(
       continue
     }
     const match = chooseMatch(track, candidates, rules, MAX_CANDIDATES)
+    if (cached?.asked && !match.candidates.length) match.searched = true
     // A recording the user chose on an earlier check stays chosen. So does
     // one a search no longer returns while the playlist still holds it: a
     // further copy of the track gets the recording the first copy has, not
@@ -1497,13 +1501,19 @@ export async function searchMatch(
       match.target = ranked.target
       delete match.reason
     } else if (!match.target)
-      match.reason = match.candidates.length ? 'Choose the correct recording' : 'No recording found'
+      match.reason = chooseMatch(match.source, match.candidates, rules).reason ?? 'No clear match'
+    if (match.candidates.length) delete match.searched
+    else match.searched = true
     // What was found is kept for the recording, so every copy lists it.
     sameForCopies(plan, sourceId, match)
     const memory = await readMemory(pair.id)
     memory.searches = {
       ...memory.searches,
-      [match.source.id]: { at: new Date().toISOString(), candidates: match.candidates },
+      [match.source.id]: {
+        at: new Date().toISOString(),
+        candidates: match.candidates,
+        asked: true,
+      },
     }
     await saveMemory(pair.id, memory)
     plan.id = randomUUID()
@@ -1609,13 +1619,17 @@ export async function repairIssue(
     } catch (error) {
       let reason = explain(error, 'The service did not answer.')
       if (!added && notFound(error) && (await stillThere(provider, playlistId))) {
-        // The recording is not offered again, by this check or the next.
-        reason = `${providerName(service)} no longer has that recording, so the playlist was not changed. Choose another recording, or search for one.`
-        const rest = without(issue.candidates, target.id)
-        if (issue.suggestedId === target.id) rankReplacements(issue, [], await readRules(), rest)
-        else issue.candidates = rest
+        // The recording is not offered again for any track, by this check or the next.
+        reason = `${providerName(service)} no longer has that recording, so the playlist was not changed. ${issue.candidates.length > 1 ? 'Choose another recording, or search for one.' : 'Select Search to look for another.'}`
+        const rules = await readRules()
         const memory = await readMemory(pair.id)
-        dropFound(memory, issueKey(issue), target.id)
+        for (const item of plan.issues || []) {
+          if (item.side !== issue.side) continue
+          const rest = without(item.candidates, target.id)
+          if (item.suggestedId === target.id) rankReplacements(item, [], rules, rest)
+          else item.candidates = rest
+          dropFound(memory, issueKey(item), target.id)
+        }
         await saveMemory(pair.id, memory)
         plan.id = randomUUID()
       }
@@ -1888,6 +1902,7 @@ function dropRecording(match: Match, memory: Memory, service: string): void {
   delete match.target
   delete match.verdict
   delete match.pickedByModel
+  delete match.searched
   if (memory.links[match.source.id] === id) delete memory.links[match.source.id]
   setPicked(memory, memory.picked || {})
   dropFound(memory, match.source.id, id)
