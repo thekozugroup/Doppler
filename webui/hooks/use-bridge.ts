@@ -15,12 +15,12 @@ import type { PlaylistView } from '@/lib/store'
  *
  * With only the navigation subscribed it reads once a minute. While the
  * page that shows the state is open it reads every 15 seconds, and every 3
- * while a check runs.
+ * while a check or an apply runs.
  */
 
 const PAGE_MS = 15_000
 const BACKGROUND_MS = 60_000
-// While a playlist is being checked, so its end is shown soon.
+// While a playlist is being checked or changed, so its end is shown soon.
 const CHECKING_MS = 3_000
 
 interface BridgeStore {
@@ -44,6 +44,22 @@ function set(next: BridgeStore) {
 // so no subscriber renders again for it.
 let lastText = ''
 
+// The last answer as it was, and the changes an apply was sent for.
+let answer: Snapshot | null = null
+let applyingPlan = ''
+
+const corrected = (snapshot: Snapshot): Snapshot =>
+  applyingPlan
+    ? {
+        ...snapshot,
+        plans: snapshot.plans.map((plan) =>
+          plan.id === applyingPlan && plan.state === 'pending'
+            ? { ...plan, state: 'applying' as const }
+            : plan,
+        ),
+      }
+    : snapshot
+
 let reading: Promise<Snapshot | null> | undefined
 // When the last answer came in.
 let lastRead = 0
@@ -62,12 +78,13 @@ async function readNow(): Promise<Snapshot | null> {
     const text = JSON.stringify(snapshot)
     if (text === lastText && state.snapshot && !state.error) return state.snapshot
     lastText = text
-    set({ snapshot, error: '' })
+    answer = snapshot
+    set({ snapshot: corrected(snapshot), error: '' })
     return snapshot
   } catch (err) {
     if (!reads.current(turn)) return state.snapshot
     // Whether a check still runs is not known now, so it is no longer said.
-    const snapshot = state.snapshot && { ...state.snapshot, checking: undefined }
+    const snapshot = answer && { ...corrected(answer), checking: undefined }
     set({ snapshot, error: errorMessage(err, 'Playlist sync could not be loaded.') })
     return null
   } finally {
@@ -98,6 +115,23 @@ export function checkEnded(id: string) {
 }
 
 /**
+ * Shows at once that these changes are being applied, on this page and on the
+ * card of the playlist, until `applyEnded`. The engine says it only after it
+ * has read both playlists again, so an answer from before that is corrected.
+ */
+export function applyStarted(planId: string) {
+  applyingPlan = planId
+  if (state.snapshot) set({ ...state, snapshot: corrected(state.snapshot) })
+  schedule()
+}
+
+/** From here on the next read says what became of it, or that nothing is known. */
+export function applyEnded() {
+  applyingPlan = ''
+  lastText = ''
+}
+
+/**
  * A read made by the loop or by a page that opens. One is on its way at a
  * time: a second call joins it, so two subscribers that mount together, or a
  * tab shown again while the timer's read is out, ask once.
@@ -109,11 +143,17 @@ function firstRead() {
   return reading
 }
 
+/** Whether a check or an apply runs, whose end is to be shown soon. */
+const changing = () =>
+  Boolean(
+    state.snapshot?.checking || state.snapshot?.plans.some((plan) => plan.state === 'applying'),
+  )
+
 /** Sets the next read: one period after the last read ended, or now if that has passed. */
 function schedule() {
   clearTimeout(timer)
   if (listeners.size === 0) return
-  const period = watchers === 0 ? BACKGROUND_MS : state.snapshot?.checking ? CHECKING_MS : PAGE_MS
+  const period = watchers === 0 ? BACKGROUND_MS : changing() ? CHECKING_MS : PAGE_MS
   timer = setTimeout(
     async () => {
       // While the tab is hidden the loop stops. onVisible starts it again.

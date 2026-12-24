@@ -89,8 +89,8 @@ const PLAN_ID = {
   type: 'string',
   description: 'From get_decisions. Use the latest: every decide and every search changes it.',
 }
-/** How far back read_log looks for a text. */
-const LOG_LINES_SEARCHED = 2000
+/** read_log looks for a text in the whole file. It is started anew at 4 MB, which is also the most that is read. */
+const WHOLE_LOG = Number.MAX_SAFE_INTEGER
 /** Words to search for. A service takes no more, so a longer one is refused, not cut. */
 const QUERY = { type: 'string', maxLength: 200 }
 const SOURCE_ID = {
@@ -453,7 +453,7 @@ export const TOOLS: ToolDefinition[] = [
       lines: { type: 'integer', minimum: 1, maximum: 400, description: 'Default 80.' },
       contains: {
         type: 'string',
-        description: `Only lines with this text, of the last ${LOG_LINES_SEARCHED}.`,
+        description: 'Only lines with this text, from the whole log.',
       },
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -1147,7 +1147,7 @@ export async function callTool(
         const count = typeof args.lines === 'number' ? args.lines : 80
         const contains = str(args.contains).toLowerCase()
         // Read more than asked for when filtering, so a filter still finds lines.
-        const tail = await readTextTail(DOWNLOADER_LOG, contains ? LOG_LINES_SEARCHED : count)
+        const tail = await readTextTail(DOWNLOADER_LOG, contains ? WHOLE_LOG : count)
         if (tail === null) return text('The downloader has not written a log yet.')
         const lines = tail.split('\n').filter((line) => line.trim())
         const kept = contains

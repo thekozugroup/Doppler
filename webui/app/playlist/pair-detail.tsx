@@ -28,7 +28,13 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNow } from '@/components/use-now'
-import { checkEnded, checkStarted, refreshBridge } from '@/hooks/use-bridge'
+import {
+  applyEnded,
+  applyStarted,
+  checkEnded,
+  checkStarted,
+  refreshBridge,
+} from '@/hooks/use-bridge'
 import { ApiError, actionError, errorMessage, notKnown, outcomeUnknown } from '@/lib/api'
 import { releaseLine } from '@/lib/bridge/era'
 import { applyFailed } from '@/lib/bridge/outcome'
@@ -50,7 +56,7 @@ import {
   reviewShown,
 } from '@/lib/entries'
 import { restoreLostFocus, showCheckFailure } from '@/lib/focus'
-import { formatCount, formatRelativeInline } from '@/lib/format'
+import { changedText, formatCount, formatRelativeInline } from '@/lib/format'
 import { songRows, type SongRow } from '@/lib/lines'
 import { notifySuccess } from '@/lib/notify'
 import { cn } from '@/lib/utils'
@@ -355,6 +361,7 @@ export function PairDetail({
       unsure = outcomeUnknown(err)
       lost = unsure && err instanceof ApiError && err.status === 0
     } finally {
+      if (key === 'apply') applyEnded()
       const latest = await refreshBridge()
       if (key === 'check' && !latest) checkEnded(pair.id)
       // Whether the server did it cannot be told yet, but this page can be read.
@@ -715,7 +722,7 @@ export function PairDetail({
               ? 'Pausing hourly checks…'
               : 'Resuming hourly checks…'
             : // The list of changes says it itself, when there is one.
-              elsewhere && !(plan && reviewing && plan.additions.length + plan.removals.length)
+              elsewhere && !(plan && reviewing)
               ? 'This playlist is being checked.'
               : ''}
         </p>
@@ -766,6 +773,7 @@ export function PairDetail({
               void run(
                 'apply',
                 async () => {
+                  applyStarted(plan.id)
                   const result = await action<{ added: number; removed: number }>('apply', {
                     id: plan.id,
                   })
@@ -774,7 +782,7 @@ export function PairDetail({
                   applied.current = true
                   applying.current = null
                   notifySuccess(
-                    `Added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
+                    `${changedText(result.added, result.removed)}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
                   )
                 },
                 'The changes were not applied.',

@@ -96,6 +96,14 @@ test('rules flag versions and compilations but not look-alike titles', () => {
     [{ title: 'Song (Alternate Version)' }, /Demo/],
     [{ title: 'Song (Alternate Take 2)' }, /Demo/],
     [{ title: 'Song [Take 12]' }, /Demo/],
+    [{ title: 'Song (Take 1, 1965)' }, /Demo/],
+    [{ title: 'Song (Take 3 / Mono)' }, /Demo/],
+    [{ title: 'Song (Alternative Version)' }, /Demo/],
+    [{ title: 'Song (Alt. Version)' }, /Demo/],
+    [{ title: 'Song (Solo Piano)' }, /arrangement/i],
+    [{ title: 'Song (Piano & Vocal)' }, /arrangement/i],
+    [{ title: 'Song (Piano Arrangement)' }, /arrangement/i],
+    [{ title: 'Song (Strings Version)' }, /arrangement/i],
     [{ title: 'Song (Piano)' }, /arrangement/i],
     [{ title: 'Song (Orchestra Version)' }, /arrangement/i],
     [{ title: 'Song', album: 'Greatest Hits' }, /Compilation/],
@@ -217,7 +225,7 @@ test('automatic apply adds only verified recordings and holds everything else', 
   assert.equal(plan.removals.length, 1)
   assert.match(
     state.events[0].message,
-    /^Automatically added 1 track, removed 0 tracks\. 2 to decide, 1 waiting to apply\.$/,
+    /^Automatically added 1 track\. 2 to decide, 1 waiting to apply\.$/,
   )
   assert.equal((await readMemory(pair.id)).links.one, 'c-one')
 })

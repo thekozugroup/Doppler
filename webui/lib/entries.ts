@@ -216,6 +216,16 @@ export function entryStatus(
       label: applyFailed(pair || {}, plan) ? 'Last apply failed' : 'Last check failed',
       attention: true,
     }
+  // An apply is writing these changes now: nothing waits, and nothing is in sync yet.
+  if (plan?.state === 'applying')
+    return playlist?.status === 'failed'
+      ? {
+          tone: 'status-busy',
+          label: APPLYING_LABEL,
+          attention: true,
+          also: { label: 'last download failed', about: 'download' },
+        }
+      : { tone: 'status-busy', label: APPLYING_LABEL, attention: false }
   const waiting = waitingLabel(plan, now)
   if (playlist?.status === 'failed')
     return {
@@ -225,9 +235,6 @@ export function entryStatus(
       ...about,
       ...(waiting ? { also: { label: waiting } } : {}),
     }
-  // An apply is writing these changes now: nothing waits, and nothing is in sync yet.
-  if (plan?.state === 'applying')
-    return { tone: 'status-busy', label: APPLYING_LABEL, attention: false }
   if (waiting)
     return {
       tone: 'status-warn',

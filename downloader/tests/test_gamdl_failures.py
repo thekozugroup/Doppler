@@ -40,8 +40,11 @@ from gamdl_sync.daemon import (
 )
 from gamdl_sync.gamdl_output import RunReport
 from gamdl_sync.gamdl_runner import (
+    DEFAULT_IDLE_TIMEOUT,
+    DEFAULT_OVERALL_TIMEOUT,
     GAMDL_REQUIREMENT,
     REQUIRED_FLAGS,
+    GamdlResult,
     gamdl_version,
     probe_capabilities,
     run_gamdl,
@@ -439,7 +442,8 @@ def test_the_log_has_the_reason_and_not_the_traceback(daemon, tool, library, cap
     with caplog.at_level("INFO"):
         daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("gamdl | Rock | ")]
-    assert len(lines) == 4
+    assert len(lines) == 5
+    assert lines[4].startswith("gamdl | Rock | Error: the download stopped, gamdl gave up | ")
     assert "GamdlApiResponseError: Error fetching from AMP API (Status code: 404)" in lines[2]
     assert 'Error downloading "Unknown Title"' in lines[2]
     assert not [line for line in lines if "File " in line or "Traceback" in line]
@@ -518,7 +522,7 @@ def test_the_reason_is_read_from_errors_only(line: str, expected: str):
     report = RunReport()
     report.feed("[INFO     12:00:00] Starting Gamdl 3.9.1")
     report.feed(line)
-    assert expected in _explain(report, Settings())
+    assert expected in _explain(report, Settings(), GamdlResult(1, []))
 
 
 def test_an_error_with_one_track_is_not_giving_up():
@@ -534,14 +538,14 @@ def test_an_error_with_one_track_is_not_giving_up():
 def test_a_warning_is_not_a_reason():
     report = RunReport()
     report.feed("[WARNING  12:00:00] Your cookies.txt is old")
-    assert "stopped with an error" in _explain(report, Settings())
+    assert "stopped with an error" in _explain(report, Settings(), GamdlResult(1, []))
 
 
 def test_the_last_error_counts():
     report = RunReport()
     report.feed("[ERROR    12:00:00] [URL   1/1  ] Error (Status code: 429)")
     report.feed("[ERROR    12:00:00] [URL   1/1  ] Error (Status code: 401)")
-    assert "(401)" in _explain(report, Settings())
+    assert "(401)" in _explain(report, Settings(), GamdlResult(1, []))
 
 
 # --------------------------------------------------------------------------- #
@@ -959,7 +963,7 @@ def test_a_track_that_is_not_found_is_not_the_playlist(daemon, tool, library):
 def test_a_title_is_not_read_as_a_reason():
     report = RunReport()
     report.feed('[ERROR    12:00:00] [Track   1/-  ] Error downloading "Status Code 401"')
-    assert "stopped with an error" in _explain(report, Settings())
+    assert "stopped with an error" in _explain(report, Settings(), GamdlResult(1, []))
 
 
 def test_a_long_answer_is_not_put_in_the_log_whole():
@@ -1014,12 +1018,15 @@ def test_a_track_with_an_edited_title_keeps_its_place(daemon, tool, library, mon
     assert entries(published) == songs
 
 
-def test_a_run_stopped_early_leaves_a_longer_file(daemon, tool, library):
+def test_a_run_stopped_early_leaves_a_longer_file(daemon, tool, library, caplog):
     songs, published = library
     tool(replay("ok", *songs[:2]).replace("sys.exit(0)", "time.sleep(30)"))
     threading.Timer(1, daemon.stop_event.set).start()
-    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    with caplog.at_level("INFO"):
+        outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
     assert (outcome.status, outcome.error, outcome.available) == ("idle", "", 5)
+    # It goes on at the next start, so it is not an error in the log either.
+    assert not [text for text in caplog.messages if "| Error: " in text]
     assert entries(published) == songs
 
 
@@ -1389,3 +1396,307 @@ def test_a_run_cut_short_keeps_tracks_it_did_not_reach(daemon, tool, library):
     tool(replay("ok", *songs[1:], code=3))
     daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
     assert entries(published) == songs[1:]
+
+
+# --------------------------------------------------------------------------- #
+# A download that was ended
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("body", "limits", "said", "logged"),
+    [
+        ("time.sleep(30)", {"idle_timeout": 0.5}, "stood still for 15 minutes", "no output for 15"),
+        (
+            "while True: print('x', flush=True); time.sleep(0.1)",
+            {"overall_timeout": 0.5},
+            "took longer than 6 hours",
+            "longer than 6 hours",
+        ),
+        ("os.kill(os.getpid(), 9)", {}, "the memory was full", "ended by signal 9"),
+        ("os.kill(os.getpid(), 11)", {}, "stopped with an error", "ended by signal 11"),
+        (
+            "print('[CRITICAL 12:00:00] Something new'); sys.exit(1)",
+            {},
+            "stopped with an error",
+            "ended with code 1 | Something new",
+        ),
+        ("sys.exit(3)", {}, "stopped with an error", "ended with code 3"),
+    ],
+)
+def test_the_end_of_a_download_is_said_and_logged(
+    daemon, tool, library, monkeypatch, caplog, body: str, limits: dict, said: str, logged: str
+):
+    songs, published = library
+    run = module.run_gamdl
+    monkeypatch.setattr(
+        module, "run_gamdl", lambda *a, **options: run(*a, **options, **limits, kill_grace=0.5)
+    )
+    tool(body)
+    with caplog.at_level("INFO"):
+        outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert outcome.status == "failed"
+    assert said in outcome.error
+    # Found by the word an agent looks for and by the name Activity filters by.
+    [line] = [text for text in caplog.messages if text.startswith("gamdl | Rock | Error: ")]
+    assert logged in line
+    assert entries(published) == songs
+
+
+def test_the_limits_are_the_ones_that_are_said():
+    assert (DEFAULT_IDLE_TIMEOUT, DEFAULT_OVERALL_TIMEOUT) == (15 * 60, 6 * 3600)
+    assert "15 minutes" in module._ENDED["idle"]
+    assert "6 hours" in module._ENDED["limit"]
+
+
+def test_a_good_download_logs_no_error(daemon, tool, library, caplog):
+    songs, _ = library
+    tool(replay("ok", *songs))
+    with caplog.at_level("INFO"):
+        daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    assert not [text for text in caplog.messages if "| Error: " in text]
+
+
+# --------------------------------------------------------------------------- #
+# One playlist that cannot be moved, beside others that can
+# --------------------------------------------------------------------------- #
+
+POP = "https://music.apple.com/us/playlist/pop/pl.u-CCCCCC333333"
+
+
+@pytest.fixture
+def three(daemon, library, jazz):
+    """Rock, Jazz and Pop, published with five tracks, one and two."""
+    songs, published = library
+    pop = published.with_name("Pop.m3u8")
+    pop.write_text(f"#EXTM3U\n../{songs[1]}\n../{songs[2]}\n")
+    daemon.names.set_name(ROCK, "Rock")
+    daemon.names.set_name(POP, "Pop")
+    daemon.status.mark_finished(ROCK, "complete", playlist_file=str(published))
+    daemon.status.mark_finished(POP, "complete", playlist_file=str(pop))
+    return songs, published, jazz, pop
+
+
+def refuse_stat(monkeypatch, *refused: Path) -> None:
+    """These files cannot be looked up, as on a network folder that went away."""
+    stat = os.stat
+
+    def refuse(path, *args, **options):
+        if str(path) in {str(file) for file in refused}:
+            raise OSError(116, "Stale file handle", str(path))
+        return stat(path, *args, **options)
+
+    monkeypatch.setattr(os, "stat", refuse)
+
+
+def test_a_file_that_cannot_be_looked_up_holds_up_its_own_playlist_only(
+    daemon, tool, three, monkeypatch
+):
+    songs, published, jazz, _ = three
+    daemon.names.set_name(ROCK, "Rock 2")
+    daemon.names.set_name(JAZZ, "Jazz 2")
+    tool(replay("ok", *songs))
+    with monkeypatch.context() as patch:
+        refuse_stat(patch, published)
+        daemon._cycle_and_rescan(daemon.settings, [ROCK, JAZZ, POP], [ROCK, JAZZ, POP])
+    status = daemon.status.read()
+    assert [status[url]["status"] for url in (ROCK, JAZZ, POP)] == [
+        "failed",
+        "complete",
+        "complete",
+    ]
+    assert entries(published) == songs
+    assert jazz.with_name("Jazz 2.m3u8").exists()
+
+
+def test_a_good_download_replaces_a_file_that_cannot_be_looked_up(daemon, tool, three, monkeypatch):
+    songs, _, jazz, _ = three
+    tool(replay("ok", *songs))
+    with monkeypatch.context() as patch:
+        refuse_stat(patch, jazz)
+        daemon._cycle_and_rescan(daemon.settings, [ROCK, JAZZ, POP], [ROCK, JAZZ, POP])
+    status = daemon.status.read()
+    assert [status[url]["status"] for url in (ROCK, JAZZ, POP)] == ["complete"] * 3
+    assert entries(jazz) == songs
+
+
+@pytest.mark.parametrize(("name", "code"), [("refused_after_two", 0), ("ok", 3)])
+def test_a_cut_short_download_keeps_a_file_that_cannot_be_read(
+    daemon, tool, library, monkeypatch, name: str, code: int
+):
+    songs, published = library
+    tool(replay(name, *songs[:2], code=code))
+    daemon.names.set_name(ROCK, "Rock")
+    read = Path.read_text
+
+    def refuse(self, *args, **options):
+        if self == published:
+            raise OSError(5, "Input/output error")
+        return read(self, *args, **options)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", refuse)
+        daemon._run_cycle(daemon.settings, [ROCK])
+    assert daemon.status.read()[ROCK]["status"] == "failed"
+    assert entries(published) == songs
+
+
+def test_a_new_folder_does_not_wait_for_the_old_one(daemon, tool, renamed, tmp_path, monkeypatch):
+    songs, published, _ = renamed
+    folder = tmp_path / "elsewhere"
+    tool(replay("ok", *songs))
+    refuse_stat(monkeypatch, published)
+    daemon._cycle_and_rescan(
+        dataclasses.replace(daemon.settings, playlist_m3u_dir=str(folder)), [ROCK], [ROCK]
+    )
+    assert daemon.status.read()[ROCK]["status"] == "complete"
+    assert len(read_entries(folder / "Rock 2.m3u8")) == 5
+
+
+def chain(daemon) -> None:
+    """Rock wants a new name, Jazz wants Rock's and Pop wants Jazz's."""
+    for url, name in ((ROCK, "New"), (JAZZ, "Rock"), (POP, "Jazz")):
+        daemon.names.set_name(url, name)
+
+
+@pytest.mark.parametrize("place", ["trash", "replace", "read"])
+def test_a_chain_of_names_stays_whole_when_its_end_is_held(
+    daemon, tool, three, monkeypatch, place: str
+):
+    songs, published, jazz, pop = three
+    chain(daemon)
+    new = published.with_name("New.m3u8")
+    if place == "trash":
+        new.write_text("#EXTM3U\n../by hand.m4a\n")
+        (published.parent / ".trash").write_text("not a folder")
+    elif place == "replace":
+        replace = Path.replace
+
+        def refuse(self, target):
+            if Path(target) == new:
+                raise OSError(5, "Input/output error")
+            return replace(self, target)
+
+        monkeypatch.setattr(Path, "replace", refuse)
+    else:
+        refuse_stat(monkeypatch, published)
+    tool(replay("ok", *songs))
+    daemon._run_cycle(daemon.settings, [ROCK, JAZZ, POP], [ROCK, JAZZ])
+    monkeypatch.undo()
+    assert (entries(published), entries(jazz), entries(pop)) == (songs, songs[:1], songs[1:3])
+    assert not list(published.parent.glob("*.new"))
+    status = daemon.status.read()
+    assert [status[url]["status"] for url in (ROCK, JAZZ)] == ["failed", "failed"]
+    assert status[ROCK]["lastError"] != NAME_IN_USE
+    assert status[JAZZ]["lastError"] == NAME_IN_USE
+    # Not part of this cycle, so what it says stays.
+    assert (status[POP]["status"], status[POP]["lastError"]) == ("complete", "")
+
+
+def test_a_chain_of_names_moves_as_one(daemon, tool, three):
+    songs, published, jazz, _ = three
+    chain(daemon)
+    tool(replay("401"))
+    daemon._run_cycle(daemon.settings, [ROCK, JAZZ, POP])
+    assert entries(published.with_name("New.m3u8")) == songs
+    assert (entries(published), entries(jazz)) == (songs[:1], songs[1:3])
+    assert sorted(path.name for path in published.parent.iterdir()) == [
+        "Jazz.m3u8",
+        "New.m3u8",
+        "Rock.m3u8",
+    ]
+
+
+def test_a_rename_writes_the_title_and_not_the_file_name(daemon, tool, renamed):
+    _, published, _ = renamed
+    daemon.names.set_name(ROCK, "Rock / Pop?")
+    tool(replay("401"))
+    daemon._run_cycle(daemon.settings, [ROCK])
+    [target] = published.parent.glob("*.m3u8")
+    assert "#PLAYLIST:Rock / Pop?" in target.read_text(encoding="utf-8")
+
+
+def test_a_cycle_that_ends_early_is_said_at_what_was_not_downloaded(
+    daemon, tool, three, monkeypatch
+):
+    songs, *_ = three
+    tool(replay("ok", *songs))
+    guarded = daemon._sync_guarded
+
+    def end(settings, url, *args):
+        if url == JAZZ:
+            raise OSError(5, "Input/output error")
+        return guarded(settings, url, *args)
+
+    monkeypatch.setattr(daemon, "_sync_guarded", end)
+    daemon._cycle_and_rescan(daemon.settings, [ROCK, JAZZ, POP], [ROCK, JAZZ])
+    status = daemon.status.read()
+    assert [status[url]["status"] for url in (ROCK, JAZZ, POP)] == [
+        "complete",
+        "failed",
+        "complete",
+    ]
+    assert "unexpected error" in status[JAZZ]["lastError"]
+
+
+def test_the_temporary_folder_is_made(daemon, tool, library, tmp_path: Path):
+    tool(replay("ok"))
+    settings = dataclasses.replace(daemon.settings, temp_path=str(tmp_path / "new" / "temp"))
+    daemon._run_cycle(settings, [ROCK])
+    assert (tmp_path / "new" / "temp").is_dir()
+
+
+def test_each_held_playlist_says_its_own_reason(daemon, tool, three, monkeypatch):
+    _, published, jazz, _ = three
+    chain(daemon)
+    read = Path.read_text
+
+    def refuse(self, *args, **options):
+        if self == published:
+            raise OSError(5, "Input/output error")
+        if self == jazz:
+            raise PermissionError(13, "Permission denied")
+        return read(self, *args, **options)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", refuse)
+        daemon._run_cycle(daemon.settings, [ROCK, JAZZ, POP])
+    status = daemon.status.read()
+    assert "unexpected error" in status[ROCK]["lastError"]
+    assert (status[JAZZ]["lastError"], status[POP]["lastError"]) == (NOT_ALLOWED, NAME_IN_USE)
+
+
+def test_a_held_playlist_keeps_its_reason_when_the_cycle_ends_early(
+    daemon, tool, three, monkeypatch
+):
+    _, published, *_ = three
+    daemon.names.set_name(ROCK, "Rock 2")
+
+    def end(*_args):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(daemon, "_sync_guarded", end)
+    with monkeypatch.context() as patch:
+        refuse_stat(patch, published)
+        daemon._cycle_and_rescan(daemon.settings, [ROCK, JAZZ], [ROCK, JAZZ])
+    status = daemon.status.read()
+    assert "unexpected error" in status[ROCK]["lastError"]
+    assert status[JAZZ]["lastError"] == NOT_ALLOWED
+
+
+def test_a_file_two_playlists_share_is_not_deleted_with_the_first(daemon, tool, renamed):
+    songs, published, target = renamed
+    daemon.names.set_name(JAZZ, "Rock")
+    daemon.status.mark_finished(JAZZ, "complete", playlist_file=str(published))
+    tool(replay("401"))
+    daemon._run_cycle(daemon.settings, [ROCK, JAZZ])
+    assert (entries(target), entries(published)) == (songs, songs)
+
+
+def test_a_folder_with_the_name_of_a_playlist_file_is_left_alone(daemon, tool, library):
+    _, published = library
+    folder = published.with_name("mine.m3u8")
+    folder.mkdir()
+    tool(replay("401"))
+    daemon._run_cycle(daemon.settings, [ROCK])
+    assert folder.is_dir()

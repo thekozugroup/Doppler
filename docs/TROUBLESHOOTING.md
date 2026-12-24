@@ -48,6 +48,20 @@ Lossless or another quality and then refused it. gamdl's documentation says that
 this is usual for Lossless with a `cookies.txt` sign-in. Under **Settings** →
 **Audio**, set **Quality** to **AAC**, which is what Apple's web player serves.
 
+**"The download stood still for 15 minutes and was stopped".** Nothing came from
+gamdl or its download tool in that time, usually because the connection hung. The
+playlist is tried again at the next check. If it happens each time, set **Download
+engine** to the other one. A single playlist also has a limit of 6 hours; the next
+check goes on with the tracks that are missing.
+
+**"The system ended the download, usually because the memory was full".** Set
+**Playlists at a time** to 1, or give the container more memory.
+
+**"The download stopped with an error. The activity log has the details."** This is
+said when the reason is not one of those above. **Show it in Activity** lists the
+playlist's lines: the last one with "Error:" says how the download ended, with
+gamdl's own words.
+
 ---
 
 ## The playlist file looks wrong
@@ -72,6 +86,10 @@ almost identically. Without this the characters would simply be deleted.
 **Emoji show as boxes in my music server.** The file is UTF-8 and the emoji are
 intact — that is a font problem in the player, not a naming problem. Confirm
 with `ls` on the host.
+
+**"The playlist file could not get its new name".** Two playlists changed names and
+the file of the other one could not be moved. That playlist shows the reason, for
+example a full disk. Both files are kept, and it is tried again at each check.
 
 **A playlist file vanished.** Files no configured playlist claims are moved to a
 `.trash` folder inside the playlist directory, never deleted. Look there.
@@ -98,13 +116,18 @@ docker compose down && docker compose up -d
 sudo chown -R $(id -u):$(id -g) ./config ./downloads
 ```
 
+Use your own folder in place of `./downloads` when `MUSIC_HOST_PATH` is set in
+`.env`. The containers do not change the owner of files that are already in it.
+
 **"Settings were not saved because the web UI could not write to its config folder", or "The web UI is not allowed to write to its config folder".** Same cause. The web
 container must run as the same user as the downloader.
 
 **"The downloader is not allowed to write to the music or playlist folder."** The
-folder belongs to another user, is mounted read-only (`:ro` in `compose.yaml`), or
-the disk was made read-only by the system after an error. Check `ls -ld ./downloads`
-on the host and the folders under **Settings → Files and folders**.
+usual cause is that `PUID` was set after files had been downloaded as `root`: run the
+`chown` above. Otherwise the folder is mounted read-only (remove `:ro` in
+`compose.yaml` and recreate the containers), the disk was made read-only by the
+system after an error, or **Settings → Files and folders** names a folder that is
+not mounted.
 
 ---
 

@@ -64,3 +64,15 @@ export function formatEvery(seconds: number): string {
 export function formatCount(value: number, singular: string, plural = `${singular}s`): string {
   return `${value.toLocaleString('en')} ${value === 1 ? singular : plural}`
 }
+
+/** What an apply did: "Added 2 tracks, removed 1 track". Only what is not zero, and no period. */
+export function changedText(added: number, removed: number, automatic = false): string {
+  const parts = [
+    added ? `added ${formatCount(added, 'track')}` : '',
+    removed ? `removed ${formatCount(removed, 'track')}` : '',
+  ].filter(Boolean)
+  const text = parts.length
+    ? `${automatic ? 'automatically ' : ''}${parts.join(', ')}`
+    : 'nothing was added or removed'
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}

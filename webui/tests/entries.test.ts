@@ -19,6 +19,7 @@ import {
   toReview,
   waitingLabel,
 } from '../lib/entries.ts'
+import { changedText } from '../lib/format.ts'
 import { countStates, songRows } from '../lib/lines.ts'
 import { downloadsMatter } from '../lib/readiness.ts'
 import { parseM3uTracks, type PlaylistView } from '../lib/store.ts'
@@ -505,4 +506,33 @@ test('what a missing sign-in means is not said before the syncs are known', asyn
   assert.equal(downloadsNeeded(0, read(undefined, 'No answer.')), false)
   assert.equal(downloadsNeeded(0, read(0)), true)
   assert.equal(downloadsNeeded(0, read(2)), false)
+})
+
+test('changes being applied are said before a download that failed', () => {
+  const applying = (status: 'complete' | 'failed') =>
+    entryStatus(
+      buildEntries(
+        [playlist(URL_ONE, { status, lastError: 'x' })],
+        [pair({ id: 'a', downloadUrl: URL_ONE })],
+        [plan({ state: 'applying', additions: [match(track('1'), track('2'))] })],
+      )[0],
+    )
+  assert.deepEqual(applying('complete'), {
+    tone: 'status-busy',
+    label: 'Applying changes…',
+    attention: false,
+  })
+  assert.deepEqual(applying('failed'), {
+    tone: 'status-busy',
+    label: 'Applying changes…',
+    attention: true,
+    also: { label: 'last download failed', about: 'download' },
+  })
+})
+
+test('what an apply did is said without what it did not', () => {
+  assert.equal(changedText(2, 1), 'Added 2 tracks, removed 1 track')
+  assert.equal(changedText(1, 0), 'Added 1 track')
+  assert.equal(changedText(0, 2, true), 'Automatically removed 2 tracks')
+  assert.equal(changedText(0, 0), 'Nothing was added or removed')
 })

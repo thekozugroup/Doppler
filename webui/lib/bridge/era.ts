@@ -44,13 +44,13 @@ const TITLE_RULES: Array<[RegExp, RuleId]> = [
   [/\b(live|unplugged|in concert|session|sessions)\b/, 'live'],
   [LIVE_ABROAD_NOTE, 'live'],
   [
-    /\b(acoustic|stripped|piano (version|arrangement)|orchestral|orchestra version|symphonic)\b/,
+    /\b(acoustic|stripped|piano (version|arrangement)|orchestral|orchestra version|strings? version|symphonic)\b/,
     'arrangement',
   ],
   // On its own only: "(Piano Concerto No. 2)" is the name of a work.
-  [/^(solo )?piano( solo)?$/, 'arrangement'],
+  [/^((solo )?piano( solo| (&|and) vocals?)?|orchestra)$/, 'arrangement'],
   // The same: Take 6 is a group.
-  [/^(alternate|take \d+)$/, 'demo'],
+  [/^(alternate|take \d+(\s*[/,;].*)?)$/, 'demo'],
   [
     /\b(karaoke|tribute|cover(ed)?( by| version)?|made famous by|originally performed by|in the style of|as made popular by)\b/,
     'cover',

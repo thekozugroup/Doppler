@@ -141,7 +141,9 @@ new name at the start of the cycle, before anything is downloaded. A download th
 then fails, or a cycle for another playlist, leaves it complete. All new files are
 written before one is put in place, because two playlists can swap names. A playlist
 whose file cannot be read or written is marked failed with the reason, keeps its old
-file and is not downloaded in that cycle; the others go on.
+file and is not downloaded in that cycle, and neither is one that wants the name of
+that file; the others go on. When a cycle itself ends early, each playlist it did not
+reach is marked failed with the reason.
 
 ### Naming
 
