@@ -27,6 +27,7 @@ import {
 } from '@/lib/bridge/types'
 import { applyLabel, readyToApply, removalsByHand } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
+import { useNow } from '../use-now'
 import { TrackText, VerdictNote } from './track'
 
 const candidateLabel = (track: Track) =>
@@ -175,15 +176,33 @@ function RowSearch({
   )
 }
 
+/** What an action on a row failed with, under the buttons of that row. */
+const RowError = ({ text }: { text?: string }) =>
+  text ? (
+    <p role="alert" data-row-error className="row-error">
+      {text}
+    </p>
+  ) : null
+
+/**
+ * The row an action is named for. Row actions are named `kind:row`: the
+ * position of an addition, or the id of a problem track.
+ */
+const ADDITION_ACTION = /^(?:choose|accept|skip|search):(\d+)$/
+const PROBLEM_ACTION = /^(?:find|keep|repair):(.+)$/
+
 function Addition({
   match,
   index,
   service,
   busy,
+  error,
   handlers,
 }: {
   match: Match
   index: number
+  /** What the last action on this row failed with. */
+  error?: string
   /** The service the recording is added to, which is the one searched. */
   service: string
   /** The action in progress, if any. Row actions are named `kind:row`. */
@@ -286,6 +305,7 @@ function Addition({
             onSearch={(query) => handlers.onSearch(match, index, query)}
           />
         </div>
+        <RowError text={error} />
       </div>
     </li>
   )
@@ -295,10 +315,13 @@ function Problem({
   issue,
   pair,
   busy,
+  error,
   handlers,
 }: {
   issue: Issue
   pair: Pair
+  /** What the last action on this row failed with. */
+  error?: string
   busy: string
   handlers: ReviewHandlers
 }) {
@@ -439,6 +462,7 @@ function Problem({
             />
           ) : null}
         </div>
+        <RowError text={error} />
       </div>
     </li>
   )
@@ -487,8 +511,8 @@ export function Review({
   land?: 'removals' | 'note'
   /** The services to reconnect before anything can be checked or applied. Empty when both are connected. */
   reconnect: string
-  /** What the last action here failed with. */
-  error: string
+  /** What the last action here failed with, and the name of that action. */
+  error: { text: string; key: string } | null
   /** The action running on this page, if any. Row actions are named `kind:row`. */
   busy: string
   handlers: ReviewHandlers
@@ -498,7 +522,9 @@ export function Review({
   const source = providerName(pair.source)
   const changes = plan.additions.length + plan.removals.length
   const undecided = plan.additions.filter((match) => !additionReady(match)).length
-  const fresh = Date.now() - Date.parse(plan.createdAt) <= PLAN_MAX_AGE_MS
+  // Read again every minute, so changes that pass 30 minutes while the page is open stop being offered.
+  const now = useNow()
+  const fresh = now - Date.parse(plan.createdAt) <= PLAN_MAX_AGE_MS
   // The following service cannot remove tracks, so the person removes them there.
   const byHand = removalsByHand(plan)
   const ready = !reconnect
@@ -540,13 +566,19 @@ export function Review({
   const root = React.useRef<HTMLElement>(null)
   const heading = React.useRef<HTMLHeadingElement>(null)
   const removeHeading = React.useRef<HTMLHeadingElement>(null)
-  // What an action failed with can be above what is in view. It is brought
-  // into view, so the action is seen to have answered. What an action did is
-  // said above this section, and the page brings that into view.
+  // What an action on a row failed with is said in that row, under its
+  // buttons. Anything else (Apply) is said at the top of this section, which
+  // can be above what is in view, so it is brought into view.
+  const failedAddition = Number(error?.key.match(ADDITION_ACTION)?.[1] ?? -1)
+  const failedIssue = error?.key.match(PROBLEM_ACTION)?.[1]
+  const atRow =
+    (failedAddition >= 0 && failedAddition < plan.additions.length) ||
+    issues.some((issue) => issue.id === failedIssue)
+  const topError = error && !atRow ? error.text : ''
   const failure = React.useRef<HTMLParagraphElement>(null)
   React.useEffect(() => {
-    if (error) failure.current?.scrollIntoView({ block: 'nearest' })
-  }, [error])
+    if (topError) failure.current?.scrollIntoView({ block: 'nearest' })
+  }, [topError])
   const acted = React.useRef<{ key: string; index: number } | null>(null)
   const wasBusy = React.useRef(false)
   React.useEffect(() => {
@@ -580,22 +612,28 @@ export function Review({
     }
     // The page gives focus to the note, which alone names the track to remove.
     if (land === 'note') return
-    // Focus is moved only if the action took it away from a row here.
+    // Focus is moved only if the action took it away from a row here. The
+    // page is scrolled only as far as the focused control needs to be clear
+    // of the top bar and the tab bar; when it already is, not at all.
     const focused = document.activeElement
-    if (!last || (focused && focused !== document.body)) return
-    const list = rows()
-    const row =
-      list.find((item) => item.dataset.row === last.key) ||
-      list[Math.min(last.index, list.length - 1)]
-    const control = row?.querySelector<HTMLElement>('button, [role="combobox"]')
-    // Focusing must not scroll what the action reported out of view: the
-    // control is scrolled to no further than needed, and the page then does
-    // the same for the report above this section.
-    const next = control || heading.current
-    next?.focus({ preventScroll: true })
-    next?.scrollIntoView({ block: 'nearest' })
-    if (error) failure.current?.scrollIntoView({ block: 'nearest' })
-  }, [busy, plan, land, error])
+    if (last && (!focused || focused === document.body)) {
+      const list = rows()
+      // The row itself, or the row that took its place: its first control.
+      // After the last row, the row before it: its last control, which is
+      // the one nearest to where the removed row was.
+      const row = list.find((item) => item.dataset.row === last.key) || list[last.index]
+      const controls = [
+        ...((row || list[list.length - 1])?.querySelectorAll<HTMLElement>(
+          'button, [role="combobox"]',
+        ) || []),
+      ]
+      const next = (row ? controls[0] : controls[controls.length - 1]) || heading.current
+      next?.focus({ preventScroll: true })
+      next?.scrollIntoView({ block: 'nearest' })
+    }
+    // What failed is under the buttons of its row, which can be just below what is in view.
+    section.querySelector('[data-row-error]')?.scrollIntoView({ block: 'nearest' })
+  }, [busy, plan, land])
   return (
     <section ref={root} aria-labelledby="decisions-title" className="scroll-mt-20" id="decisions">
       <div className="section-bar">
@@ -637,13 +675,13 @@ export function Review({
         ) : null}
       </div>
       {/* What just failed comes first; an older stored error must not hide it. */}
-      {error ? (
+      {topError ? (
         <p ref={failure} role="alert" className="form-error mb-4 scroll-mt-20">
-          {error}
+          {topError}
         </p>
       ) : null}
       {/* Once the changes are no longer offered, the reason is under the playlist name instead. */}
-      {plan.error && plan.error !== error && !stale ? (
+      {plan.error && plan.error !== error?.text && !stale ? (
         <p className="form-error mb-4">{plan.error}</p>
       ) : null}
 
@@ -665,6 +703,7 @@ export function Review({
                   index={index}
                   service={destination}
                   busy={rowBusy}
+                  error={atRow && failedAddition === index ? error?.text : undefined}
                   handlers={handlers}
                 />
               ))}
@@ -766,6 +805,7 @@ export function Review({
                     issue={issue}
                     pair={pair}
                     busy={rowBusy}
+                    error={atRow && failedIssue === issue.id ? error?.text : undefined}
                     handlers={handlers}
                   />
                 ))}

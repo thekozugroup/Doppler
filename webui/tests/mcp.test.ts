@@ -193,12 +193,31 @@ test('failures an agent can retry, and decisions it cannot make', () => {
     kinds({ ...healthy, plans: [plan({ additions: [{ source: song, candidates: [] }] })] }),
     ['decisions_waiting/user'],
   )
+  const ready = {
+    ...healthy,
+    plans: [plan({ additions: [{ source: song, target: song, candidates: [] }] })],
+  }
+  const checked = Date.parse('2026-01-01T00:00:00Z')
+  assert.deepEqual(kinds({ ...ready, now: checked + 30 * 60_000 }), ['changes_ready/user'])
+  // A check older than apply_changes accepts is not ready: the step is a new check.
+  const [old] = findIssues({ ...ready, now: checked + 30 * 60_000 + 1 })
+  assert.deepEqual(
+    [old.kind, old.actor, old.message, old.next],
+    [
+      'changes_outdated',
+      'agent',
+      '“Radio” has 1 change, checked more than 30 minutes ago.',
+      'Call check_sync, then show the person the new list.',
+    ],
+  )
+  // A track to decide is decided on the list as it is: decide takes a check of any age.
   assert.deepEqual(
     kinds({
       ...healthy,
-      plans: [plan({ additions: [{ source: song, target: song, candidates: [] }] })],
+      now: checked + 31 * 60_000,
+      plans: [plan({ additions: [{ source: song, candidates: [] }] })],
     }),
-    ['changes_ready/user'],
+    ['decisions_waiting/user'],
   )
   assert.deepEqual(kinds({ ...healthy, plans: [plan({ state: 'failed', error: 'Stopped.' })] }), [
     'sync_apply_failed/agent',
@@ -523,7 +542,10 @@ test('the set_rules schema names every kind of recording, and the instructions n
   )
   assert.equal(Object.keys(flag.properties as object).length, 10)
   assert.equal(flag.additionalProperties, false)
-  assert.match(tool?.description || '', /left out stays as it is/)
+  assert.match(
+    tool?.description || '',
+    /everything left out, each kind under `flag` included, stays as it is/,
+  )
   assert.match(INSTRUCTIONS, /decide, apply_changes and set_rules/)
 })
 
@@ -1538,6 +1560,7 @@ function fitsFull(name: string, result: Json): string | null {
     kept_existing: _kept,
     remove_old_entry_by_hand: _byHand,
     check_again: _again,
+    check_again_pair_ids: _ids,
     saved: _saved,
     ...rest
   } = result
@@ -2237,7 +2260,7 @@ test('replace_entry on the Apple Music playlist that is copied from says the old
     const answer = JSON.parse(result.content[0].text)
     assert.equal(
       answer.remove_old_entry_by_hand,
-      'Apple Music does not let apps remove playlist tracks. Ask the person to remove “Other” in Apple Music. It is not listed again: tell the person now.',
+      'Apple Music does not let apps remove playlist tracks. Ask the person to remove “Other” (position 1) in Apple Music. It is not listed again: tell the person now.',
     )
     // The old entry is indeed nowhere in the plan that follows.
     assert.deepEqual([answer.removals, answer.problems], [[], []])
@@ -2306,7 +2329,7 @@ test('a refusal says that nothing was done only when nothing was', async () => {
   while (searchTimes.length < SEARCHES_PER_HOUR) searchTimes.push(Date.now())
   assert.match(
     await errorOf('find_replacements', { plan_id: 'plan', issue_id: 'i1' }),
-    /^Agents may make 12 searches an hour, and this hour's are used\. Try again in 60 minutes, or ask the person to search in the web UI\. Nothing was done\.$/,
+    /^Agents may make 12 searches an hour, and this hour’s are used\. Try again in 60 minutes, or ask the person to search in the web UI\. Nothing was done\.$/,
   )
   searchTimes.length = 0
   assert.match(
@@ -2413,11 +2436,11 @@ test('after the rules change, every answer about a playlist says so, whatever pl
   const before = await readRules()
   const other = { rules: { flag: { live: !before.flag.live } }, approved_by_user: true }
   await allowWrites(async () => {
-    for (const state of ['applied', 'applying'] as const) {
+    for (const state of ['applied'] as const) {
       await saveState({ pairs: [{ ...checked }], plans: [planOf({ state })], events: [] })
       const saved = await read('set_rules', other)
       // The answer names the playlists to check again.
-      assert.deepEqual([saved.saved, saved.check_again], [true, ['a']])
+      assert.deepEqual([saved.saved, saved.check_again_pair_ids], [true, ['a']])
       assert.equal(fitsFull('set_rules', saved), null)
       // The plan that no longer waits is kept, and is not what get_decisions answers.
       assert.equal((await readState()).plans.length, 1)
@@ -2501,7 +2524,7 @@ test('saving the rules as they are changes nothing, and saving them twice marks 
       const result = await callTool('set_rules', { rules: same, approved_by_user: true })
       assert.notEqual(result.isError, true, result.content[0].text)
       const answer = JSON.parse(result.content[0].text)
-      assert.deepEqual([answer.saved, answer.check_again], [true, []])
+      assert.deepEqual([answer.saved, answer.check_again_pair_ids], [true, []])
       assert.deepEqual(answer.rules, before)
     }
     // From the web UI: the route saves what the form holds, inside the lock.
@@ -2517,13 +2540,13 @@ test('saving the rules as they are changes nothing, and saving them twice marks 
     // a second time is then no change.
     const change = { rules: { flag: { live: !before.flag.live } }, approved_by_user: true }
     const first = JSON.parse((await callTool('set_rules', change)).content[0].text)
-    assert.deepEqual(first.check_again, ['a'])
+    assert.deepEqual(first.check_again_pair_ids, ['a'])
     const marked = await readState()
     assert.deepEqual([marked.plans, marked.pairs[0].stale], [[], 'rules'])
     const at = await written(stateFile)
     const second = JSON.parse((await callTool('set_rules', change)).content[0].text)
     // The playlist still waits for its check, and is still named.
-    assert.deepEqual([second.saved, second.check_again], [true, ['a']])
+    assert.deepEqual([second.saved, second.check_again_pair_ids], [true, ['a']])
     assert.equal(await written(stateFile), at)
     // Changed back, the rules are other rules than the ones the mark was made
     // under, and the last check is no more known to hold: the mark stays.
@@ -2691,10 +2714,141 @@ test('one change is ready, several are, and the search tools name the same allow
     assert.match(describes(name), /one of the agent’s 12 searches an hour/, name)
   assert.match(
     describes('set_rules'),
-    /call check_sync for each synced playlist afterwards: `check_again` lists their pair_ids/,
+    /afterwards call check_sync for each pair_id in `check_again_pair_ids`/,
   )
   assert.equal(
     forAgent('A playlist has changed since the last check. Select Check now, then apply again.'),
     'A playlist has changed since the last check. Call check_sync, then apply again. The new plan needs the person’s approval again.',
   )
+})
+
+// --- Round 12 --------------------------------------------------------------------
+
+test('changes an interrupted apply left behind read as a failed apply everywhere, not as in sync', async () => {
+  const { entryStatus, buildEntries } = await import('../lib/entries.ts')
+  const { APPLY_INTERRUPTED, readStateSettled } = await import('../lib/bridge/engine.ts')
+  const { locked } = await import('../lib/bridge/storage.ts')
+  const read = async (name: string, args: Json = {}) =>
+    JSON.parse((await callTool(name, args)).content[0].text)
+  const checked = pair({ checkedAt: new Date().toISOString() })
+  const left = () =>
+    saveState({ pairs: [{ ...checked }], plans: [planOf({ state: 'applying' })], events: [] })
+  // While an apply runs it holds the lock, and its changes are left as they are.
+  await left()
+  await locked(async () => {
+    assert.equal((await readStateSettled()).plans[0].state, 'applying')
+    assert.equal((await read('get_decisions', { pair_id: 'a' })).state, 'applying')
+  })
+  assert.equal((await readState()).plans[0].state, 'applying')
+  // Nobody holds the lock: the process that was applying has stopped.
+  const decisions = await read('get_decisions', { pair_id: 'a' })
+  assert.deepEqual(
+    [decisions.state, decisions.can_apply, decisions.notes],
+    [
+      'failed',
+      false,
+      [
+        'Applying these changes was interrupted before it finished, so some of them may have been made. Call check_sync to see what is left.',
+      ],
+    ],
+  )
+  const state = await readState()
+  assert.deepEqual(
+    [state.plans[0].state, state.plans[0].error, state.events[0].message, state.events[0].status],
+    ['failed', APPLY_INTERRUPTED, APPLY_INTERRUPTED, 'error'],
+  )
+  // The card, the list and the status say the same.
+  for (const start of [left, async () => undefined]) {
+    await start()
+    const issue = (await read('get_status')).issues.find((item: Json) => item.pair_id === 'a')
+    assert.deepEqual(
+      [issue.kind, issue.actor, issue.next],
+      [
+        'sync_apply_failed',
+        'agent',
+        'Call check_sync for this synced playlist to read both playlists again, then get_decisions.',
+      ],
+    )
+    assert.match(issue.message, /was interrupted before it finished/)
+    assert.equal(
+      (await read('list_playlists')).playlists.find((item: Json) => item.pair_id === 'a').status,
+      'Last apply failed',
+    )
+  }
+  const settled = await readStateSettled()
+  const [entry] = buildEntries([], settled.pairs, settled.plans)
+  assert.deepEqual(
+    [entryStatus(entry).label, entryStatus(entry).attention],
+    ['Last apply failed', true],
+  )
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('replace_entry names the old entry by its album and its place, also when the check after it fails', async () => {
+  const old = { id: 'old', title: 'Song 1', artist: 'Artist', album: 'Greatest Hits' }
+  const lists = { 'p.1': [song('0'), old], yt1: [song('0'), song('1')] }
+  const start = (now: Json | undefined) =>
+    saveState({
+      pairs: [pair()],
+      plans: [
+        planOf({
+          sourceHash: fingerprint(lists['p.1']),
+          issues: [
+            {
+              id: 'i1',
+              side: 'source',
+              kind: 'not-original',
+              position: 1,
+              ...(now ? { now: now as never } : {}),
+              candidates: [song('1')],
+            },
+          ],
+        }),
+      ],
+      events: [],
+    })
+  const replace = async (factory: ReturnType<typeof services>['factory']) => {
+    const result = await callTool(
+      'decide',
+      {
+        plan_id: 'plan',
+        decision: 'replace_entry',
+        issue_id: 'i1',
+        target_id: '1',
+        approved_by_user: true,
+      },
+      factory,
+    )
+    assert.notEqual(result.isError, true, result.content[0].text)
+    return JSON.parse(result.content[0].text)
+  }
+  await allowWrites(async () => {
+    // The replacement has the same title: the album and the place tell the old entry.
+    await start(old)
+    assert.equal(
+      (await replace(services(lists).factory)).remove_old_entry_by_hand,
+      'Apple Music does not let apps remove playlist tracks. Ask the person to remove “Song 1” from “Greatest Hits” (position 2) in Apple Music. It is not listed again: tell the person now.',
+    )
+    // The same name where the check after the replacement fails.
+    lists['p.1'] = [song('0'), old]
+    await start(old)
+    const failed = await replace(services(lists, { reads: 'yt1' }).factory)
+    assert.equal(failed.plan_id, null)
+    assert.match(
+      failed.check_again,
+      /Ask the person to remove “Song 1” from “Greatest Hits” \(position 2\) in Apple Music\./,
+    )
+    assert.match(
+      failed.remove_old_entry_by_hand,
+      /remove “Song 1” from “Greatest Hits” \(position 2\) in Apple Music/,
+    )
+    // What is not known is left out.
+    lists['p.1'] = [song('0'), old]
+    await start(undefined)
+    assert.match(
+      (await replace(services(lists).factory)).remove_old_entry_by_hand,
+      /Ask the person to remove the old track \(position 2\) in Apple Music\./,
+    )
+  })
+  await saveState({ pairs: [], plans: [], events: [] })
 })

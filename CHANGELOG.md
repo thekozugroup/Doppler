@@ -4,6 +4,69 @@
 
 ### Changed
 
+- **Review page, round 12.**
+  - A decision on a listed track no longer moves the list. The page scrolls
+    only when the control that takes focus next is not fully in view, and
+    then only far enough to clear the top bar and the tab bar. Before, the
+    page scrolled to the report and back after every decision.
+  - What a row action reported ("Track replaced.", or the reminder below) is
+    still shown under the playlist header. When that place is out of view,
+    the same sentence is also shown as a short message at the bottom of the
+    screen. It is announced once, by the status region. The page scrolls to
+    the report only when the report takes focus (the "Remove “…” yourself"
+    note on the playlist copied from) or when the last item was decided.
+  - "Your decision is remembered. To undo it, open Sync options and turn on
+    the Forget switch." is shown after the first such decision of a visit,
+    not after each one, and no longer stays under the note of a later
+    replacement.
+  - A row action that fails shows its error in that row, under the row's
+    buttons, and focus stays on the button that was pressed. Before, the
+    error was at the top of "Changes and decisions", out of view.
+  - A row's three buttons wrap by the width of their column, not of the
+    window: where they do not fit on one line, the first has its own line
+    and the other two share the next. "Search" was alone on a line between
+    640 and 681 px.
+  - On a touch phone the list of replacements and **Replace track** under it
+    are 8 px apart; they touched.
+  - The page notices when changes pass 30 minutes while it is open: within a
+    minute the status reads "N waiting to apply" and **Apply** becomes
+    **Check now**, on the playlist's page and on its card.
+  - In Sync options the note "Saving this change clears the listed changes.
+    Select Check now afterwards to list them again." shows only once a
+    change that would clear them is made, next to **Save options**. The
+    message after saving adds "The listed changes were cleared." only when
+    they were.
+  - With forced colours, the left edges of a row's buttons line up.
+  - `get_status` no longer calls changes older than 30 minutes ready.
+  - A plan interrupted while applying reads as a failed apply: "Applying
+    these changes was interrupted before it finished, so some of them may
+    have been made. Select Check now to see what is left."
+  - A track listed more than once in the playlist copied from is treated as
+    one decision: a search, a choice, **Keep this recording** or **Never
+    add** made for one copy applies to every copy, and the list after a
+    decision is the list the next check shows.
+  - Choosing a recording for a further copy of a track that shares an entry
+    no longer drops that copy from the list; it is added.
+  - A further copy of a track gets the recording the first copy has, even
+    when a search no longer returns it.
+  - Saving sync options with an unrecognised `auto` value is refused with
+    HTTP 400.
+  - MCP: `get_status` lists changes checked more than 30 minutes ago as
+    `changes_outdated` with the next step "Call check_sync, then show the
+    person the new list."
+  - Known limit: when a track's copies hold entries that only look like the
+    recording chosen for it, and another track fits those entries too,
+    automatic syncs add the chosen recording for one or two more copies per
+    run until every copy has it. Nothing is removed.
+  - A recording chosen through a typed search applies to every copy of the
+    track; before, an automatic mirror sync could remove the chosen one.
+  - The comparison no longer shows rows as moved after a clean apply of a
+    track that is listed twice.
+  - **MCP:** `changes_ready` reads "It is ready to apply." for one change;
+    `remove_old_entry_by_hand` names the track with its album and position;
+    an apply refused because a playlist changed ends "The new plan needs the
+    person’s approval again."; `search_service` states the 12 searches an
+    hour.
 - **Review page and status, round 11.**
   - A recording chosen for one copy of a track is used for every waiting
     copy of it; before, two copies could get different recordings and the
@@ -13,17 +76,18 @@
     duplicate.
   - A withdrawn entry nobody can name is no longer offered its own recording
     as a replacement.
-  - Renaming a sync, changing its schedule or linking its download no longer
-    discards the last check.
-  - `set_rules` answers with `check_again`, the pair_ids to check again.
-  - Known limit: when the same recording is listed four or more times on the
-    playlist copied from and its single counterpart was replaced by a
-    different song, a later automatic mirror sync can put the original back.
+  - Turning **Download the Apple Music playlist** on or off in Sync options
+    no longer discards the last check.
+  - `set_rules` answers with `check_again_pair_ids`, the pair_ids to check
+    again.
+  - (Round 11 had a known limit for a recording listed four or more times
+    whose counterpart was replaced; round 12 removed it.)
   - Replacing one copy of a track that is listed twice and shares an entry
     no longer hides the addition of the second copy.
-  - The note after **Replace track** is shown above "Changes and decisions"
-    and stays in view when it fits together with the next row, which takes
-    focus. When the old track must be
+  - The note after **Replace track** is shown above "Changes and decisions".
+    The next row takes focus and the page is not scrolled to the note; when
+    the note is out of view it is also shown as a short message (see round
+    12). When the old track must be
     removed on the playlist copied from, the note takes focus, because it
     is the only place that names the track. Before, focus went to the
     "Remove …" heading in that case, even when the heading listed other
@@ -37,7 +101,12 @@
     again, as after a rules change: "Options changed · check again". Agents
     get "The sync options changed since the last check. Call check_sync.",
     and `get_status` lists it as `options_changed`. This applies only to
-    options that affect the plan.
+    options that affect the plan: the mode (**Additions and removals** or
+    **Additions only**), what is applied automatically (**Applying
+    changes**), **Check against the library rules**, and the **Forget …
+    remembered decisions** switch when decisions are remembered. It does not
+    apply to **Download the Apple Music playlist** or to pausing hourly
+    checks.
   - **MCP:** `set_rules` with values identical to the saved ones changes
     nothing.
   - **MCP:** `get_decisions`, `list_playlists` and `get_status` agree after
@@ -159,7 +228,9 @@
   decision". (Since then, only rows under "Remove these yourself in …" show
   the reason; see the entry above.)
 - After **Replace track** on an Apple Music playlist, keyboard focus goes to
-  the "Remove these yourself in Apple Music" heading.
+  the "Remove these yourself in Apple Music" heading. (Since then, when
+  Apple Music is the playlist copied from, focus goes to the note; see round
+  11.)
 - **MCP:** `apply_changes` refused for a plan with only by-hand removals now
   ends with " Nothing was done.", like the other refusals of `apply_changes`.
 - Review at 320 px: the count of a group heading that wraps to two lines
@@ -684,6 +755,8 @@
   proxy reports https.
 - Saving a pair's options without changing any no longer clears the changes
   waiting for review. The dialog says beforehand when a save will clear them.
+  (Since then the note shows only when the change would clear them; a change
+  to the download switch alone clears nothing.)
 - A failure that comes without a reason says what did not happen ("The sync
   was not removed. Try again.") instead of "That did not work".
 - A notification no longer stays on top of a dialog that opens after it. An

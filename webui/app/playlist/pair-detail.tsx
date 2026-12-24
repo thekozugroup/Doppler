@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { toast } from 'sonner'
 
 import { ArrowRight, Check, MoreHoriz, Refresh, WarningCircle } from '@/components/icons'
 import { action, readBridge, type Snapshot } from '@/components/sync/api'
@@ -26,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useNow } from '@/components/use-now'
 import { refreshBridge } from '@/hooks/use-bridge'
 import { actionError, errorMessage } from '@/lib/api'
 import { releaseLine } from '@/lib/bridge/era'
@@ -48,7 +50,7 @@ import {
 import { restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 import { songRows, type SongRow } from '@/lib/lines'
-import { notifySuccess } from '@/lib/notify'
+import { ERROR_TOAST_MS, notifySuccess } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { DownloadSection } from './download-detail'
 import { BackLink, PlaylistHead } from './playlist-view'
@@ -87,6 +89,24 @@ function trackItem(row: SongRow, index: number, pair: Pair, byHand: boolean): Tr
     state: row.state,
     note,
   }
+}
+
+const REMEMBERED = {
+  listed:
+    'Your decision is remembered. To undo it, open Sync options and turn on the Forget switch.',
+  gone: 'Your decision is remembered, so the track is not listed again. To undo that, open Sync options and turn on the Forget switch.',
+}
+
+/** Whether all of an element is on screen, clear of the top bar and of the tab bar where there is one. */
+function inView(element: HTMLElement | null): boolean {
+  if (!element) return false
+  const rect = element.getBoundingClientRect()
+  if (!rect.height) return false
+  const top = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0
+  const bar = [...document.querySelectorAll('nav')]
+    .map((nav) => nav.getBoundingClientRect())
+    .find((nav) => nav.height > 0 && nav.top > window.innerHeight / 2)
+  return rect.top >= top && rect.bottom <= (bar ? bar.top : window.innerHeight)
 }
 
 const readComparison = (pairId: string) =>
@@ -183,21 +203,41 @@ export function PairDetail({
   // Set by a successful Apply: focus is given once the page shows what is left.
   const applied = React.useRef(false)
   // What the last action failed with, and where on the page it is said.
-  const [failure, setFailure] = React.useState<{ text: string; at: 'head' | 'review' } | null>(null)
+  // `key` names the action, so the list of changes can say it at the row it was taken on.
+  const [failure, setFailure] = React.useState<{
+    text: string
+    key: string
+    at: 'head' | 'review'
+  } | null>(null)
   // What the last action on a listed track did. It is shown outside the list
   // of changes, so it is still on the page when that action emptied the list.
   const [note, setNote] = React.useState('')
   // A track skipped or kept is remembered and not offered again. How to undo
-  // that is said once such a decision has gone through, not before, and not
-  // when it failed. `listed` is a decision whose track stays in the list.
+  // that is said once, after the first such decision of a visit has gone
+  // through. It then stays where it is while tracks are being decided, so
+  // the rows do not move. `listed` is a decision whose track stays in the list.
   const [remembered, setRemembered] = React.useState<'' | 'listed' | 'gone'>('')
+  const reminded = React.useRef(false)
+  // What the running action reported, until the action has ended: when it is
+  // then out of view above, it is also shown as a short message.
+  const reported = React.useRef('')
+  // Where the list of changes was before a report above it appeared or went,
+  // so the page can be scrolled by as much and the rows stay where they were.
+  const held = React.useRef<number | null>(null)
+  const hold = () => {
+    held.current = document.getElementById('decisions')?.getBoundingClientRect().top ?? null
+  }
+  const report = (text: string) => {
+    hold()
+    reported.current = text
+    setNote(text)
+  }
   // Where focus goes once the running action has ended, when not to the next
   // row: the list of removals, or the note when only the note names the track.
   const [land, setLand] = React.useState<'removals' | 'note' | undefined>()
   const outcome = React.useRef<HTMLDivElement>(null)
   const noteText = React.useRef<HTMLParagraphElement>(null)
-  // Set as an action on a listed track starts: what it reported is brought
-  // into view once the page shows what is left.
+  // Set as an action on a listed track starts, for the effect that runs as it ends.
   const rowAction = React.useRef(false)
   const [panel, setPanel] = React.useState<'options' | 'remove' | null>(null)
   const [removing, setRemoving] = React.useState(false)
@@ -211,7 +251,8 @@ export function PairDetail({
     .join(' and ')
   const ready = !missing
   const waiting = toReview(plan)
-  const status = entryStatus(entry)
+  // Read again every minute: changes that pass 30 minutes stop reading as ready to apply.
+  const status = entryStatus(entry, false, useNow())
   const checking = busy === 'check'
 
   // Every check, apply and decision changes what the comparison holds.
@@ -233,6 +274,8 @@ export function PairDetail({
   const run = async (key: string, fn: () => Promise<void>, what: string, at: 'head' | 'review') => {
     if (running.current) return
     running.current = true
+    hold()
+    reported.current = ''
     setFailure(null)
     setNote('')
     setLand(undefined)
@@ -250,7 +293,7 @@ export function PairDetail({
       const latest = await refreshBridge()
       const now = latest?.pairs.find((item) => item.id === pair.id)
       // A failed check is stored with the sync and shown under its name, so it is not said twice.
-      if (failed && now?.error !== failed) setFailure({ text: failed, at })
+      if (failed && now?.error !== failed) setFailure({ text: failed, key, at })
       running.current = false
       setBusy('')
     }
@@ -289,7 +332,12 @@ export function PairDetail({
       key,
       async () => {
         await action(name, { id: plan?.id, ...data })
-        if (after) setRemembered(after)
+        // Said after the first such decision of a visit, not after each one.
+        if (!after || reminded.current) return
+        reminded.current = true
+        hold()
+        reported.current = REMEMBERED[after]
+        setRemembered(after)
       },
       what,
       'review',
@@ -354,25 +402,33 @@ export function PairDetail({
     applied.current = false
     document.getElementById(reviewing ? 'decisions-title' : 'tracks-title')?.focus()
   }, [busy, reviewing])
-  // What an action on a listed track reported can be above what is in view,
-  // and the action can remove the control that had focus. As it is reported
-  // it is scrolled to. As the action ends, focus has a place again and the
-  // report is still in view:
+  // A report appears above the list of changes, or leaves. The page is
+  // scrolled by as much as that moved the list, so the rows stay where they
+  // were. Nothing is done when the browser has already kept them there. The
+  // place noted is good for the next draw only, so this runs after each one.
+  React.useLayoutEffect(() => {
+    const before = held.current
+    held.current = null
+    if (before === null) return
+    const now = document.getElementById('decisions')?.getBoundingClientRect().top
+    if (now === undefined || now === before) return
+    window.scrollBy({ top: now - before, behavior: 'instant' })
+  })
+  // As an action on a listed track ends, focus has a place again, and the
+  // page is not scrolled unless that place is out of view:
   // - when only the note names the track to remove, focus goes to the note;
   // - when the action emptied the list of changes, focus goes to the Tracks
-  //   heading, which is then the next thing on the page;
-  // - otherwise the list of changes has moved focus to the next row.
-  // Focus is given without scrolling. Then the focused element is scrolled
-  // into view, and the report after it, each no further than needed: both
-  // are in view when they fit, and the focused element is when they do not
-  // (a report that takes focus itself is then the focused element).
-  React.useEffect(() => {
-    if (note || remembered) outcome.current?.scrollIntoView({ block: 'nearest' })
-  }, [note, remembered])
-  const failed = Boolean(failure)
+  //   heading, which is then the next thing on the page, under the report;
+  // - otherwise the list of changes has moved focus to the next row, and
+  //   scrolled no further than that control needs to be clear of the top bar
+  //   and the tab bar.
+  // A report that is then out of view is also shown as a short message. The
+  // status region has announced it, so the message is not read out again.
   React.useEffect(() => {
     if (busy || !rowAction.current) return
     rowAction.current = false
+    const text = reported.current
+    reported.current = ''
     if (land === 'note' && noteText.current) {
       noteText.current.focus({ preventScroll: true })
       noteText.current.scrollIntoView({ block: 'nearest' })
@@ -383,16 +439,16 @@ export function PairDetail({
       const heading = document.getElementById('tracks-title')
       heading?.focus({ preventScroll: true })
       heading?.scrollIntoView({ block: 'nearest' })
+      if (outcome.current?.childElementCount) outcome.current.scrollIntoView({ block: 'nearest' })
+      return
     }
-    // What failed is said in the list of changes, which scrolls to it.
-    if (!failed && outcome.current?.childElementCount)
-      outcome.current.scrollIntoView({ block: 'nearest' })
-    // The focused control must stay in view: it is scrolled last, so it is
-    // the one shown when the report and the control do not both fit.
-    const now = document.activeElement
-    if (now instanceof HTMLElement && now !== document.body)
-      now.scrollIntoView({ block: 'nearest' })
-  }, [busy, reviewing, land, failed])
+    if (text && !inView(outcome.current))
+      toast(
+        <span aria-hidden="true">{text}</span>,
+        // More than one sentence gets the time an error gets, as in notifySuccess.
+        /[.?!] \S/.test(text) ? { duration: ERROR_TOAST_MS } : undefined,
+      )
+  }, [busy, reviewing, land])
   const tracks = (
     <section aria-labelledby="tracks-title">
       <h2 id="tracks-title" tabIndex={-1} className="section-title">
@@ -541,13 +597,7 @@ export function PairDetail({
             {note}
           </p>
         ) : null}
-        {remembered ? (
-          <p className="form-help">
-            {remembered === 'listed'
-              ? 'Your decision is remembered. To undo it, open Sync options and turn on the Forget switch.'
-              : 'Your decision is remembered, so the track is not listed again. To undo that, open Sync options and turn on the Forget switch.'}
-          </p>
-        ) : null}
+        {remembered ? <p className="form-help">{REMEMBERED[remembered]}</p> : null}
       </div>
 
       {reviewing ? null : tracks}
@@ -556,7 +606,7 @@ export function PairDetail({
         <Review
           plan={plan}
           pair={pair}
-          error={failure?.at === 'review' ? failure.text : ''}
+          error={failure?.at === 'review' ? failure : null}
           land={land}
           reconnect={missing}
           busy={busy}
@@ -640,7 +690,9 @@ export function PairDetail({
                     targetId,
                   })
                   // The track was replaced even when the check after it failed.
-                  if (result.recheckFailed && result.message) return setNote(result.message)
+                  // A reminder about an earlier decision does not stay under what this did.
+                  setRemembered('')
+                  if (result.recheckFailed && result.message) return report(result.message)
                   // The old track is listed for the person to remove only when its
                   // playlist is the one copied to: that list is then where to go next.
                   // On the playlist copied from, the note is the only place that names it.
@@ -658,7 +710,7 @@ export function PairDetail({
                         ? `Remove “${title}” yourself in ${service}.`
                         : `Remove the old track yourself in ${service}.`
                       : `Remove the old track yourself in ${service}. It is listed below.`
-                  setNote(
+                  report(
                     result.manualRemoval
                       ? `${kept ? 'Kept the recording already in the playlist' : 'Replacement added'}. ${old}`
                       : kept
@@ -706,15 +758,17 @@ export function PairDetail({
           verifierOn={snapshot.ai.enabled}
           held={Boolean(busy)}
           onClose={closePanel}
-          // Saving options discards the changes that were waiting, because
-          // they were worked out under the old options. The dialog says so.
+          // Saving an option that the changes were worked out under discards
+          // the changes that were waiting. The dialog says so beforehand.
           waiting={waiting}
-          onSaved={(text) => {
+          onSaved={(text, _created, cleared) => {
             closePanel()
             // What was said about the old list, and how to undo a decision, no longer applies.
             setNote('')
             setRemembered('')
-            notifySuccess(waiting > 0 ? `${text} The listed changes were cleared.` : text)
+            notifySuccess(
+              cleared && waiting > 0 ? `${text} The listed changes were cleared.` : text,
+            )
             void refreshBridge()
           }}
         />

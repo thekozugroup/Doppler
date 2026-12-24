@@ -8,6 +8,7 @@ import {
   findReplacements,
   keepIssue,
   previewPair,
+  readStateSettled,
   repairIssue,
   resolveMatch,
   searchMatch,
@@ -42,6 +43,7 @@ import {
   saveRules,
   saveState,
 } from '@/lib/bridge/storage'
+import { autoFrom } from '@/lib/bridge/options'
 import { otherProvider, type Pair, type Provider } from '@/lib/bridge/types'
 
 export const runtime = 'nodejs'
@@ -49,8 +51,6 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 const validProvider = (value: unknown): value is Provider =>
   value === 'apple' || value === 'youtube'
-const autoMode = (value: unknown): Pair['auto'] =>
-  value === 'additions' || value === 'all' ? value : undefined
 /** Hand the pair's Apple playlist to the downloader. Returns its URL. */
 async function linkDownload(pair: Pair, url: string | undefined): Promise<string> {
   if (!url)
@@ -73,9 +73,14 @@ export async function GET(request: Request) {
       return json(await locked(async () => (await providerFor(service)).listPlaylists()))
     }
     const compared = query.get('compare')
-    if (compared) return json(compare(await readMemory(compared)))
+    if (compared) {
+      // Tracks the person left out of this sync are shown as on one playlist only.
+      const pair = (await readState()).pairs.find((item) => item.id === compared)
+      return json(compare(await readMemory(compared), pair?.skipped))
+    }
     const [state, credentials, ai, rules, quota] = await Promise.all([
-      readState(),
+      // Changes an interrupted apply left behind are shown as a failed apply.
+      readStateSettled(),
       readCredentials(),
       readAi(),
       readRules(),
@@ -189,6 +194,8 @@ export async function POST(request: Request) {
         )
           throw new Error('Choose a playlist for each service.')
         const source = body.source
+        const auto = autoFrom(body.auto ?? null)
+        if ('error' in auto) return json({ error: auto.error }, 400)
         const createdId = randomUUID()
         await locked(async () => {
           const state = await readState()
@@ -224,7 +231,7 @@ export async function POST(request: Request) {
             mode: body.mode === 'mirror' ? 'mirror' : 'add',
             interval: 3600,
             enabled: true,
-            auto: autoMode(body.auto),
+            auto: auto.auto,
             eraCheck: body.eraCheck !== false,
           }
           const cover = (source === 'apple' ? from : to).artwork || from.artwork || to.artwork
@@ -252,16 +259,19 @@ export async function POST(request: Request) {
           await saveState(state)
         })
         return json({ saved: true })
-      case 'update':
-        await locked(async () => {
+      case 'update': {
+        // `null` turns automation off. Anything else unknown is refused, not read as off.
+        const auto = 'auto' in body ? autoFrom(body.auto) : undefined
+        if (auto && 'error' in auto) return json({ error: auto.error }, 400)
+        const cleared = await locked(async () => {
           const state = await readState()
           const pair = state.pairs.find((p) => p.id === id)
           if (!pair) throw new Error('That sync no longer exists. Reload the page.')
           // Such a change makes the last check untrue: its preview goes, and
           // the sync is marked until it is checked again.
-          changeOptions(state, pair, () => {
+          const discarded = changeOptions(state, pair, () => {
             if (body.mode === 'add' || body.mode === 'mirror') pair.mode = body.mode
-            if ('auto' in body) pair.auto = autoMode(body.auto)
+            if (auto) pair.auto = auto.auto
             if (typeof body.eraCheck === 'boolean') pair.eraCheck = body.eraCheck
             if (body.clearSkipped === true) delete pair.skipped
             if (body.clearAccepted === true) delete pair.accepted
@@ -274,8 +284,12 @@ export async function POST(request: Request) {
             pair.downloadUrl = await linkDownload(pair, playlist?.url)
           } else if (body.download === false) delete pair.downloadUrl
           await saveState(state)
+          return discarded
         })
-        return json({ saved: true })
+        // `cleared`: the change made the last check untrue, so the changes it
+        // listed are gone and the sync is marked until it is checked again.
+        return json({ saved: true, cleared })
+      }
       case 'accept':
       case 'skip': {
         if (typeof body.sourceId !== 'string') throw new Error('Choose a track.')

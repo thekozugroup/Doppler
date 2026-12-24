@@ -1,5 +1,11 @@
 import { applyFailed } from '../bridge/outcome.ts'
-import { providerName, type Pair, type Plan, type Provider } from '../bridge/types.ts'
+import {
+  PLAN_MAX_AGE_MS,
+  providerName,
+  type Pair,
+  type Plan,
+  type Provider,
+} from '../bridge/types.ts'
 import { toDecide, toReview } from '../entries.ts'
 import { COOKIES_EXPIRING_DAYS, formatCount } from '../format.ts'
 import type { CookieStatus, PlaylistView } from '../store.ts'
@@ -24,6 +30,7 @@ export interface SystemIssue {
     | 'options_changed'
     | 'decisions_waiting'
     | 'changes_ready'
+    | 'changes_outdated'
     | 'removals_by_hand'
   severity: 'error' | 'warning' | 'info'
   /** Who can do something about it. */
@@ -46,6 +53,8 @@ export interface IssueInput {
   connections: Record<Provider, boolean>
   /** Whether agents may record decisions and apply changes. Taken as true when left out. */
   writes?: boolean
+  /** The time to hold the age of a check against. Now when left out. */
+  now?: number
 }
 
 /**
@@ -324,6 +333,20 @@ export function findIssues(input: IssueInput): SystemIssue[] {
           ? `In “${pair.name}”, ${reviewSummary(plan)}.`
           : `“${pair.name}” has ${reviewSummary(plan)}.`,
         next: `Show the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide${needsSwitch}.`,
+      })
+    else if (
+      changes > 0 &&
+      (input.now ?? Date.now()) - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS
+    )
+      // apply_changes refuses changes this old, as get_decisions says
+      // (can_apply false). They are not ready: the next step is a new check.
+      issues.push({
+        kind: 'changes_outdated',
+        severity: 'info',
+        actor: 'agent',
+        ...about,
+        message: `“${pair.name}” has ${formatCount(changes, 'change')}, checked more than 30 minutes ago.`,
+        next: 'Call check_sync, then show the person the new list.',
       })
     else if (changes > 0)
       issues.push({
