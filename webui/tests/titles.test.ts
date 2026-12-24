@@ -1038,6 +1038,13 @@ test('a version note after a dash on a YouTube title is not read as the song', a
     assert.equal(isVersionNote(song), false, song)
     assert.deepEqual(read(title, 'Uploader'), [artist, song], title)
   }
+  // "Live à" is a note, "Live a" begins a song.
+  for (const note of ['Live à Paris', 'Live a\u0300 Paris', 'LIVE À BERCY', 'Live au Zénith'])
+    assert.equal(isVersionNote(note), true, note)
+  for (const song of ['Live a Little', 'Live a Lie']) {
+    assert.equal(isVersionNote(song), false, song)
+    assert.deepEqual(read(`Kenny Chesney - ${song}`, 'Uploader'), ['Kenny Chesney', song])
+  }
   // The channel's own name on the left is always the artist.
   assert.deepEqual(read('Artist - Unplugged', 'Artist'), ['Artist', 'Unplugged'])
 })
@@ -1376,4 +1383,19 @@ test('a title of repeated version words is read in no time', () => {
           const took = performance.now() - started
           assert.ok(took < 250, `${took} ms: ${title}`)
         }
+})
+
+test('a version word at the end of a credit counts with any sign before or after it', () => {
+  for (const [credit, tail] of [
+    ['Guest Live!', 'live'],
+    ['Guest Live: 1999', 'live 1999'],
+    ['Guest/Live', 'live'],
+    ['Guest / Live', 'live'],
+    ['Guest Remix 2', 'remix 2'],
+  ]) {
+    assert.equal(titleKey(`Song (feat. ${credit})`), `song ${tail}`, credit)
+    assert.equal(titleKey(`Song feat. ${credit}`), `song ${tail}`, credit)
+  }
+  for (const guest of ['Wham!', 'AC/DC', 'Blink 182', 'Take 6', 'DJ 20', 'Little Mix'])
+    assert.equal(titleKey(`Song (feat. ${guest})`), 'song', guest)
 })

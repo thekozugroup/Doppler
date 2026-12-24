@@ -306,3 +306,16 @@ def test_migrated_deprecated_keys_still_translate(tmp_path: Path):
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["albumFolderTemplate"] == "{album_artist}/{album}"
     assert data["singleDiscFileTemplate"] == "{track:02d} {title}"
+
+
+def test_a_truncate_of_zero_is_no_limit(tmp_path: Path):
+    path = tmp_path / "settings.json"
+    for given, expected in ((0, None), ("0", None), (5, 20), (40, 40), (999, 255)):
+        path.write_text(json.dumps({"truncate": given}), encoding="utf-8")
+        assert load_settings(path).truncate == expected
+
+
+def test_settings_nested_too_deeply_are_ignored(tmp_path: Path):
+    path = tmp_path / "settings.json"
+    path.write_text("[" * 100_000, encoding="utf-8")
+    assert load_settings(path) == load_settings(tmp_path / "none.json")

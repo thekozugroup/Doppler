@@ -204,6 +204,13 @@ export function PlaylistsPage() {
     }
   }
 
+  // Settings links here to choose the playlists of a first sync.
+  React.useEffect(() => {
+    if (!snapshot || !new URLSearchParams(window.location.search).has('sync')) return
+    window.history.replaceState(null, '', '/')
+    setPanel(canSync ? 'sync' : 'add')
+  }, [snapshot, canSync])
+
   // Lets a transition back to this page run, once the cards are in the document.
   React.useLayoutEffect(arrived, [entries.length > 0])
 
@@ -251,7 +258,9 @@ export function PlaylistsPage() {
       {/* Only shown when something actually needs doing. */}
       {/* Held until the list is ready, so the two arrive together: a notice put
           above a placeholder that is already drawn would push it down. */}
-      {data && !pending ? <SetupNotice snapshot={data} /> : null}
+      {data && !pending ? (
+        <SetupNotice snapshot={data} syncs={snapshot?.pairs.length ?? 0} />
+      ) : null}
 
       {/* Outside the list below, which is drawn anew when it arrives: this node stays, so the change is announced. */}
       {/* Announce list changes without stealing focus. */}
@@ -298,14 +307,10 @@ export function PlaylistsPage() {
           <div className="empty-state">
             <p className="empty-title">No playlists yet</p>
             <p>
-              Add an Apple Music playlist to download it as audio files and an <code>.m3u8</code>{' '}
-              file your music server can read, or sync two playlists between Apple Music and YouTube
-              Music.
+              Select Add playlist to download an Apple Music playlist as audio files and an{' '}
+              <code>.m3u8</code> file your music server can read, or to sync two playlists between
+              Apple Music and YouTube Music.
             </p>
-            <Button variant="secondary" onClick={() => setPanel('add')}>
-              <Plus />
-              Add playlist
-            </Button>
           </div>
         ) : (
           <ul className="card-list">

@@ -39,13 +39,17 @@ The containers already share `./config`. So:
 - **Logs** are read from `config/logs/downloader.log`, which the daemon writes
   through a rotating handler.
 - **Liveness** is `config/.downloader-heartbeat`, refreshed as the daemon works.
+  Its `stalledFor` is the time since the daemon last did something: a step, a
+  line from gamdl, a second of waiting.
   That proves progress, where checking for a running process only proves a
   process exists.
 
 The web container now needs no privileges at all, and nothing in the stack
 requires the Docker socket, except the optional `auto-updater` service
-(Watchtower, started only with `--profile updates`), which mounts it to
-replace the containers with newer images.
+(Watchtower, started only with `--profile updates`). It replaces containers
+whose image comes from a registry. The images `compose.yaml` names are built on
+your machine, so it does nothing for them; `git pull && docker compose up -d
+--build` updates those.
 
 ## Shared-file discipline
 
@@ -98,8 +102,8 @@ handling, no atomic writes, and could not be unit-tested without `bats`.
 3. Read `playlists.txt`.
 4. Resolve each playlist's name: overrides → name cache → URL slug, then
    sanitize, then disambiguate against names already on disk.
-5. For each playlist: delete its old file, run gamdl pointed at the exact target
-   path, repair what gamdl produced, publish status.
+5. For each playlist: run gamdl with its playlist file in a hidden staging
+   folder, repair what it produced, replace the published file, publish status.
 6. Quarantine playlist files no configured URL claims.
 7. Sleep in one-second slices, watching for control commands and signals.
 
@@ -112,7 +116,9 @@ A track that fails leaves a blank line. There is no `#EXTM3U` header.
 
 So the daemon:
 
-1. **Deletes** the target before running gamdl, forcing a clean regeneration.
+1. **Stages**: gamdl writes the playlist file into a folder for that playlist in
+   `.gamdl-staging` in the library. The folder is new for each run, so nothing is
+   left over from the last one and two downloads cannot share a file. The published file stays in place meanwhile.
 2. **Predicts** where gamdl will write, by reproducing gamdl's own sanitizer
    (`[\\/:*?"<>|;]` → `_`) and passing `--playlist-folder-template` and
    `--playlist-file-template`. v1 instead searched the library for recently
@@ -122,8 +128,9 @@ So the daemon:
    de-duplicates, recomputes relative paths at the correct depth, and adds
    `#EXTM3U`, `#PLAYLIST:<title>` and `#EXTINF` lines read from the audio tags.
 4. **Refuses to regress**: if gamdl failed and produced fewer tracks than the
-   file already on disk, the existing file is kept and the playlist is marked
-   partial.
+   file already on disk, or no file at all, the existing file is kept and the
+   playlist is marked partial or failed.
+5. **Replaces** the published `.m3u8` in one step.
 
 ### Naming
 
@@ -148,8 +155,18 @@ aborts the download.
 
 gamdl moves and renames options between releases, and the container updates
 itself, so the daemon probes `gamdl --help` once at startup and drops any flag
-that build does not advertise. A stack that dies with `no such option` after an
+that build does not advertise. Some it cannot do without (`REQUIRED_FLAGS` in
+`gamdl_runner.py`): when one is missing, or gamdl does not start, nothing is
+downloaded and each playlist says so. `gamdl-sync check-gamdl` makes the same
+check for the image build and the workflows. A stack that dies with `no such option` after an
 auto-update is not one you can leave running.
+
+gamdl is held to `GAMDL_REQUIREMENT` (`gamdl_runner.py`, repeated in
+`pyproject.toml` and the `Dockerfile`), because gamdl 4 replaced its command line
+and no longer reads `cookies.txt`.
+
+gamdl ends with exit code 0 after it gave up on a playlist, so an error it logs
+for the address, or a critical one, counts as a failure too.
 
 `--database-path` is deliberately never passed: its filter skips media before
 gamdl's `_initial_processing`, and that is the function which writes m3u lines,

@@ -756,6 +756,40 @@
 
 ### Fixed
 
+- **New installs can download again.** gamdl 4 and 5 replaced the command line
+  this project uses and no longer sign in with `cookies.txt`, and images took the
+  newest release. gamdl is now held to 3.x, from 3.8 on. A container that has a
+  newer one goes back to 3.x at its next check, when gamdl is updated
+  automatically. With a gamdl that cannot be used nothing is run, and each
+  playlist says why.
+- A gamdl that crashes is no longer taken for a good update. Its version and
+  options were read out of the error text, so it was not rolled back.
+- A playlist that gamdl gave up on is shown as failed. gamdl ends without an
+  error code in that case, and the playlist was shown as up to date.
+- A check of one playlist leaves the status of the others as it is. They all
+  read "Waiting for first download" until the next full check, and a failed
+  download was no longer listed as failed.
+- An odd answer from Navidrome, or a wrong `NAVIDROME_URL`, no longer ends the
+  downloader, and what Navidrome answers cannot put the sign-in into the log.
+- A download that does not react to being stopped is ended after 10 seconds.
+  Before, it held up everything after it.
+- A request for a playlist that is no longer listed does not start a check of
+  all playlists.
+- The reason of a failed download is read from error messages only. A song
+  called "Cookies & Cream" or track 401 of a list was read as a sign-in problem.
+- The downloader container is no longer reported as unhealthy while it waits
+  between checks more than an hour apart, or during a long download.
+- Two playlists downloaded at the same time with a limit on name length no
+  longer write to one file. `"truncate": 0` means no limit.
+- When one track leaves the changes to review, the others keep their open
+  search field, what was typed in it, and keyboard focus.
+- Someone who only syncs playlists is no longer told that a sign-in is missing.
+  It is needed for downloads only.
+- The page of a new sync is named after the playlist in the browser tab, and
+  says "Checking…" during the first check.
+- "Live a Little" and "Live a Lie" are read as song names, not as live notes.
+  "(feat. Guest Live!)", "(feat. Guest/Live)" and "(feat. Guest Remix 2)" are
+  read as other recordings than the studio track.
 - **A playlist added while others download is no longer left waiting.** The
   downloader took the request but then waited for its next hourly check, and
   that check left out the other playlists. With two playlists added one after
@@ -778,6 +812,14 @@
   again, the page said nothing. It says that the changes were applied.
 - When an update takes away the row that has keyboard focus, focus goes to the
   next row, not to the top of the page.
+- The messages and documents that said to restart after a change in `.env` now
+  say `docker compose up -d`. A restart keeps the old values.
+- When the watcher does not know the Google client, a sync says so. Before, it
+  said that the session had expired, and signing in again did not help.
+- `NM3U8DLRE_VERSION=none` builds the downloader without N_m3u8DL-RE, for a
+  network that blocks github.com. The documented way still tried to fetch it.
+- `gamdl-sync doctor` runs as `PUID`:`PGID` when they are set, as the downloader
+  does. As root it called every folder writable.
 - The documented ways to pin a gamdl version and to update at once work: the
   first did nothing once a setting had been saved, the second did not start a
   check.

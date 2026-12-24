@@ -28,7 +28,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
 import { actionError, api, errorMessage, request, type Playlist } from '@/lib/api'
-import type { Entry } from '@/lib/entries'
+import { idleLabel, type Entry } from '@/lib/entries'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 import { notifySuccess } from '@/lib/notify'
 import { waitingFor } from '@/lib/readiness'
@@ -43,7 +43,6 @@ const STATUS = {
   // Tracks Apple does not offer. Nothing to do about them here, so no warning colour.
   partial: { label: 'Downloaded, some tracks missing', tone: '' },
   failed: { label: 'Last download failed', tone: 'status-bad' },
-  idle: { label: 'Waiting for first download', tone: '' },
 } as const
 
 /** A download the downloader was running when it stopped answering. */
@@ -83,7 +82,9 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
   const status =
     playlist.status === 'running' && offline
       ? INTERRUPTED
-      : (STATUS[playlist.status] ?? STATUS.idle)
+      : playlist.status === 'idle'
+        ? { label: idleLabel(playlist), tone: '' }
+        : STATUS[playlist.status]
   const progress = playlist.progress
   const showProgress = downloading && progress && progress.total > 0
   const missing = playlist.missingCount ?? 0

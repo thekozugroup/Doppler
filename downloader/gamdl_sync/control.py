@@ -106,7 +106,7 @@ class ControlChannel:
                     parsed = json.loads(path.read_text(encoding="utf-8") or "{}")
                     if isinstance(parsed, dict):
                         payload = parsed
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            except (OSError, ValueError, RecursionError):
                 # An empty or malformed file still means "the user pressed the
                 # button" — honour the command with default scope.
                 payload = {}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -11,7 +12,30 @@ from . import __version__
 from .config import load_settings
 from .control import SYNC_NOW, ControlChannel
 from .daemon import Daemon, Paths
+from .gamdl_runner import GAMDL_REQUIREMENT, probe_capabilities
 from .logging_setup import setup_logging
+
+
+def become_daemon_user() -> None:
+    """Run as PUID:PGID, as the entrypoint starts the daemon.
+
+    ``docker compose exec`` starts a command as root. As root every folder looks
+    writable, and a file it leaves in the config folder can be out of the
+    daemon's reach.
+    """
+    uid, gid = os.environ.get("PUID", ""), os.environ.get("PGID", "")
+    if not (uid or gid) or os.getuid() != 0:
+        return
+    try:
+        user, group = int(uid or 1000), int(gid or 1000)
+        os.setgroups([group])
+        os.setgid(group)
+        os.setuid(user)
+    except (ValueError, OSError) as exc:
+        print(f"could not run as PUID {uid or 1000}, PGID {gid or 1000}: {exc}", file=sys.stderr)
+        return
+    # Root's home is not readable by this user.
+    os.environ["HOME"] = "/"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,8 +57,23 @@ def main(argv: list[str] | None = None) -> int:
         "doctor", help="check the environment and report anything that would break a sync"
     )
 
+    sub.add_parser(
+        "check-gamdl", help="fail unless the installed gamdl has every option a download needs"
+    )
+
     args = parser.parse_args(argv)
     paths = Paths(config_dir=Path(args.config_dir))
+    if args.command not in (None, "run"):
+        become_daemon_user()
+
+    if args.command == "check-gamdl":
+        # For the image build and the workflows: a gamdl that runs is not enough.
+        caps = probe_capabilities()
+        if not caps.usable:
+            print(f"{caps.problem}. This project needs {GAMDL_REQUIREMENT}.", file=sys.stderr)
+            return 1
+        print(f"gamdl {caps.version} has every option a download needs")
+        return 0
 
     if args.command == "sync-now":
         ControlChannel(paths.control).emit(SYNC_NOW)

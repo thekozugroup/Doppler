@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
-    "gamdl>=3.0",
+    "gamdl>=3.8,<4",
     "mutagen>=1.45",
 ]
 

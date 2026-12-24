@@ -95,3 +95,11 @@ def test_ensure_is_idempotent(tmp_path: Path):
     channel.ensure()
     channel.ensure()
     assert (tmp_path / "control").is_dir()
+
+
+def test_a_command_nested_too_deeply_is_dropped(tmp_path: Path):
+    channel = ControlChannel(tmp_path)
+    channel.ensure()
+    (tmp_path / "sync-now").write_text("[" * 100_000, encoding="utf-8")
+    assert [command.name for command in channel.poll()] in ([], ["sync-now"])
+    assert channel.poll() == []

@@ -110,7 +110,9 @@ def _relative_to(target: Path, start: Path) -> str:
     ``../../`` prefix to ``../`` unconditionally, breaking playlists whose media
     sat more than one level below the library root.
     """
-    return Path(os.path.relpath(target, start)).as_posix()
+    relative = Path(os.path.relpath(target, start)).as_posix()
+    # A line that starts with "#" is a comment, and a folder can too.
+    return f"./{relative}" if relative.startswith("#") else relative
 
 
 def _read_tags(path: Path) -> tuple[int, str, str]:

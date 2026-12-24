@@ -13,3 +13,10 @@ export function waitingFor(status: StatusSnapshot | null): string | null {
   if (status.cookies.expired) return 'the Apple Music sign-in is replaced'
   return null
 }
+
+/**
+ * Whether the sign-in for downloads matters to this person. Someone who only
+ * syncs playlists between the services downloads nothing, and is not told that
+ * something is wrong. With nothing set up yet, it is the first thing to do.
+ */
+export const downloadsMatter = (downloads: number, syncs: number) => downloads > 0 || syncs === 0

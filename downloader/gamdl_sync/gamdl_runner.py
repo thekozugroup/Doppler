@@ -10,10 +10,13 @@ gamdl renames and moves options between releases, and a stack that dies on
 
 from __future__ import annotations
 
+import codecs
 import contextlib
+import io
 import logging
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -28,7 +31,29 @@ from .naming import escape_for_gamdl_template
 
 log = logging.getLogger(__name__)
 
-__all__ = ["GamdlCapabilities", "GamdlResult", "build_args", "probe_capabilities", "run_gamdl"]
+__all__ = [
+    "GAMDL_REQUIREMENT",
+    "REQUIRED_FLAGS",
+    "GamdlCapabilities",
+    "GamdlResult",
+    "build_args",
+    "probe_capabilities",
+    "run_gamdl",
+]
+
+#: The releases this project can drive. gamdl 4 replaced its command line and no
+#: longer signs in with cookies.txt. The same text is in pyproject.toml and the
+#: Dockerfile; a test compares the three.
+GAMDL_REQUIREMENT = "gamdl>=3.8,<4"
+
+#: Without one of these a run downloads nothing, or writes where nobody looks.
+REQUIRED_FLAGS = (
+    "--cookies-path",
+    "--output-path",
+    "--save-playlist",
+    "--playlist-folder-template",
+    "--playlist-file-template",
+)
 
 
 # gamdl's human-readable progress line. The structlog output uses key=value
@@ -42,6 +67,11 @@ DEFAULT_IDLE_TIMEOUT = 900.0
 #: A ceiling for one playlist, so a pathological run cannot occupy the loop
 #: forever. Large playlists on slow links still fit comfortably.
 DEFAULT_OVERALL_TIMEOUT = 6 * 3600.0
+#: How long gamdl gets to finish after it was asked to stop, before it and its
+#: helpers are killed.
+KILL_GRACE = 10.0
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 @dataclass(frozen=True)
@@ -50,14 +80,34 @@ class GamdlCapabilities:
 
     flags: frozenset[str]
     version: str = ""
+    #: Why gamdl could not be asked, in a few words. Empty when it answered.
+    error: str = ""
 
     def has(self, flag: str) -> bool:
         return flag in self.flags
 
     @classmethod
     def permissive(cls) -> GamdlCapabilities:
-        """Used when probing fails — assume everything and let gamdl complain."""
+        """Every known option. A stand-in until gamdl has been asked."""
         return cls(flags=frozenset(_ALL_KNOWN_FLAGS))
+
+    @property
+    def missing(self) -> list[str]:
+        """The options a download cannot do without and this gamdl lacks."""
+        return [flag for flag in REQUIRED_FLAGS if flag not in self.flags]
+
+    @property
+    def usable(self) -> bool:
+        return not self.missing
+
+    @property
+    def problem(self) -> str:
+        """What is wrong with this gamdl, for the log. Empty when it can be used."""
+        if self.usable:
+            return ""
+        if self.error:
+            return self.error
+        return f"gamdl {self.version or 'of an unknown version'} has no {', '.join(self.missing)}"
 
 
 _ALL_KNOWN_FLAGS = {
@@ -91,51 +141,46 @@ _ALL_KNOWN_FLAGS = {
 }
 
 
-def probe_capabilities(executable: str = "gamdl", timeout: float = 30.0) -> GamdlCapabilities:
-    """Ask gamdl what it supports. Cached by the caller for the process lifetime."""
+def _ask(executable: str, flag: str, timeout: float) -> tuple[str, str]:
+    """What gamdl prints for ``flag``, and what went wrong instead.
+
+    Only an answer with exit code 0 counts. A gamdl that crashes prints a
+    traceback, and version numbers and options can be read out of that too.
+    """
     resolved = shutil.which(executable)
     if not resolved:
-        log.error("gamdl executable %r not found in PATH", executable)
-        return GamdlCapabilities(flags=frozenset())
-
-    flags: set[str] = set()
+        return "", "gamdl is not installed"
     try:
         proc = subprocess.run(
-            [resolved, "--help"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
+            [resolved, flag], capture_output=True, text=True, timeout=timeout, check=False
         )
-        for match in re.finditer(r"(--[a-z0-9][a-z0-9-]*)", proc.stdout or ""):
-            flags.add(match.group(1))
-    except (OSError, subprocess.SubprocessError) as exc:
-        log.warning("could not probe gamdl options (%s); assuming a full feature set", exc)
-        return GamdlCapabilities.permissive()
+    except subprocess.TimeoutExpired:
+        return "", f"gamdl {flag} gave no answer within {timeout:.0f} seconds"
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as exc:
+        return "", f"gamdl {flag} could not be run: {exc}"
+    if proc.returncode != 0:
+        said = (proc.stderr or proc.stdout or "").strip().splitlines()
+        reason = f": {said[-1].strip()[:200]}" if said else ""
+        return "", f"gamdl {flag} failed with exit code {proc.returncode}{reason}"
+    return proc.stdout or "", ""
 
-    version = ""
-    try:
-        proc = subprocess.run(
-            [resolved, "--version"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-        version = (
-            (proc.stdout or proc.stderr or "").strip().splitlines()[0]
-            if proc.stdout or proc.stderr
-            else ""
-        )
-    except (OSError, subprocess.SubprocessError, IndexError):
-        version = ""
 
-    if not flags:
-        return GamdlCapabilities.permissive()
-    log.info(
-        "gamdl capabilities: %d options detected (%s)", len(flags), version or "unknown version"
+def probe_capabilities(executable: str = "gamdl", timeout: float = 60.0) -> GamdlCapabilities:
+    """Ask gamdl what it supports. Cached by the caller for the process lifetime."""
+    text, error = _ask(executable, "--help", timeout)
+    flags = frozenset(re.findall(r"(--[a-z0-9][a-z0-9-]*)", text))
+    if not error and not flags:
+        error = "gamdl --help listed no options"
+    caps = GamdlCapabilities(
+        flags=flags, version="" if error else gamdl_version(executable), error=error
     )
-    return GamdlCapabilities(flags=frozenset(flags), version=version)
+    if caps.usable:
+        log.info(
+            "gamdl capabilities: %d options detected (%s)",
+            len(flags),
+            caps.version or "unknown version",
+        )
+    return caps
 
 
 def build_args(
@@ -239,6 +284,7 @@ def run_gamdl(
     max_retained_lines: int = 400,
     idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
     overall_timeout: float = DEFAULT_OVERALL_TIMEOUT,
+    kill_grace: float = KILL_GRACE,
 ) -> GamdlResult:
     """Run gamdl, streaming its output.
 
@@ -270,10 +316,7 @@ def run_gamdl(
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            bufsize=1,
+            bufsize=0,
             # Its own process group, so a stop signal reaches N_m3u8DL-RE and
             # ffmpeg too rather than orphaning them.
             start_new_session=True,
@@ -283,64 +326,87 @@ def run_gamdl(
         log.error("failed to start gamdl: %s", exc)
         return GamdlResult(returncode=127, lines=[f"failed to start gamdl: {exc}"])
 
-    # Reading gamdl's output blocks in readline, so a child that goes quiet —
-    # a stalled TLS connection, a hung N_m3u8DL-RE — would never return and
-    # nothing in the loop would notice, not even a stop signal. A watchdog
-    # thread owns the two deadlines instead, because it can act while the reader
-    # is blocked.
-    last_output = [time.monotonic()]
-    reason: list[str] = []
-    watchdog_done = threading.Event()
+    def handle(raw: str) -> None:
+        nonlocal current, total
+        # gamdl colours its lines whatever NO_COLOR says.
+        line = _ANSI_RE.sub("", raw)
+        if on_line:
+            on_line(line)
+        retained.append(line)
+        if len(retained) > max_retained_lines:
+            del retained[: len(retained) - max_retained_lines]
+        match = _TRACK_RE.search(line) or _STRUCTLOG_TRACK_RE.search(line)
+        if match:
+            current, total = int(match.group(1)), int(match.group(2))
+            if on_progress:
+                on_progress(current, total)
 
-    def watchdog() -> None:
-        started = time.monotonic()
-        while not watchdog_done.wait(1.0):
-            now = time.monotonic()
-            if stop_event is not None and stop_event.is_set():
-                reason.append("stopped")
-                _terminate(proc)
-                return
-            if idle_timeout and (now - last_output[0]) > idle_timeout:
-                reason.append(f"no output for {int(now - last_output[0])}s")
-                _terminate(proc)
-                return
-            if overall_timeout and (now - started) > overall_timeout:
-                reason.append(f"exceeded the {int(overall_timeout)}s limit")
-                _terminate(proc)
-                return
-
-    guard = threading.Thread(target=watchdog, name="gamdl-watchdog", daemon=True)
-    guard.start()
-
+    # The output is waited for one second at a time, never read with a blocking
+    # call: a child that goes quiet — a stalled connection, a hung N_m3u8DL-RE —
+    # would hold the loop, and nothing would notice the deadlines or a stop.
+    #
+    # Being asked to stop is not enough either. A helper can ignore SIGTERM, and
+    # one that outlives gamdl keeps the output open. So everything in the group
+    # is killed after a grace period, and the output is given up on after that.
+    assert proc.stdout is not None
+    descriptor = proc.stdout.fileno()
+    # Also ends a line at "\r", which is how progress bars are drawn.
+    decoder = io.IncrementalNewlineDecoder(
+        codecs.getincrementaldecoder("utf-8")(errors="replace"), translate=True
+    )
+    pending = ""
+    reason = ""
+    started = last_output = time.monotonic()
+    ends_at: float | None = None
+    killed = finished = False
     try:
-        assert proc.stdout is not None
-        for raw in proc.stdout:
-            last_output[0] = time.monotonic()
-            line = raw.rstrip("\n")
-            if on_line:
-                on_line(line)
-            retained.append(line)
-            if len(retained) > max_retained_lines:
-                del retained[: len(retained) - max_retained_lines]
+        while True:
+            readable, _, _ = select.select([descriptor], [], [], min(1.0, kill_grace))
+            now = time.monotonic()
+            if readable:
+                chunk = os.read(descriptor, 65536)
+                if not chunk:
+                    break
+                last_output = now
+                *lines, pending = (pending + decoder.decode(chunk)).split("\n")
+                for line in lines:
+                    handle(line)
 
-            match = _TRACK_RE.search(line) or _STRUCTLOG_TRACK_RE.search(line)
-            if match:
-                current, total = int(match.group(1)), int(match.group(2))
-                if on_progress:
-                    on_progress(current, total)
+            if ends_at is not None:
+                if now >= ends_at:
+                    if killed:
+                        log.warning("gamdl's output is still open after it was killed")
+                        break
+                    _terminate(proc, force=True)
+                    killed = True
+                    ends_at = now + kill_grace
+                continue
+            if stop_event is not None and stop_event.is_set():
+                reason = "stopped"
+            elif idle_timeout and (now - last_output) > idle_timeout:
+                reason = f"no output for {int(now - last_output)}s"
+            elif overall_timeout and (now - started) > overall_timeout:
+                reason = f"exceeded the {int(overall_timeout)}s limit"
+            elif not readable and proc.poll() is not None:
+                # gamdl has ended and something it started has not.
+                ends_at = now + kill_grace
+            if reason:
+                _terminate(proc)
+                ends_at = now + kill_grace
+        if pending:
+            handle(pending)
+        finished = True
     finally:
-        watchdog_done.set()
-        guard.join(timeout=5)
         try:
-            proc.wait(timeout=30)
+            proc.wait(timeout=30 if finished else 1)
         except subprocess.TimeoutExpired:
             _terminate(proc, force=True)
-            proc.wait(timeout=10)
-        if proc.stdout is not None:
-            proc.stdout.close()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=10)
+        proc.stdout.close()
 
     if reason:
-        message = f"gamdl was stopped: {reason[0]}"
+        message = f"gamdl was stopped: {reason}"
         log.warning("%s", message)
         retained.append(message)
 
@@ -354,28 +420,19 @@ def run_gamdl(
 
 def _terminate(proc: subprocess.Popen, *, force: bool = False) -> None:
     """Signal the whole process group so helper binaries die with gamdl."""
-    sig = signal.SIGKILL if force else signal.SIGTERM
-    try:
-        os.killpg(os.getpgid(proc.pid), sig)
-    except (OSError, ProcessLookupError):
-        with contextlib.suppress(OSError):
-            proc.kill() if force else proc.terminate()
+    # start_new_session made the group's id the child's own. It is not looked up:
+    # that fails once gamdl itself has ended, and its helpers would be left.
+    with contextlib.suppress(OSError):
+        os.killpg(proc.pid, signal.SIGKILL if force else signal.SIGTERM)
 
 
-def gamdl_version(executable: str = "gamdl") -> str:
+def gamdl_version(executable: str = "gamdl", timeout: float = 60.0) -> str:
     """Installed gamdl version, or an empty string if it cannot be determined."""
-    resolved = shutil.which(executable)
-    if not resolved:
+    text, error = _ask(executable, "--version", timeout)
+    if error:
         return ""
-    try:
-        proc = subprocess.run(
-            [resolved, "--version"], capture_output=True, text=True, timeout=30, check=False
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    text = (proc.stdout or proc.stderr or "").strip()
-    match = re.search(r"(\d+\.\d+(?:\.\d+)?)", text)
-    return match.group(1) if match else text.splitlines()[0] if text else ""
+    match = re.search(r"(\d+\.\d+(?:\.\d+)*)", text)
+    return match.group(1) if match else ""
 
 
 def find_binary(name: str, fallback: str = "") -> str:

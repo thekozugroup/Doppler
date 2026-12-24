@@ -1,6 +1,6 @@
 import { canonicalKey } from './apple-music.ts'
 import { applyFailed } from './bridge/outcome.ts'
-import { additionReady, PLAN_MAX_AGE_MS, type Pair, type Plan } from './bridge/types.ts'
+import { additionReady, PLAN_MAX_AGE_MS, type Match, type Pair, type Plan } from './bridge/types.ts'
 import { formatCount } from './format.ts'
 import type { PlaylistView } from './store.ts'
 
@@ -125,6 +125,21 @@ export function waitingLabel(plan?: Plan, now = Date.now()): string {
     .join(' · ')
 }
 
+/**
+ * A name for each addition that stays the same when another one leaves the
+ * list: the track's id, and which of the additions with that id it is. With
+ * the position in the name, every row below one that left would be drawn anew,
+ * and lose its focus and the text in its search field.
+ */
+export function additionRows(additions: readonly Match[]): string[] {
+  const seen = new Map<string, number>()
+  return additions.map(({ source }) => {
+    const count = seen.get(source.id) ?? 0
+    seen.set(source.id, count + 1)
+    return `${source.id}#${count}`
+  })
+}
+
 /** The Apply button, naming exactly what it writes: "Apply 2 additions and 1 removal". */
 export function applyLabel(plan?: Plan): string {
   const ready = readyToApply(plan)
@@ -153,6 +168,10 @@ export interface EntryStatus {
    */
   attention: boolean
 }
+
+/** A download that is not running and has no result. One that was cut short by a restart has been downloaded before. */
+export const idleLabel = (playlist: { lastDownloaded: string | null }) =>
+  playlist.lastDownloaded ? 'Waiting for the next check' : 'Waiting for first download'
 
 /** One status for an entry: the most pressing thing about its sync and its download. */
 export function entryStatus(
@@ -200,7 +219,7 @@ export function entryStatus(
   if (pair && !pair.checkedAt) return { tone: '', label: 'Not checked yet', attention: false }
   if (pair && !pair.enabled) return { tone: '', label: 'Hourly checks paused', attention: false }
   if (!pair && playlist?.status === 'idle')
-    return { tone: '', label: 'Waiting for first download', attention: false }
+    return { tone: '', label: idleLabel(playlist), attention: false }
   return { tone: 'status-ok', label: pair ? 'In sync' : 'Up to date', attention: false }
 }
 

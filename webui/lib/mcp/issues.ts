@@ -8,6 +8,7 @@ import {
 } from '../bridge/types.ts'
 import { toDecide, toReview } from '../entries.ts'
 import { COOKIES_EXPIRING_DAYS, formatCount } from '../format.ts'
+import { downloadsMatter } from '../readiness.ts'
 import type { CookieStatus, PlaylistView } from '../store.ts'
 
 /*
@@ -232,7 +233,11 @@ export function findIssues(input: IssueInput): SystemIssue[] {
       message: 'The downloader is not responding, so nothing is being downloaded.',
       next: 'Ask the person to start it with `docker compose up -d gamdl-downloader`. The read_log tool shows why it stopped.',
     })
-  if (!cookies.exists)
+  // Someone who only syncs downloads nothing, so a sign-in for it is not missed.
+  const downloads = downloadsMatter(input.playlists.length, input.pairs.length)
+  if (!downloads) {
+    // Nothing to report about the sign-in.
+  } else if (!cookies.exists)
     issues.push({
       kind: 'download_signin_missing',
       severity: 'error',
@@ -272,15 +277,19 @@ export function findIssues(input: IssueInput): SystemIssue[] {
     if (playlist.status === 'failed') {
       // A retry cannot fix a rejected sign-in; only new cookies can.
       const signIn = /sign-?in|cookie|\b40[13]\b|unauthori[sz]ed/i.test(playlist.lastError ?? '')
+      // Nor can it put another gamdl into the container.
+      const tool = /installed gamdl cannot be used/i.test(playlist.lastError ?? '')
       issues.push({
         kind: 'download_failed',
         severity: 'error',
-        actor: signIn ? 'user' : 'agent',
+        actor: signIn || tool ? 'user' : 'agent',
         ...about,
         message: `The last download of “${playlist.name}” failed${playlist.lastError ? `: ${forAgent(playlist.lastError)}` : '.'}`,
         next: signIn
           ? 'Ask the person to upload a new cookies.txt under Settings, Apple Music sign-in. Trying again will not help.'
-          : 'Call check_downloads for this url to try again, then get_status.',
+          : tool
+            ? 'Pass this on to the person. Trying again will not help until it is done.'
+            : 'Call check_downloads for this url to try again, then get_status.',
       })
     } else if (playlist.status === 'partial' && (playlist.missingCount ?? 0) > 0)
       issues.push({

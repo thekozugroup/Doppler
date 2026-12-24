@@ -727,6 +727,8 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
   [role='progressbar'] > * { background: Highlight; forced-color-adjust: none; }
   .panel, .dialog, .notice, .empty-state, .playlist-card, .apply-bar, .artwork, .inline-note, .choice, .save-state, [role='radiogroup'] { border: 1px solid CanvasText; }
   :is(a, button)[data-variant]:not([data-variant='link']), .field-rule { border: 1px solid ButtonText; }
+  /* The button has a border here, so it ends where the line under the row ends. */
+  .connection > [data-variant='ghost'] { margin-right: 0; }
   [role='switch'] { border: 1px solid ButtonText; }
   /* A held button must not look like one that works. */
   button[aria-disabled='true']:not([aria-busy='true']) { color: GrayText; border-color: GrayText; }

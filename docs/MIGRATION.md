@@ -77,8 +77,9 @@ storage.
   if that matters to you.
 - **`AUTO_UPDATE_GAMDL` now defaults to `true`.** Apple changes its web player
   often enough that a pinned gamdl stops working within weeks. A failed upgrade
-  verifies itself and rolls back automatically. Set it to `false` in `.env` to
-  keep v1's behaviour.
+  verifies itself and rolls back automatically. Turn off
+  **Settings → Updates → Update gamdl automatically** to keep v1's behaviour, or
+  set it to `false` in `.env` if nothing has been saved under Settings yet.
 - **The web container no longer mounts the Docker socket.** "Sync now" writes a
   file the downloader watches, and the log view reads
   `config/logs/downloader.log`. If you had a firewall rule or an audit policy

@@ -121,7 +121,7 @@ def read_json(path: Path | str, default: Any = None) -> Any:
             return json.load(handle)
     except FileNotFoundError:
         return default
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
+    except (ValueError, OSError, RecursionError) as exc:
         log.warning("ignoring unreadable JSON at %s: %s", path, exc)
         return default
 
@@ -305,11 +305,14 @@ class StatusStore:
         with self._progress_lock:
             self._last_progress.pop(url, None)
 
-    def reset_to_idle(self, urls: list[str]) -> None:
-        """Mark the given URLs idle and forget everything else.
+    def begin_cycle(self, urls: list[str]) -> None:
+        """Forget every playlist but these, before anything is downloaded.
 
         Dropping unknown URLs is what keeps the file from growing forever as
-        playlists come and go.
+        playlists come and go. The result of the last download stays until the
+        next one starts: a cycle can be for one playlist of many, and the others
+        have not changed. Only a playlist without a result, or one left at
+        "running" by a restart, becomes idle.
         """
         with FileLock(self.path):
             data = self.read()
@@ -317,7 +320,7 @@ class StatusStore:
             for url in urls:
                 entry = data.get(url)
                 entry = dict(entry) if isinstance(entry, dict) else {}
-                if entry.get("status") != "running":
+                if entry.get("status", "running") == "running":
                     entry["status"] = "idle"
                 kept[url] = entry
             atomic_write_json(self.path, kept)
@@ -405,7 +408,8 @@ def write_heartbeat(
                 "state": state,
                 "cycle": cycle,
                 "detail": detail,
-                # Seconds since the daemon last changed what it was doing. The
+                # Seconds since the daemon last did anything: a line from gamdl,
+                # a new step, or a second of waiting for the next check. The
                 # write timestamp alone would stay fresh forever while the sync
                 # thread is wedged, so this is what "is it healthy" reads.
                 "stalledFor": round(stalled_for, 1),

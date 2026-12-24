@@ -4,11 +4,15 @@ name: gamdl Watch
 # changes its web player often enough that a stale version quietly stops
 # working.
 #
-# Images already take whatever gamdl is current at build time (GAMDL_VERSION
-# defaults to empty), and running containers update themselves. So this workflow
-# changes nothing: it is an early-warning system. It builds the image against
-# each new release and runs it, so that if a release WOULD break the stack a
-# human hears about it here rather than from a user whose downloads stopped.
+# Images already take the newest release this project can use at build time
+# (GAMDL_VERSION defaults to empty), and running containers update themselves. So
+# this workflow changes nothing: it is an early-warning system. It builds the
+# image against each new release and checks that gamdl still has the options a
+# download needs, so that a human hears about a break here rather than from a
+# user whose downloads stopped.
+#
+# gamdl 4 and later cannot be used (see the Dockerfile). They are named in the
+# issue, not built.
 
 on:
   schedule:
@@ -28,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       latest: ${{ steps.pypi.outputs.latest }}
+      newest: ${{ steps.pypi.outputs.newest }}
       recorded: ${{ steps.recorded.outputs.recorded }}
       changed: ${{ steps.compare.outputs.changed }}
     steps:
@@ -36,13 +41,24 @@ jobs:
       - name: Query PyPI
         id: pypi
         run: |
-          latest="$(curl -fsSL --retry 3 --retry-delay 2 https://pypi.org/pypi/gamdl/json \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')"
-          if [ -z "$latest" ]; then
-            echo "could not resolve the latest gamdl version from PyPI" >&2
-            exit 1
-          fi
-          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          curl -fsSL --retry 3 --retry-delay 2 https://pypi.org/pypi/gamdl/json -o gamdl.json
+          # "latest" is the newest release from 3.8 up to 4, "newest" of all.
+          python3 - >> "$GITHUB_OUTPUT" <<'EOF'
+          import json, re
+
+          with open("gamdl.json", encoding="utf-8") as handle:
+              releases = json.load(handle)["releases"]
+          versions = sorted(
+              tuple(int(part) for part in name.split("."))
+              for name, files in releases.items()
+              if re.fullmatch(r"\d+(\.\d+)+", name)
+              and files
+              and not all(file["yanked"] for file in files)
+          )
+          usable = [version for version in versions if (3, 8) <= version < (4,)]
+          print("latest=" + ".".join(map(str, usable[-1])))
+          print("newest=" + ".".join(map(str, versions[-1])))
+          EOF
 
       - name: Read the version recorded in the repo
         id: recorded
@@ -91,11 +107,11 @@ jobs:
           cache-from: type=gha,scope=gamdl-watch
           cache-to: type=gha,mode=max,scope=gamdl-watch
 
-      - name: Confirm gamdl actually runs
+      - name: Confirm gamdl has the options a download needs
         id: run
         if: steps.build.outcome == 'success'
         continue-on-error: true
-        run: docker run --rm gamdl-downloader:gamdl-watch gamdl --version
+        run: docker run --rm gamdl-downloader:gamdl-watch gamdl-sync check-gamdl
 
       - name: Summarize
         id: summary
@@ -121,27 +137,29 @@ jobs:
         uses: actions/github-script@v9
         env:
           LATEST: ${{ needs.check.outputs.latest }}
+          NEWEST: ${{ needs.check.outputs.newest }}
           RECORDED: ${{ needs.check.outputs.recorded }}
           SMOKE_RESULT: ${{ needs.smoke-test.outputs.result }}
         with:
           script: |
             const title = "gamdl update watch";
-            const { LATEST, RECORDED, SMOKE_RESULT } = process.env;
+            const { LATEST, NEWEST, RECORDED, SMOKE_RESULT } = process.env;
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
 
             const smokeLine = SMOKE_RESULT === "success"
-              ? `The downloader image built and \`gamdl --version\` ran cleanly with \`GAMDL_VERSION=${LATEST}\` (smoke test passed).`
+              ? `The downloader image built with \`GAMDL_VERSION=${LATEST}\`, and gamdl has every option a download needs (smoke test passed).`
               : `The downloader image smoke test **failed** with \`GAMDL_VERSION=${LATEST}\` — see the [workflow run](${runUrl}) before adopting it.`;
 
             const body = [
-              "A newer `gamdl` release is available on PyPI.",
+              "A newer `gamdl` release that this project can use is available on PyPI.",
               "",
-              `- Latest on PyPI: \`${LATEST}\``,
+              `- Newest from 3.8 up to 4: \`${LATEST}\``,
+              `- Newest of all: \`${NEWEST}\` (from 4 on gamdl has another command line and cannot be used yet)`,
               `- Previously recorded in this repo: \`${RECORDED || "(none)"}\``,
               `- ${smokeLine}`,
               "",
-              "No action is needed to adopt it: images build against the current gamdl " +
-              "and running containers update themselves. If the smoke test above FAILED, " +
+              "No action is needed to adopt it: images build against the newest gamdl " +
+              "3.x and running containers update themselves. If the smoke test above FAILED, " +
               "pin the last good version with `GAMDL_VERSION` in `.env` and set " +
               "`AUTO_UPDATE_GAMDL=false` until it is sorted out.",
               "",

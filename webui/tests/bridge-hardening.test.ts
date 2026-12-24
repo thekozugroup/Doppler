@@ -1235,6 +1235,24 @@ test('requests are counted, and searches stop early enough to leave room for wri
 
 // --- YouTube session -------------------------------------------------------------
 
+test('a missing Google client is named, as signing in again does not help', async () => {
+  await storage.saveCredentials({
+    youtube: { accessToken: 'old', refreshToken: 'refresh', expiresAt: 1 },
+  })
+  const secret = process.env.GOOGLE_CLIENT_SECRET
+  delete process.env.GOOGLE_CLIENT_SECRET
+  try {
+    const log = answers()
+    await assert.rejects(
+      providers.refreshYoutube(),
+      /GOOGLE_CLIENT_SECRET is not set\. Set both in \.env, run docker compose up -d/,
+    )
+    assert.equal(log.calls.length, 0)
+  } finally {
+    process.env.GOOGLE_CLIENT_SECRET = secret
+  }
+})
+
 test('a revoked sign-in says to reconnect, not to try again later', async () => {
   await storage.saveCredentials({
     youtube: { accessToken: 'old', refreshToken: 'refresh', expiresAt: 1 },

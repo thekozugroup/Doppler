@@ -27,7 +27,8 @@ disk keeps matching the playlist in Apple Music. Built on
 - **Names survive.** Emoji, CJK, accents, `+`, `/`, `:` — the filename looks like
   the playlist, on every filesystem.
 - **Stays working.** gamdl and N_m3u8DL-RE update themselves inside the container,
-  and a bad upgrade rolls back on its own.
+  and a bad upgrade rolls back on its own. gamdl stays on 3.x: version 4 and later
+  no longer sign in with `cookies.txt` and cannot be used yet.
 
 ---
 
@@ -88,7 +89,8 @@ it cannot be used to take over the host.
 
 Most things are in the web UI under **Settings** and are written to
 `config/settings.json`. `.env` covers what has to be set before the containers
-start.
+start. After changing `.env`, run `docker compose up -d`: `docker compose
+restart` keeps the old values.
 
 Once anything has been saved under **Settings**, that file holds every setting
 of the downloader, and the web UI wins over `.env`: `FREQUENCY`,
@@ -123,8 +125,8 @@ nothing. Change them under **Settings**. The other variables are read from
 | `PUID` / `PGID` | *(empty)* | Run as this user so files are not owned by root. Empty keeps the old root behaviour. |
 | `TZ` | `UTC` | Timezone for log timestamps. `.env.example` sets `America/New_York`. |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. |
-| `GAMDL_VERSION` | *(empty)* | Build-time pin. Empty means current at build. |
-| `NM3U8DLRE_VERSION` | `pinned` | Build-time: `pinned`, `latest`, or a version number. |
+| `GAMDL_VERSION` | *(empty)* | Build-time pin, from 3.8 up to 4. Empty means the newest 3.x at build. |
+| `NM3U8DLRE_VERSION` | `pinned` | Build-time: `pinned`, `latest`, a version number, or `none` to build without it. |
 | `NM3U8DLRE_URL` | *(empty)* | Build-time: download N_m3u8DL-RE from this address instead of GitHub. `NM3U8DLRE_VERSION` is then not used. |
 
 ### Access without a sign-in
@@ -347,7 +349,7 @@ docker compose exec gamdl-downloader gamdl-sync doctor
 | Playlist file has fewer tracks than Apple shows | Some tracks are unavailable in your storefront | Expected. The playlist's page shows "N not available from Apple" |
 | Downloader keeps restarting | Look at the actual error | **Activity** tab, or `docker compose logs gamdl-downloader` |
 | UI loads but shows the notice "The downloader is not responding", and "Downloader offline" in the top bar | Downloader container is down | `docker compose ps`, then check its logs |
-| "This address is not one the web UI answers to" (HTTP 421) | No sign-in is set and the UI was opened under a host name it does not answer to | Add the host name to `WEBUI_ALLOWED_HOSTS`, or set `WEBUI_BASE_URL` to the address, then restart the web UI. See [Access without a sign-in](#access-without-a-sign-in) |
+| "This address is not one the web UI answers to" (HTTP 421) | No sign-in is set and the UI was opened under a host name it does not answer to | Add the host name to `WEBUI_ALLOWED_HOSTS`, or set `WEBUI_BASE_URL` to the address, then run `docker compose up -d`. See [Access without a sign-in](#access-without-a-sign-in) |
 | "Too many failed sign-in attempts" (HTTP 429) | 10 wrong tokens or passwords. All senders share one count unless `WEBUI_TRUST_PROXY=1` is set | Wait 60 seconds, then sign in. Until 10 minutes pass without a wrong one, each further wrong one starts another 60-second wait; a correct sign-in does not clear the count. A browser that is already signed in keeps working |
 | Build fails fetching N_m3u8DL-RE | Network blocks the GitHub **API** | Keep `NM3U8DLRE_VERSION=pinned` (the default) — it downloads a release directly and never calls the API |
 | Build fails fetching N_m3u8DL-RE | Network blocks github.com entirely | See [troubleshooting](docs/TROUBLESHOOTING.md#builds-behind-a-restricted-network) |
@@ -357,6 +359,15 @@ tab, which streams them live. Credentials are redacted before anything is
 written.
 
 ---
+
+## Updating
+
+```bash
+git pull && docker compose up -d --build
+```
+
+gamdl and N_m3u8DL-RE are kept current inside the running container, see
+**Settings → Updates**. The command above is for this project's own changes.
 
 ## Upgrading from v1
 
@@ -396,6 +407,7 @@ cd webui
 npm ci
 npm run typecheck
 npm test
+export CONFIG_DIR=../config   # else /config is used; the watcher needs the same
 npm run dev                   # http://localhost:3000
 npm run sync:watch            # separate terminal: hourly checks of synced playlists
 ```
@@ -404,6 +416,7 @@ The downloader's tests do not need gamdl installed, and none of them touch the
 network.
 
 Further reading: [architecture](docs/ARCHITECTURE.md) ·
+[playlist sync](docs/CROSS_PLATFORM_SYNC.md) ·
 [migration](docs/MIGRATION.md) · [troubleshooting](docs/TROUBLESHOOTING.md)
 
 ---

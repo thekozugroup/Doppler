@@ -113,8 +113,8 @@ export const VERSION_WORD = `${LIVE_ABROAD}|live|remix(?:ed|es)?|rmx|rework(?:ed
 // Calling two recordings the same by mistake is the worse error. Well-known
 // acts with such a name are listed in KNOWN_GUEST and are read as a name.
 // What an uploader adds can follow: "(feat. Guest Live 1999)", "(feat. Guest
-// Live, '99)", "(feat. Guest Live HD Remastered)", "(feat. Guest Remix by
-// Someone)". After a live note in another language anything can.
+// Live, '99)", "(feat. Guest Live HD Remastered)", "(feat. Guest Remix 2)",
+// "(feat. Guest Remix by Someone)". After a live note in another language anything can.
 const YEAR = `(?:19|20)\\d{2}|['’]\\d{2}`
 // Where a recording was made: "Live at …", "Acoustic @ …". The words of other
 // languages count only right after "live": "Live en …", "Live à …" (accents are
@@ -126,8 +126,8 @@ const LIVE_AT = `live(?:${PLACE}|\\s+(?:on|en|em|a|au|aux|sur|dans|nel|dal)\\s)`
  * "8d audio" as one word or as two, and a list of thirty such words then takes
  * minutes to give up on. The backreference makes the first reading final.
  */
-const once = (name: string, words: string) => `(?=(?<${name}>(?:${words})(?!\\w)\\.?))\\k<${name}>`
-const NOTE_LIST = `(?:[\\s,+&/–—-]+${once('next', `${VERSION_WORD}|${YEAR}|${NOTE_WORD}|performance|record(?:ing|ed)|tour|remaster(?:ed)?`)})*`
+const once = (name: string, words: string) => `(?=(?<${name}>(?:${words})(?!\\w)[.!]?))\\k<${name}>`
+const NOTE_LIST = `(?:[\\s,:+&/–—-]+${once('next', `${VERSION_WORD}|${YEAR}|\\d{1,2}|${NOTE_WORD}|performance|record(?:ing|ed)|tour|remaster(?:ed)?`)})*`
 const REST = '[^()\\[\\]]*?'
 const VERSION_TAIL = `(?:${once('first', VERSION_WORD)}${NOTE_LIST}(?:(?:${PLACE}|\\s+by\\s)${REST})?|covered\\s+by\\s${REST}|${LIVE_AT}${REST}|(?:${LIVE_ABROAD})\\s${REST})`
 // Well-known acts whose name ends in a version word. KNOWN_GUEST is the same
@@ -138,14 +138,14 @@ const KNOWN_GUEST = '(?:(?<=\\blittle)\\s+mix\\b|(?<=\\blil)\\s+flip\\b|\\s+take
 // The first word after "feat." is always part of the name: "(feat. Live)".
 const CREDIT_START = '(?:feat\\.?|ft\\.?|featuring)\\s+\\S+?'
 const BRACKET_CREDIT = new RegExp(
-  `\\b${CREDIT_START}.*?(?=(?!${KNOWN_GUEST})\\s+${VERSION_TAIL}\\s*$|$)`,
+  `\\b${CREDIT_START}.*?(?=(?!${KNOWN_GUEST})(?:\\s+|\\s*/\\s*)${VERSION_TAIL}\\s*$|$)`,
   'i',
 )
 // Outside brackets the credit also ends at the next bracket or dash, so the
 // "(Live)" in "Song feat. Guest (Live)" is kept.
 const BARE_END = '\\s[-–—]\\s|[(\\[]|$'
 const BARE_CREDIT = new RegExp(
-  `\\s${CREDIT_START}.*?(?=(?!${KNOWN_GUEST})\\s+${VERSION_TAIL}\\s*(?:${BARE_END})|${BARE_END})`,
+  `\\s${CREDIT_START}.*?(?=(?!${KNOWN_GUEST})(?:\\s+|\\s*/\\s*)${VERSION_TAIL}\\s*(?:${BARE_END})|${BARE_END})`,
   'i',
 )
 // "(with Justin Bieber)" may be a credit. "(w/ Guest)" is the same in short.
@@ -442,7 +442,13 @@ const LIVE_ABROAD_IN = new RegExp(
   `^(?:${LIVE_ABROAD})\\s+(?:(?:en|em|n[oa]s?|a|ai|al|all[aoe]|agli|aux?|d[aoei]s?|del|della|dal|dalla|desde|du|dans|sur|nel|nella|from|at|in)\\s+\\S|(?:all|nell|dall|dell|a|d|l)['’]\\S)`,
   'i',
 )
-const LIVE_AT_NOTE = new RegExp(`^(?:${LIVE_AT}|live${NOTE_LIST}${PLACE})\\s*\\S`, 'i')
+// "Live à Paris" is a note and "Live a Little" is a song. So "a" counts only
+// with its accent, which is read before the accents are taken off.
+const LIVE_AT_NOTE = new RegExp(
+  `^(?!live\\s+a\\s)(?:${LIVE_AT}|live${NOTE_LIST}${PLACE})\\s*\\S`,
+  'i',
+)
+const LIVE_A_NOTE = /^\s*live\s+à\s+\S/i
 const NOTE_QUALIFIER =
   /\b(radio|single|album|club|original|bonus|track|performance|record(?:ing|ed)|tour)\b/gi
 const NOTE_YEAR = new RegExp(`(?<!\\w)(?:${YEAR})(?!\\w)`, 'g')
@@ -454,6 +460,7 @@ const NOTE_YEAR = new RegExp(`(?<!\\w)(?:${YEAR})(?!\\w)`, 'g')
  */
 export function isVersionNote(text: string): boolean {
   const note = text.normalize('NFKD').replace(/\p{M}/gu, '').trim()
+  if (LIVE_A_NOTE.test(text.normalize('NFC'))) return true
   if (LIVE_AT_NOTE.test(note) || FROM_FILM.test(note)) return true
   if (LIVE_ABROAD_IN.test(note)) return true
   if (/^bonus\s+track$/i.test(note)) return true

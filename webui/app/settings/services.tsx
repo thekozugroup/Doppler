@@ -19,6 +19,7 @@ import { providerName, type Provider } from '@/lib/bridge/types'
 import { restoreLostFocus } from '@/lib/focus'
 import { formatCount } from '@/lib/format'
 import { notifyError, notifySuccess } from '@/lib/notify'
+import { downloadsMatter } from '@/lib/readiness'
 import { cn } from '@/lib/utils'
 
 /** Why connecting YouTube Music did not finish, by the code the sign-in callback sends. */
@@ -55,7 +56,6 @@ function Row({
   )
 }
 
-/** Whether the downloader is working and signed in. */
 /** Ends this browser's session. Shown only to a browser that signed in with the access token. */
 function SignOutRow() {
   const [pending, setPending] = React.useState(false)
@@ -89,8 +89,11 @@ function SignOutRow() {
   )
 }
 
+/** Whether the downloader is working and signed in. */
 export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
   const { data, error, unreachable } = useStatus()
+  const { snapshot } = useBridge()
+  const needed = downloadsMatter(data?.playlists.length ?? 0, snapshot?.pairs.length ?? 0)
   const running = data?.summary.running ?? 0
   return (
     <SettingGroup title="Status">
@@ -126,9 +129,21 @@ export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
           {data ? (
             <Row
               name="Apple Music sign-in for downloads"
-              tone={data.cookies.exists && !data.cookies.expired ? 'status-ok' : 'status-bad'}
+              tone={
+                data.cookies.exists && !data.cookies.expired
+                  ? 'status-ok'
+                  : needed
+                    ? 'status-bad'
+                    : ''
+              }
               state={
-                !data.cookies.exists ? 'Required' : data.cookies.expired ? 'Expired' : 'Signed in'
+                !data.cookies.exists
+                  ? needed
+                    ? 'Required'
+                    : 'Not set up · only needed for downloads'
+                  : data.cookies.expired
+                    ? 'Expired'
+                    : 'Signed in'
               }
             >
               <Button
@@ -239,6 +254,17 @@ export function ServicesGroup({
                 </Row>
               )
             })}
+            {/* The next step, until a first sync exists. */}
+            {snapshot.connections.apple &&
+            snapshot.connections.youtube &&
+            !snapshot.pairs.length ? (
+              <p className="form-help py-3.5">
+                Both services are connected.{' '}
+                <Link href="/?sync" className="text-link">
+                  Choose two playlists to sync
+                </Link>
+              </p>
+            ) : null}
           </>
         )}
       </SettingGroup>

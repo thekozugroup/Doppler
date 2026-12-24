@@ -12,6 +12,8 @@ import os
 import threading
 from pathlib import Path
 
+import pytest
+
 from gamdl_sync.state import (
     FileLock,
     NameCache,
@@ -138,26 +140,29 @@ def test_mark_finished_records_the_right_timestamp_field(tmp_path: Path):
     assert "lastDownloaded" in store.read()[URL]
 
 
-def test_reset_to_idle_forgets_removed_playlists(tmp_path: Path):
+def test_a_cycle_forgets_removed_playlists(tmp_path: Path):
     store = StatusStore(tmp_path / "status.json")
     store.update(URL, status="complete")
     store.update("https://music.apple.com/us/playlist/y/pl.u-BBBBBB222222", status="complete")
-    store.reset_to_idle([URL])
+    store.begin_cycle([URL])
     assert list(store.read()) == [URL]
 
 
-def test_reset_to_idle_does_not_interrupt_a_running_playlist(tmp_path: Path):
+@pytest.mark.parametrize("status", ["complete", "partial", "failed"])
+def test_a_cycle_keeps_the_last_result_until_the_download_starts(tmp_path: Path, status: str):
+    store = StatusStore(tmp_path / "status.json")
+    store.mark_finished(URL, status, song_count=42, error="Why.")
+    store.begin_cycle([URL])
+    entry = store.read()[URL]
+    assert (entry["status"], entry["songCount"], entry["lastError"]) == (status, 42, "Why.")
+
+
+def test_a_playlist_left_running_by_a_restart_is_idle_again(tmp_path: Path):
+    # Nothing runs when a cycle begins.
     store = StatusStore(tmp_path / "status.json")
     store.mark_running(URL)
-    store.reset_to_idle([URL])
-    assert store.read()[URL]["status"] == "running"
-
-
-def test_reset_to_idle_keeps_history_for_known_playlists(tmp_path: Path):
-    store = StatusStore(tmp_path / "status.json")
-    store.mark_finished(URL, "complete", song_count=42)
-    store.reset_to_idle([URL])
-    assert store.read()[URL]["songCount"] == 42
+    store.begin_cycle([URL, "https://music.apple.com/us/playlist/y/pl.u-BBBBBB222222"])
+    assert {entry["status"] for entry in store.read().values()} == {"idle"}
 
 
 def test_status_read_of_a_corrupt_file_is_empty(tmp_path: Path):

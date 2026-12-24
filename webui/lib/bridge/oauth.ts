@@ -22,7 +22,7 @@ export function oauthConfig(): {
     !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))
   )
     throw new Error(
-      'WEBUI_BASE_URL must use HTTPS, or HTTP on localhost for development. Change it in .env, then restart the web UI container.',
+      'WEBUI_BASE_URL must use HTTPS, or HTTP on localhost for development. Change it in .env, then run docker compose up -d.',
     )
   return {
     clientId,

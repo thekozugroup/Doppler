@@ -147,6 +147,22 @@ def test_a_cycle_for_one_playlist_does_not_put_off_the_others(loop):
     assert run.synced[3:5] == [(3, A), (3, B)]
 
 
+def test_a_request_for_a_playlist_that_is_not_listed_checks_nothing(loop):
+    run = loop([A, B])
+    run.thread.start()
+    run.until(2)
+    run.ask(D)
+    assert run.until(3, quiet=0.3) == [(1, A), (1, B)]
+
+
+def test_a_request_can_write_the_address_in_another_way(loop):
+    run = loop([A, B])
+    run.thread.start()
+    run.until(2)
+    run.ask(B.replace("/us/", "/de/") + "?l=en")
+    assert run.until(3)[2:] == [(2, B)]
+
+
 def test_cancel_still_ends_the_cycle(loop):
     run = loop([A, B, C])
     run.during[1] = lambda: run.daemon.control.emit(CANCEL)

@@ -141,7 +141,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ matrix.image }}" = "gamdl-downloader" ]; then
-            docker run --rm "${{ matrix.image }}:ci" gamdl --version
+            docker run --rm "${{ matrix.image }}:ci" gamdl-sync check-gamdl
             docker run --rm "${{ matrix.image }}:ci" ffmpeg -version | head -1
             # doctor exits non-zero without cookies, which is correct — we only
             # care that the daemon's own code paths import and run.

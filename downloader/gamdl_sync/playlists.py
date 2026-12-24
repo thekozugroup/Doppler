@@ -81,7 +81,8 @@ def is_playlist_url(url: str) -> bool:
 def load_playlist_urls(path: Path | str) -> list[str]:
     """Read the configured playlist URLs, in order, de-duplicated."""
     try:
-        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        # Some editors put a byte order mark first; it would join the first address.
+        text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
     except (OSError, FileNotFoundError):
         return []
 
@@ -106,7 +107,7 @@ def write_playlist_urls(path: Path | str, urls: list[str]) -> None:
     with FileLock(path):
         header: list[str] = []
         try:
-            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
                 if line.strip().startswith("#") or not line.strip():
                     header.append(line)
                 else:

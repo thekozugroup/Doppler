@@ -484,6 +484,8 @@ export function youtubeTrack(item: YouTubeItem, escaped = false): Track {
     artwork: youtubeArtwork(item),
   }
 }
+const NO_CLIENT =
+  'The YouTube Music sign-in could not be renewed, because GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is not set. Set both in .env, run docker compose up -d, then select Check now.'
 const SESSION_EXPIRED = 'The YouTube Music session expired. Disconnect and reconnect YouTube Music.'
 /**
  * A usable YouTube session, renewed when it is about to run out. `force`
@@ -494,8 +496,10 @@ export async function refreshYoutube(force = false): Promise<NonNullable<Credent
   const youtube = credentials.youtube
   if (!youtube) throw new Error('Connect YouTube Music first.')
   if (!force && youtube.expiresAt > Date.now() + 60_000) return youtube
-  if (!youtube.refreshToken || !process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET)
-    throw new Error(SESSION_EXPIRED)
+  if (!youtube.refreshToken) throw new Error(SESSION_EXPIRED)
+  // Signing in again does not help here: the watcher and the web UI each have
+  // their own environment, and this one has no Google client.
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) throw new Error(NO_CLIENT)
   const token = await requestJson<{ access_token: string; expires_in: number }>(
     'YouTube Music',
     'https://oauth2.googleapis.com/token',
