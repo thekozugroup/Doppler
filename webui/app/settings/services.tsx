@@ -105,7 +105,9 @@ export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
             name="Downloader"
             tone={
               error || !data?.downloader.alive
-                ? 'status-bad'
+                ? !error && needed === false
+                  ? ''
+                  : 'status-bad'
                 : running > 0
                   ? 'status-busy'
                   : 'status-ok'
@@ -116,7 +118,9 @@ export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
                   ? 'Web UI unreachable'
                   : 'Status unavailable'
                 : !data?.downloader.alive
-                  ? 'Offline'
+                  ? needed === false
+                    ? 'Not running · only needed for downloads'
+                    : 'Offline'
                   : running > 0
                     ? `Downloading ${formatCount(running, 'playlist')}`
                     : 'Ready'

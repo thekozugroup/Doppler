@@ -171,10 +171,12 @@ export interface EntryStatus {
   label: string
   /**
    * Whether the playlist is waiting for the person. True exactly when the
-   * tone is a warning or a failure: both are used only for something the
-   * person can act on, on this playlist's page.
+   * tone is a warning or a failure, or was before a check that now runs: both
+   * are used only for something the person can act on, on this playlist's page.
    */
   attention: boolean
+  /** Set when the status of a synced playlist is about its download, which has a section of its own. */
+  about?: 'download'
 }
 
 /** A download that is not running and has no result. One that was cut short by a restart has been downloaded before. */
@@ -196,6 +198,16 @@ export function entryStatus(
   now = Date.now(),
 ): EntryStatus {
   const { pair, plan, playlist } = entry
+  // A check that runs is always shown. The entry keeps its place in the list
+  // until the check has said something else.
+  if (pair && entry.checking) {
+    const { attention } = entryStatus({ ...entry, checking: undefined }, downloaderOffline, now)
+    const changes = !pair.error && !applyFailed(pair, plan) && waitingLabel(plan, now)
+    return changes
+      ? { tone: 'status-warn', label: `${changes} · checking…`, attention }
+      : { tone: 'status-busy', label: 'Checking…', attention }
+  }
+  const about = pair ? { about: 'download' as const } : {}
   if (pair?.error || applyFailed(pair || {}, plan))
     return {
       tone: 'status-bad',
@@ -203,7 +215,7 @@ export function entryStatus(
       attention: true,
     }
   if (playlist?.status === 'failed')
-    return { tone: 'status-bad', label: 'Last download failed', attention: true }
+    return { tone: 'status-bad', label: 'Last download failed', attention: true, ...about }
   // An apply is writing these changes now: nothing waits, and nothing is in sync yet.
   if (plan?.state === 'applying')
     return { tone: 'status-busy', label: APPLYING_LABEL, attention: false }
@@ -218,12 +230,15 @@ export function entryStatus(
           label: downloadingLabel(playlist),
           attention: false,
         }
-  // What the last check found is about to be replaced. What waits for the
-  // person, and what went wrong, is said above and stays until then.
-  if (pair && entry.checking) return { tone: 'status-busy', label: 'Checking…', attention: false }
   // Said before what is only a gap at Apple: these can be got another time.
   if (playlist?.status === 'partial' && playlist.lastError)
-    return { tone: 'status-warn', label: 'Some tracks failed', attention: true }
+    return {
+      tone: 'status-warn',
+      // Beside a sync, "tracks failed" could be read as a failed sync.
+      label: pair ? 'Some downloads failed' : 'Some tracks failed',
+      attention: true,
+      ...about,
+    }
   // The last check was made under other rules or options, so it no longer
   // says "in sync". Said before a download that lacks tracks: that stays so,
   // and this is over with the next check.

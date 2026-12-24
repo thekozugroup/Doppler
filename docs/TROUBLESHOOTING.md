@@ -55,9 +55,10 @@ this is usual for Lossless with a `cookies.txt` sign-in. Under **Settings** →
 **Fewer tracks than Apple shows.** Some tracks are not available in your
 storefront: the playlist's page shows "N not available from Apple". Or they failed
 to download: the page shows "Downloaded, some tracks failed" with the reason, and
-they are tried again at each check. The log names each one. Missing tracks are deliberately left out of
-the `.m3u8` so players do not show dead entries — turn that off with
-`prunePlaylistEntries: false` if you would rather keep them.
+they are tried again at each check. The log names each one. A track without a file is
+left out of the `.m3u8` so players do not show dead entries. With
+`prunePlaylistEntries: false` a line stays when its file is gone; tracks that
+Apple does not offer have no line in either case.
 
 **A track I removed upstream is still in the file.** It should not be — the file
 is rebuilt each cycle. If it persists, the cycle is failing before it gets that

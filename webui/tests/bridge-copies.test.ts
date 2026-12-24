@@ -664,7 +664,7 @@ test('the options of a sync are not changed while a check of it runs', async () 
   // The check holds the lock: the change is refused, not made under it.
   await assert.rejects(
     update((pair) => (pair.mode = 'add')),
-    /Another check or change is still running\. Try again in a moment\./,
+    /“.+” is being checked\. Try again when the check is finished\./,
   )
   from.onRead = undefined
   release()

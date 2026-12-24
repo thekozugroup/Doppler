@@ -88,6 +88,13 @@ export function checkStarted(id: string) {
   schedule()
 }
 
+/** Takes that back when nothing can be read after a check, so the page does not say it still runs. */
+export function checkEnded(id: string) {
+  if (state.snapshot?.checking !== id) return
+  lastText = ''
+  set({ ...state, snapshot: { ...state.snapshot, checking: undefined } })
+}
+
 /**
  * A read made by the loop or by a page that opens. One is on its way at a
  * time: a second call joins it, so two subscribers that mount together, or a

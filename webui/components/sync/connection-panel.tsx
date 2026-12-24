@@ -169,7 +169,7 @@ export function ConnectionPanel({
             {leave
               ? 'Disconnecting removes the saved sign-in from the config folder. Your playlists and syncs are not changed, but they cannot be checked until you connect again. To revoke access completely, also remove Gamdl in your account’s connected-apps settings.'
               : provider === 'apple'
-                ? 'Playlist access uses MusicKit and is separate from the downloader’s cookies. You need an Apple Developer account and an Apple Music subscription.'
+                ? 'Playlist access uses MusicKit and is separate from the downloader’s cookies. You need a paid Apple Developer Program membership and an Apple Music subscription.'
                 : 'Sign in with Google to read your YouTube Music playlists and apply the changes you approve.'}
           </DialogDescription>
         </DialogHeader>

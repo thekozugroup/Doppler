@@ -78,7 +78,8 @@ root by default, or `PUID`/`PGID` if set — because they all need write access.
 | `config.py` | `Settings`: defaults < environment < `settings.json`, re-read every cycle. |
 | `naming.py` | Pure functions turning an Apple title into a filename. No I/O. |
 | `m3u.py` | Parsing and regenerating playlist files. |
-| `gamdl_runner.py` | Building gamdl's argv, running it, parsing its output. |
+| `gamdl_runner.py` | Building gamdl's argv and running it. |
+| `gamdl_output.py` | Reading what happened to a playlist and its tracks from gamdl's output. |
 | `state.py` | Atomic JSON I/O, locking, the status store and name cache. |
 | `tagcache.py` | A cache of the tags read from downloaded files. |
 | `navidrome.py` | Asks Navidrome to rescan after playlists changed. |
@@ -130,9 +131,14 @@ So the daemon:
    `#EXTM3U`, `#PLAYLIST:<title>` and `#EXTINF` lines read from the audio tags.
 4. **Keeps what failed**: a track that failed this time gets the entry it had in
    the published file back, in its place, and the playlist is marked partial with
-   the reason. If gamdl gave up on the whole playlist and produced fewer tracks
+   the reason. gamdl writes a track's line before it downloads the track, so a line
+   whose file never came counts as failed too. If gamdl gave up on the whole playlist and produced fewer tracks
    than the file already on disk, or no file at all, the existing file is kept.
 5. **Replaces** the published `.m3u8` in one step.
+
+A playlist whose name or folder changed has its published file written under the
+new name at the start of the cycle, before anything is downloaded. A download that
+then fails, or a cycle for another playlist, leaves it complete.
 
 ### Naming
 
@@ -167,7 +173,7 @@ gamdl is held to `GAMDL_REQUIREMENT` (`gamdl_runner.py`, repeated in
 `pyproject.toml` and the `Dockerfile`), because gamdl 4 replaced its command line
 and no longer reads `cookies.txt`.
 
-gamdl ends with exit code 0 whatever happened, so its output decides
+gamdl ends with exit code 0 in nearly every case, so its output decides
 (`gamdl_output.py`). A playlist it could not read is logged as an error with
 "track 1" without a line that the track was started. The reason is only in the
 exception, so `--no-exceptions` is not passed; the traceback is left out of the
@@ -204,7 +210,7 @@ After a playlist is added with a download requested, the status is read once
 after 1.5s and then every 3s for 30s (`watchClosely` in
 `hooks/use-status.tsx`), so the card shows the download as soon as it starts. An
 answer that is the same as the last one causes no render. Sync state (`GET /api/bridge`) is polled every 15s on a page
-that shows it, every 60s otherwise, and not at all on a hidden tab; it is read
+that shows it (3s while a check runs), every 60s otherwise, and not at all on a hidden tab; it is read
 again when the tab is shown. When such a page opens and the last read is older
 than 15s, it is read at once. It is ETag'd as well.
 The log view uses Server-Sent Events, with polling as a fallback.

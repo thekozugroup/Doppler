@@ -178,6 +178,7 @@ const STATUS_OUT = obj(
     ),
     agents_may_make_changes: BOOLEAN,
     playlists: INTEGER,
+    check_running_for: OR_NULL('string'),
     issues: LIST(
       part(
         {
@@ -203,6 +204,7 @@ const STATUS_OUT = obj(
     'youtube_music_requests_today',
     'agents_may_make_changes',
     'playlists',
+    'check_running_for',
     'issues',
   ],
 )
@@ -218,6 +220,7 @@ const PLAYLISTS_OUT = obj(
           downloaded: BOOLEAN,
           tracks: OR_NULL('integer'),
           status: STRING,
+          check_running: BOOLEAN,
           needs_attention: BOOLEAN,
           last_checked: OR_NULL('string'),
         },
@@ -403,7 +406,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'get_status',
     title: 'System status',
     description:
-      'Whether the downloader is running, whether each sign-in is valid and when it expires (`days_left` is the whole days left, rounded down, and null when the sign-in has expired or gives no date), and a list of every issue: failed downloads, failed checks, expired sign-ins, and playlists with tracks waiting for a decision. Each issue says who can act on it (`agent` or `user`) and what to do next.',
+      'Whether the downloader is running, whether each sign-in is valid and when it expires (`days_left`: rounded down, and null when the sign-in has expired or gives no date), which sync is being checked now (`check_running_for`, a pair_id), and every issue: failed downloads, failed checks, expired sign-ins, and playlists with tracks waiting for a decision. Each issue says who can act on it (`agent` or `user`) and what to do next.',
     inputSchema: obj({}),
     outputSchema: STATUS_OUT,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -412,7 +415,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'list_playlists',
     title: 'List playlists',
     description:
-      'Every playlist with its status, as `{ playlists: [...] }`. A synced playlist has a pair_id; a downloaded one has a url; one that is both has both. `synced` names the service copied from, then the service copied to. A status such as “7 changes, 5 need a decision” counts as get_status does: changes = additions + removals + problem tracks; decisions = undecided additions + problem tracks. With problem tracks only, it reads “2 problem tracks need a decision”. Removals the person has to make in Apple Music are counted after the changes (“and 2 removals for the person to make in Apple Music”).',
+      'Every playlist with its status, as `{ playlists: [...] }`. A synced playlist has a pair_id, a downloaded one a url. `synced` names the service copied from, then the service copied to. A status such as “7 changes, 5 need a decision” counts as get_status does: changes = additions + removals + problem tracks; decisions = undecided additions + problem tracks. With problem tracks only, it reads “2 problem tracks need a decision”. Removals the person has to make in Apple Music are counted after the changes (“and 2 removals for the person to make in Apple Music”).',
     inputSchema: obj({}),
     outputSchema: PLAYLISTS_OUT,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -431,7 +434,7 @@ export const TOOLS: ToolDefinition[] = [
       'position, on removals and problems, is the track’s place in its playlist, counted from 1.',
       'decisions lists the values decide accepts for that item; problems[].tools lists the tools to call for it. Both are empty when state is not `pending`: call check_sync first.',
       'can_apply is true when apply_changes would be accepted now: state is `pending`, the check is at most 30 minutes old, no addition needs a decision, and apply_changes has a change to make. When false, cannot_apply_because says why.',
-      'notes[] holds sentences about the whole plan, such as by-hand removals, removals held back, a decision model that could not be used, or the error of the last apply.',
+      'notes[] holds sentences about the whole plan, such as removals held back or the error of the last apply.',
       'problems[].searched is true once a search for replacements has run for it. While false, candidates[] may be empty only because none has run: call find_replacements.',
       'additions[].chosen_by_decision_model is true when the decision model, not the built-in checks, chose the matched recording, in place of one the library rules flag. A sync that applies automatically does not add such a recording on its own; point it out to the person before applying.',
       'verdict.kept_by_person is true when the person kept that recording although the library rules flag it; it needs no further decision.',
@@ -467,7 +470,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'check_downloads',
     title: 'Check downloads now',
     description:
-      'Asks the downloader to check one downloaded playlist (by url), or all of them, now. Use it to retry a failed download. The answer says when the downloader is not running; the request is then left for it. It also says when the Apple Music sign-in for downloads is missing or expired, because nothing downloads until the person renews it.',
+      'Asks the downloader to check one downloaded playlist (by url), or all of them. Use it to retry a failed download. The answer says when the downloader is not running; the request is then left for it. It also says when the Apple Music sign-in for downloads is missing or expired: nothing downloads without it.',
     inputSchema: obj({
       url: {
         type: 'string',
@@ -505,7 +508,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'search_recordings',
     title: 'Search for the recording to add',
-    description: `Searches the service copied to (copy_to_service) again for the recording a track to add should use, and adds the results to its candidates. Without query it runs a wider search for the track; with query it searches for those words. It changes no playlist and leaves the chosen recording as it is. A search costs what find_replacements says (100 units on YouTube Music), and counts as one of the hour’s searches only when it reaches the service. Returns the plan with a new plan_id. ${PLAN_SHAPE}`,
+    description: `Searches the service copied to (copy_to_service) again for the recording a track to add should use, and adds the results to its candidates. Without query it runs a wider search for the track; with query it searches for those words. It changes no playlist and leaves the chosen recording as it is. On YouTube Music it costs 100 units; it counts as one of the hour’s searches only when it reaches the service. Returns the plan with a new plan_id. ${PLAN_SHAPE}`,
     inputSchema: obj(
       {
         plan_id: PLAN_ID,
@@ -1076,7 +1079,17 @@ export async function callTool(
           agents_may_make_changes: mcp.writes,
           // One playlist that is both downloaded and synced is one entry, as in list_playlists.
           playlists: buildEntries(o.playlists, o.state.pairs, o.state.plans).length,
-          issues,
+          // Started by the person, by an agent or by the hourly check.
+          check_running_for: o.checking ?? null,
+          // Everything else about that sync is refused until its check is over.
+          issues: issues.map((issue) =>
+            o.checking && issue.pair_id === o.checking
+              ? {
+                  ...issue,
+                  next: `A check of this playlist is running. Call get_status again in a minute; when check_running_for is null: ${issue.next}`,
+                }
+              : issue,
+          ),
         })
       }
       case 'list_playlists': {
@@ -1094,6 +1107,7 @@ export async function callTool(
               tracks: entry.pair?.trackCount ?? entry.playlist?.songCount ?? null,
               // The same words get_status uses for the same plan.
               status: listStatus(entry, !o.alive),
+              ...(entry.checking && { check_running: true }),
               needs_attention: entryStatus(entry, !o.alive).attention,
               last_checked: entry.pair?.checkedAt ?? entry.playlist?.lastDownloaded ?? null,
             }),
@@ -1134,7 +1148,7 @@ export async function callTool(
           : lines
         return text(
           kept.slice(-count).join('\n') ||
-            (contains
+            (contains && lines.length > 0
               ? `None of the last ${lines.length} log lines contains that text. No tool reads older ones: the person finds them in config/logs on the machine.`
               : 'The downloader has not written a log yet.'),
         )

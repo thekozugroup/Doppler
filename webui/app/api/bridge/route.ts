@@ -90,7 +90,7 @@ export async function GET(request: Request) {
       readQuota(),
       runningCheck(),
     ])
-    // Polled every 15 seconds: answered with an ETag, so an unchanged state costs
+    // Polled every 15 seconds, and every 3 during a check: answered with an ETag, so an unchanged state costs
     // a 304 and no body, the constant `presets` list included.
     return jsonWithEtag(request, {
       ...state,

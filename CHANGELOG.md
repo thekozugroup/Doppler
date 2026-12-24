@@ -758,7 +758,9 @@
 
 - A check that is running is shown wherever the playlist is: on its card and on
   its page, also after the page was left or loaded again, and also when an agent
-  or the hourly watcher started it. Its buttons are held until the check ends.
+  or the hourly watcher started it. Its buttons are held until the check ends, and
+  the list of changes says why. A check of another playlist is named when it is in
+  the way.
   Before, the page offered **Check now**, which was then refused.
 - `/config/device.wvd` is no longer asked for. The file was never used. When
   Apple refuses tracks in the chosen quality, the playlist says so and names the
@@ -784,8 +786,20 @@
   an error code in these cases, and the playlist was shown as up to date.
 - When some tracks of a playlist fail to download, the playlist reads "Some
   tracks failed" with how many and why, and the ones that were downloaded before
-  stay in the playlist file, in their place. Before, the file lost them and the
-  playlist was shown as up to date.
+  stay in the playlist file, in their place, also after a folder pattern or the
+  tags of the files were changed. Before, the file lost them and the playlist was
+  shown as up to date.
+- A playlist that is renamed while its download fails, or is not part of the
+  check, keeps its playlist file under the new name. Before, the file was moved
+  to `.trash`, or replaced by one with only the tracks that went through.
+- `"truncate": 0` stays "no limit" when a setting is saved in the web UI. It
+  became a limit of 20 characters.
+- With quality Atmos, a track without an Atmos version is downloaded as AAC, as
+  documented. Lossless was tried first, which Apple usually refuses.
+- A full disk and missing permissions are named as the reason of a failed
+  download.
+- On the page of a synced playlist, a failed download is a link to the section
+  with its reason and **Check download now**.
 - "Not available from Apple" counts only tracks that Apple does not offer. A
   download that failed on this machine was counted as one of them, and tracks
   that Apple does not offer were not counted.
@@ -793,7 +807,7 @@
   there are, so the total is that of the last check.
 - The activity log has gamdl's reason for each failure, without the traceback.
 - A download that ends because the container is stopped is not shown as failed.
-- An odd or cut off answer from GitHub no longer makes the tool update start
+- An odd or cut off answer or archive from GitHub no longer makes the tool update start
   again at every check.
 - A check of one playlist leaves the status of the others as it is. They all
   read "Waiting for first download" until the next full check, and a failed

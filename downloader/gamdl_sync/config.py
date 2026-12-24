@@ -42,7 +42,8 @@ SONG_CODEC_PRIORITIES: dict[str, str] = {
     "aac": "aac,aac-web",
     "aac-he": "aac-he,aac-he-web,aac-web",
     "alac": "alac,aac,aac-web",
-    "atmos": "atmos,alac,aac,aac-web",
+    # Not lossless in between: Apple lists it and then refuses it to this sign-in.
+    "atmos": "atmos,aac,aac-web",
 }
 
 # gamdl only ever produces m4a from Apple Music, so the old `fileFormat` and

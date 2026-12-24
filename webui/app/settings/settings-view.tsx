@@ -443,8 +443,8 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
           label="Quality"
           description={
             <>
-              A track that is not offered as Lossless or Atmos is downloaded as AAC. If tracks go
-              missing, choose AAC.
+              A track that Apple does not offer as Lossless or Atmos is downloaded as AAC. One that
+              Apple offers and then refuses fails: AAC is the most reliable.
             </>
           }
         >
@@ -597,8 +597,8 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
 
         <SettingSwitch
           error={errors.prunePlaylistEntries}
-          label="Remove missing tracks from playlist files"
-          description={<>Missing means a track that could not be downloaded.</>}
+          label="Leave out tracks without a file"
+          description={<>Playlist files then list only tracks that are in the library.</>}
           checked={settings.prunePlaylistEntries}
           onChange={(value) => update('prunePlaylistEntries', value)}
         />

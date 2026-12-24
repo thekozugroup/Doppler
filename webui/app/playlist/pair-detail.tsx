@@ -28,7 +28,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNow } from '@/components/use-now'
-import { checkStarted, refreshBridge } from '@/hooks/use-bridge'
+import { checkEnded, checkStarted, refreshBridge } from '@/hooks/use-bridge'
 import { ApiError, actionError, errorMessage, notKnown, outcomeUnknown } from '@/lib/api'
 import { releaseLine } from '@/lib/bridge/era'
 import { applyFailed } from '@/lib/bridge/outcome'
@@ -99,8 +99,8 @@ const REMEMBERED = {
   gone: 'Your decision is remembered, so the track is not listed again.',
 }
 
-/** The number of changes, as a link to them. It leaves with the last change, so it hands its focus to the status that takes its place. */
-function WaitingLink({ children }: { children: React.ReactNode }) {
+/** A status that is explained further down the page, as a link to that place. When it leaves it hands its focus to the status that takes its place. */
+function StatusLink({ href, children }: { href: string; children: React.ReactNode }) {
   const link = React.useRef<HTMLAnchorElement>(null)
   React.useLayoutEffect(() => {
     const mine = link.current
@@ -113,7 +113,7 @@ function WaitingLink({ children }: { children: React.ReactNode }) {
     }
   }, [])
   return (
-    <a ref={link} href="#decisions" className="text-link">
+    <a ref={link} href={href} className="text-link">
       {children}
     </a>
   )
@@ -356,6 +356,7 @@ export function PairDetail({
       lost = unsure && err instanceof ApiError && err.status === 0
     } finally {
       const latest = await refreshBridge()
+      if (key === 'check' && !latest) checkEnded(pair.id)
       // Whether the server did it cannot be told yet, but this page can be read.
       if (unsure && latest && notKnown(what) !== what)
         failed = `${notKnown(what)} If so, this page shows it in a moment. If not, try again.`
@@ -666,7 +667,13 @@ export function PairDetail({
           ) : null}
         </p>
         <p id="sync-status" tabIndex={-1} className={cn('status mt-2 flex w-fit', status.tone)}>
-          {waiting ? <WaitingLink>{status.label}</WaitingLink> : status.label}
+          {waiting ? (
+            <StatusLink href="#decisions">{status.label}</StatusLink>
+          ) : status.about ? (
+            <StatusLink href="#download-title">{status.label}</StatusLink>
+          ) : (
+            status.label
+          )}
         </p>
         <p className="pair-facts tnum">
           {facts.join(' · ')}
@@ -700,7 +707,10 @@ export function PairDetail({
             ? pausing
               ? 'Pausing hourly checks…'
               : 'Resuming hourly checks…'
-            : ''}
+            : // The list of changes says it itself, when there is one.
+              elsewhere && !(plan && reviewing)
+              ? 'This playlist is being checked.'
+              : ''}
         </p>
         {storedError ? (
           // While a check runs this is the reason of the last one. When it fails

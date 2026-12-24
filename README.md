@@ -237,7 +237,7 @@ a restart.
 | `truncate` | none | Longest file or folder name, 20 to 255 characters. `0` or `null` is no limit. |
 | `language` | `en-US` | Language of the tags, as Apple Music names it. |
 | `coverFormat` / `coverSize` | `jpg` / `1200` | Cover art: `jpg`, `png` or `raw`, and its width in pixels. |
-| `prunePlaylistEntries` | `true` | Leave undownloadable tracks out of the `.m3u8`. |
+| `prunePlaylistEntries` | `true` | Leave a track out of the `.m3u8` when its file is not in the library. `false` keeps the line. Tracks that Apple does not offer are never listed: gamdl names no file for them. |
 | `safeFilenames` | `false` | ASCII-only filenames. |
 | `concurrency` | `1` | Playlists synced in parallel. |
 | `autoUpdate` / `autoUpdateGamdl` / `autoUpdateInterval` | `true` / `true` / `86400` | Self-update behaviour. |
@@ -336,8 +336,9 @@ which macOS and Windows treat as the same file — the second gets a short
 
 **Staying current.** The file is rebuilt from scratch each cycle rather than
 patched, so a track removed from the playlist upstream is removed locally too.
-Tracks that could not be downloaded are left out (see `prunePlaylistEntries`) and
-counted in the UI, so players never show dead entries. A playlist file no longer
+A track without a file is left out (see `prunePlaylistEntries`) and counted in the
+UI, so players never show dead entries. A track that was downloaded before and
+fails now keeps its line. A playlist file no longer
 claimed by any configured URL is moved to a `.trash` folder rather than deleted.
 
 **Overriding a name.** When Apple's stored title is wrong, or two playlists
@@ -366,9 +367,9 @@ docker compose exec gamdl-downloader gamdl-sync doctor
 | --- | --- | --- |
 | Nothing downloads, UI shows "Not signed in" | No cookie file | Upload `cookies.txt` under **Settings → Apple Music sign-in** |
 | Downloads stopped after working for weeks | Cookies expired | Re-export and upload. The UI warns a week ahead |
-| "Apple refused the request (403)" | Wrong storefront, or no active subscription | Check the account has Apple Music, and that the playlist is visible to it |
+| "Apple refused the request (403)" | Cookies no longer valid, no active subscription, or another storefront | Upload a fresh `cookies.txt` first. If it stays, check the account has Apple Music, and that the playlist is visible to it |
 | Files owned by `root` on the host | Container runs as root by default | Set `PUID`/`PGID` in `.env` and recreate |
-| Playlist file has fewer tracks than Apple shows | Some tracks are unavailable in your storefront | Expected. The playlist's page shows "N not available from Apple" |
+| Playlist file has fewer tracks than Apple shows | Some tracks are unavailable in your storefront, or failed to download | "N not available from Apple" on the playlist's page is expected. "Some tracks failed" comes with the reason and what to do; they are tried again at each check |
 | Downloader keeps restarting | Look at the actual error | **Activity** tab, or `docker compose logs gamdl-downloader` |
 | UI loads but shows the notice "The downloader is not responding", and "Downloader offline" in the top bar | Downloader container is down | `docker compose ps`, then check its logs |
 | "This address is not one the web UI answers to" (HTTP 421) | No sign-in is set and the UI was opened under a host name it does not answer to | Add the host name to `WEBUI_ALLOWED_HOSTS`, or set `WEBUI_BASE_URL` to the address, then run `docker compose up -d`. See [Access without a sign-in](#access-without-a-sign-in) |
