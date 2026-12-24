@@ -9,7 +9,8 @@ import { chooseMatch, fingerprint, normalize, sameTrack } from '../lib/bridge/ma
 
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gamdl-bridge-'))
 process.env.CONFIG_DIR = directory
-const { buildPlan, previewPair, applyPlan, resolveMatch } = await import('../lib/bridge/engine.ts')
+const { buildPlan, previewPair, applyPlan, resolveMatch, compare } =
+  await import('../lib/bridge/engine.ts')
 const { readState, saveState, locked, saveCredentials } = await import('../lib/bridge/storage.ts')
 after(async () => {
   await fs.rm(directory, { recursive: true, force: true })
@@ -194,4 +195,41 @@ test('fingerprints detect reordering and playlist entry replacement', () => {
     fingerprint([{ ...track('a'), entryId: 'old' }]),
     fingerprint([{ ...track('a'), entryId: 'new' }]),
   )
+})
+
+test('titles with "with" are compared by the artists of both tracks', () => {
+  const same = (left: [string, string], right: [string, string]) => {
+    const [a, b] = [left, right].map(([title, artist], at) => ({ id: `${at}`, title, artist }))
+    assert.equal(sameTrack(a, b), sameTrack(b, a))
+    return sameTrack(a, b)
+  }
+  // The same titles in turn: what is kept of a title does not hold for other artists.
+  for (let turn = 0; turn < 2; turn++) {
+    assert.equal(same(['Song (with Guest)', 'Main'], ['Song', 'Main, Guest']), true)
+    assert.equal(same(['Song (with Guest)', 'Main'], ['Song', 'Main']), false)
+    assert.equal(same(['Song w/ Guest', 'Main'], ['Song (feat. Guest)', 'Main']), true)
+    assert.equal(same(['Song w/ Guest', 'Main'], ['Song', 'Main']), false)
+    assert.equal(same(['Song \uff08\uff57ith Guest\uff09', 'Main'], ['Song', 'Main & Guest']), true)
+    assert.equal(
+      same(['Rock & Roll (with Guest)', 'Main & Guest'], ['Rock and Roll', 'Main']),
+      true,
+    )
+    assert.equal(same(['Canción', 'Main'], ['Cancion', 'Main']), true)
+  }
+})
+
+test('two large playlists with many missing tracks are compared quickly', () => {
+  // One comparison holds up every other request, and each decision makes one.
+  const kinds = ['Song', 'Canción', 'Song (feat. Guest)']
+  const source = Array.from({ length: 2000 }, (_, at) => ({
+    id: `s${at}`,
+    title: `${at % 20 ? kinds[at % kinds.length] : 'Song with You'} ${at}`,
+    artist: `Artist ${at}`,
+  }))
+  const destination = source.slice(1000).map((item, at) => ({ ...item, id: `d${at}` }))
+  const memory = { source, destination, links: {}, verdicts: {} }
+  const started = performance.now()
+  assert.equal(compare(memory).rows.length, 2000)
+  // It took 6 s when the titles were read again for every pair, and takes 0.1 s.
+  assert.ok(performance.now() - started < 2000)
 })

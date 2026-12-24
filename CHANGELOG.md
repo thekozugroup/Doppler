@@ -4,6 +4,14 @@
 
 ### Changed
 
+- **Large playlists.** Checks and decisions on them are much faster. A check
+  of 2,000 tracks with 1,000 of them missing on the other service compared
+  titles for about 12 seconds, during which the web UI did not answer. It
+  now takes about 0.2 seconds.
+- **Late readings.** An old track that was replaced and removed, but that the
+  service still lists for a few minutes, is left out of the comparison.
+  Before, another copy of that recording could be listed for removal, and an
+  automatic sync could remove it.
 - **Review page, round 15.**
   - Why changes were not all applied is always shown under the button at the
     bottom of the changes, whoever applied them. Before, a failure stored with
