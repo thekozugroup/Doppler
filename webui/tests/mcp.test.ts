@@ -455,6 +455,10 @@ test('messages name tools, not buttons of the web UI', () => {
     'Wait a few minutes, then call check_sync. Call check_sync again later.',
   )
   assert.equal(
+    forAgent('Remove the old track yourself in YouTube Music, then select Check now.'),
+    'Ask the person to remove the old track in YouTube Music, then call check_sync. It is not listed again: tell the person now.',
+  )
+  assert.equal(
     forAgent('That sync no longer exists. Reload the page.'),
     'That sync no longer exists. Call list_playlists.',
   )

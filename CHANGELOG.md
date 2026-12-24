@@ -848,6 +848,8 @@
   for words.
 - A replacement whose old entry could not be removed says so. The next check no
   longer adds the new recording to the other playlist a second time.
+- A replacement that a waiting track asks for is not added a second time while
+  the service does not list it yet.
 - A withdrawn recording leaves every list of its service, not only the one of the
   track it was chosen for.
 - "Learn to Live" and "Long Live" are not read as live albums.

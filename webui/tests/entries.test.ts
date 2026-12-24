@@ -602,6 +602,7 @@ test('a search says what it brought', () => {
   // One that made room for a new one does not count.
   assert.equal(said(['a', 'b'], ['c', 'a']), '1 recording was added to the list.')
   assert.equal(said(['a'], ['b', 'c', 'a']), '2 recordings were added to the list.')
+  assert.equal(said(['a'], ['b', 'a'], 'zzz'), '1 recording for “zzz” was added to the list.')
   // The search can settle which one is meant.
   const target = { id: 'a', title: 'Song', artist: 'A', album: 'First' }
   const settled = searchOutcome(list('a', 'b'), { ...list('a', 'b'), target }, 'zzz')

@@ -149,8 +149,16 @@ function RowSearch({
   }
   if (!open)
     return (
-      <Button ref={opener} size="sm" variant="ghost" busy={busy} onClick={() => setOpen(true)}>
-        Search
+      <Button
+        ref={opener}
+        size="sm"
+        variant="ghost"
+        busy={busy}
+        // Closing the field does not stop a search.
+        pending={pending}
+        onClick={() => setOpen(true)}
+      >
+        {pending ? 'Searching…' : 'Search'}
         <For title={title} />
       </Button>
     )

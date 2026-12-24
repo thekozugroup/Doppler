@@ -709,6 +709,19 @@ export async function analyse(
     const choice = old.picked?.[track.id]
     return choice && !destinationTracks.some((entry) => entry.id === choice.id) ? choice : undefined
   }
+  /**
+   * The recording that replaced an entry nobody was the counterpart of, is not
+   * listed yet, and is what `match` waits for. The first track it fits takes
+   * it, as it will once it is listed; an addition would be a second copy.
+   */
+  const onItsWay = (match: Match) =>
+    match.candidates.find(
+      (track) =>
+        unlisted.some((item) => item.side === 'destination' && item.by === track.id) &&
+        !wanted.some((other) => links[other.id] === track.id) &&
+        (track.id === match.target?.id ||
+          align([match.source], [track], {}, [], new Set()).own[0] === 0),
+    )
   // Tracks that share an entry, or whose replacement is not listed yet, are
   // there as well.
   let unchanged = taken.size
@@ -766,12 +779,16 @@ export async function analyse(
       delete match.reason
     }
     const at = match.target ? spare(match.target.id) : -1
+    const coming = onItsWay(match)
     if (at >= 0) {
       // The recording is already there, under a name the comparison did not
       // recognise. It is this track's own entry from now on.
       links[track.id] = match.target!.id
       shared.delete(track.id)
       taken.add(at)
+      unchanged++
+    } else if (coming) {
+      links[track.id] = coming.id
       unchanged++
     } else {
       additions.push(match)
@@ -1628,10 +1645,11 @@ export async function repairIssue(
         await rememberReplacement(pair, issue, position, old, target, true, existing?.at).catch(
           () => {},
         )
+        const named = reason.includes('Check now')
         const next =
-          issue.side === 'source'
-            ? ` Remove the old track yourself in ${providerName(service)}.`
-            : reason.includes('Check now')
+          issue.side === 'source' && !notFound(error)
+            ? ` Remove the old track yourself in ${providerName(service)}${named ? '' : ', then select Check now'}.`
+            : named
               ? ''
               : ' Select Check now to see the remaining changes.'
         message = `The new recording ${existing ? 'is already in the playlist' : 'was added'}, but “${name || 'the old track'}” could not be removed. ${reason}${next}`
