@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 
 import { Check, Upload } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
+import { TryAgain } from '@/components/try-again'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -21,7 +22,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { refreshStatus, useStatus } from '@/hooks/use-status'
 import { api, type CookieState, errorMessage, actionError } from '@/lib/api'
-import { focusContent, restoreLostFocus } from '@/lib/focus'
+import { focusContent } from '@/lib/focus'
 import { COOKIES_EXPIRING_DAYS, formatRelativeInline } from '@/lib/format'
 import { waitingFor } from '@/lib/readiness'
 import { cn } from '@/lib/utils'
@@ -154,13 +155,7 @@ export function AccountPage() {
             <p className="form-help mt-1">
               <Reason>{loadError}</Reason>
             </p>
-            <Button
-              variant="secondary"
-              className="mt-3"
-              onClick={() => void load().then(restoreLostFocus)}
-            >
-              Try again
-            </Button>
+            <TryAgain className="mt-3" load={load} />
           </div>
         ) : !state ? (
           <Skeleton className="h-12" />

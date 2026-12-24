@@ -175,7 +175,8 @@ function useComparison(pairId: string, stamp: string, saved: string[]) {
     setLoading(true)
     try {
       const started = takeEarly(pairId)
-      let result = await (started ?? readComparison(pairId))
+      // One that failed was asked for while the web UI could not answer.
+      let result = await (started?.catch(() => readComparison(pairId)) ?? readComparison(pairId))
       // The early read was asked for apart from the sync state. A check saved
       // between the two leaves it one check behind, so it is read once more.
       const expected = savedNow.current
@@ -433,9 +434,7 @@ export function PairDetail({
         checkStarted(pair.id)
         const result = await action<Plan>('preview', { id: pair.id })
         const found = waitingLabel(result)
-        notifySuccess(
-          found ? `${found}.` : 'The same on both services. Nothing to add, remove or decide.',
-        )
+        notifySuccess(found ? `${found}.` : 'Checked. Nothing to add, remove or decide.')
       },
       'The check did not finish.',
       at,
@@ -825,16 +824,24 @@ export function PairDetail({
                 'apply',
                 async () => {
                   applyStarted(plan.id)
-                  const result = await action<{ added: number; removed: number }>('apply', {
-                    id: plan.id,
-                  })
+                  const result = await action<{ added: number; removed: number; missed?: string }>(
+                    'apply',
+                    {
+                      id: plan.id,
+                    },
+                  )
                   // Focus is given when the state has been read again (see
                   // the effect above): what is left decides where it goes.
                   applied.current = true
                   applying.current = null
-                  notifySuccess(
-                    `${changedText(result.added, result.removed)}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
-                  )
+                  if (result.missed)
+                    notifyError(
+                      `${result.added ? `${changedText(result.added, result.removed)}. ` : ''}${result.missed}`,
+                    )
+                  else
+                    notifySuccess(
+                      `${changedText(result.added, result.removed)}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
+                    )
                 },
                 'The changes were not applied.',
                 'review',

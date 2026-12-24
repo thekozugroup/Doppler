@@ -144,7 +144,8 @@ function cleanMemory(saved: unknown): Memory {
       ? Object.fromEntries(Object.entries(value as Record<string, T>).filter(([, it]) => fits(it)))
       : {}
   const isTrack = (item: unknown): item is Track =>
-    Boolean(item) && typeof (item as Track).id === 'string'
+    Boolean(item) &&
+    (['id', 'title', 'artist'] as const).every((key) => typeof (item as Track)[key] === 'string')
   const tracks = (value: unknown) => (Array.isArray(value) ? value.filter(isTrack) : [])
   const read = record<unknown>(saved, () => true) as Partial<Memory>
   const memory: Memory = {

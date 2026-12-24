@@ -11,6 +11,7 @@ import { RowError } from '@/components/row-error'
 import { SetupNotice } from '@/components/setup-notice'
 import { PairForm } from '@/components/sync/pair-form'
 import { ServicesLink } from '@/components/sync/services-link'
+import { TryAgain } from '@/components/try-again'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -27,7 +28,6 @@ import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
 import { actionError, api, whileRetrying } from '@/lib/api'
 import { attentionCount, buildEntries, entryStatus } from '@/lib/entries'
-import { restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatEvery } from '@/lib/format'
 import { arrived } from '@/lib/morph'
 import { notifyError } from '@/lib/notify'
@@ -304,12 +304,7 @@ export function PlaylistsPage() {
           <div className="empty-state" role="alert">
             <p className="empty-title">Your playlists could not be loaded</p>
             <p>{failed[0]}</p>
-            <Button
-              variant="secondary"
-              onClick={() => void Promise.all([refresh(), refreshBridge()]).then(restoreLostFocus)}
-            >
-              Try again
-            </Button>
+            <TryAgain load={() => Promise.all([refresh(), refreshBridge()])} />
           </div>
         ) : entries.length === 0 ? (
           <div className="empty-state">

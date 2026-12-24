@@ -6,12 +6,11 @@ import { useRouter, useSearchParams } from 'next/navigation'
 
 import { Artwork } from '@/components/artwork'
 import { NavArrowLeft } from '@/components/icons'
-import { Button } from '@/components/ui/button'
+import { TryAgain } from '@/components/try-again'
 import { Skeleton } from '@/components/ui/skeleton'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
 import { buildEntries, findEntry } from '@/lib/entries'
-import { restoreLostFocus } from '@/lib/focus'
 import { arrived, morphTo } from '@/lib/morph'
 import { DownloadDetail } from './download-detail'
 import { PairDetail, startComparison } from './pair-detail'
@@ -131,14 +130,7 @@ export function PlaylistPage() {
         <div className="empty-state" role="alert">
           <h1 className="empty-title">This playlist could not be loaded</h1>
           <p>{failed}</p>
-          <Button
-            variant="secondary"
-            onClick={() =>
-              void Promise.all([refreshBridge(), status.refresh()]).then(restoreLostFocus)
-            }
-          >
-            Try again
-          </Button>
+          <TryAgain load={() => Promise.all([refreshBridge(), status.refresh()])} />
         </div>
       ) : (
         <div className="empty-state">

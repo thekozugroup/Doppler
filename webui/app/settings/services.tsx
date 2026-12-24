@@ -11,6 +11,7 @@ import { SettingGroup, SettingSwitch } from '@/components/setting-row'
 import { ConnectionPanel } from '@/components/sync/connection-panel'
 import { RulesPanel } from '@/components/sync/rules-panel'
 import { VerifierPanel } from '@/components/sync/verifier-panel'
+import { TryAgain } from '@/components/try-again'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { refreshBridge, useBridge } from '@/hooks/use-bridge'
@@ -226,14 +227,7 @@ export function ServicesGroup({
         {!snapshot && error ? (
           <div role="alert" className="py-3.5">
             <p className="form-error">{error}</p>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="mt-3"
-              onClick={() => void refreshBridge().then(restoreLostFocus)}
-            >
-              Try again
-            </Button>
+            <TryAgain size="sm" className="mt-3" load={refreshBridge} />
           </div>
         ) : !snapshot ? (
           <Skeleton className="my-3 h-36" />
@@ -553,9 +547,7 @@ export function AgentsGroup({
           <p className="form-error">
             <Reason>{loadError}</Reason>
           </p>
-          <Button variant="secondary" size="sm" className="mt-3" onClick={() => void load()}>
-            Try again
-          </Button>
+          <TryAgain size="sm" className="mt-3" load={load} />
         </div>
       ) : !state ? (
         <Skeleton className="my-3 h-14" />

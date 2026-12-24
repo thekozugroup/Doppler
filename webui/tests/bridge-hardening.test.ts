@@ -22,7 +22,7 @@ const ai = await import('../lib/bridge/ai.ts')
 const { normalize } = await import('../lib/bridge/matching.ts')
 const { cleanRules, DEFAULT_RULES } = await import('../lib/bridge/rules.ts')
 const { parseAction } = await import('../lib/bridge/errors.ts')
-const { AppleProvider, YoutubeProvider, QuotaError } = providers
+const { AppleProvider, YoutubeProvider, QuotaError, ServiceError } = providers
 const { readState, saveState, readMemory, saveMemory, readQuota, spendQuota, locked } = storage
 
 const bridge = path.join(directory, 'bridge')
@@ -1985,6 +1985,95 @@ test('a chosen recording counts only while it can be used and is the latest choi
   )
 })
 
+/** A service that answers "not found" for the recordings in `gone`. */
+function withoutRecordings(service: Fake, gone: string[]) {
+  const tried: string[] = []
+  const add = service.add.bind(service)
+  service.add = async (id, target, position) => {
+    tried.push(target.id)
+    if (gone.includes(target.id))
+      throw new ServiceError('YouTube Music could not find that playlist or track.', 404)
+    await add(id, target, position)
+  }
+  return tried
+}
+
+test('a recording the service no longer has does not hold up the other tracks', async () => {
+  await save({ mode: 'mirror' })
+  const names = ['Alpha', 'Beta', 'Beta', 'Gamma']
+  const source = new Fake(names.map((name, at) => track(name, name, { entryId: `s${at}` })))
+  const destination = new Fake(
+    [track('old', 'Old song', { entryId: 'e1' })],
+    [track('yAlpha', 'Alpha'), track('yBeta', 'Beta'), track('yGamma', 'Gamma')],
+  )
+  const tried = withoutRecordings(destination, ['yBeta'])
+  const factory = factoryFor(source, destination)
+  const first = await engine.previewPair(pair.id, factory)
+  await engine.resolveMatch(first.id, 'Beta', 'yBeta')
+  const { plans } = await readState()
+  const result = await engine.applyPlan(plans[0].id, factory)
+  assert.deepEqual(tried, ['yAlpha', 'yBeta', 'yGamma'])
+  assert.deepEqual([result.added, result.removed, result.left], [2, 0, 3])
+  assert.match(result.missed!, /^“Beta” was not added, because YouTube Music no longer has/)
+  const state = await readState()
+  const [plan] = state.plans
+  assert.equal(plan.state, 'pending')
+  assert.deepEqual(
+    plan.additions.map((match) => [match.target, match.candidates.length, match.reason]),
+    Array(2).fill([undefined, 0, 'YouTube Music no longer has the recording “Beta”']),
+  )
+  // Nothing is removed while a track waits, and the reason is given.
+  assert.equal(plan.removals.length, 1)
+  assert.equal(
+    state.events[0].message,
+    `Added 2 tracks. ${result.missed} 1 removal waits until every track to add is decided, because a track to remove may be the recording one of them needs. 2 to decide.`,
+  )
+  assert.equal(state.pairs[0].error, undefined)
+  const memory = await readMemory(pair.id)
+  assert.deepEqual([memory.picked, memory.links.Beta], [undefined, undefined])
+  // The next check does not propose it again.
+  const next = await engine.previewPair(pair.id, factory)
+  assert.deepEqual(
+    next.additions.map((match) => match.target),
+    [undefined, undefined],
+  )
+})
+
+test('any other failure still stops an apply', async () => {
+  await save()
+  const destination = new Fake([], [track('yAlpha', 'Alpha'), track('yBeta', 'Beta')])
+  const factory = factoryFor(new Fake([track('a', 'Alpha'), track('b', 'Beta')]), destination)
+  let tried = 0
+  destination.add = async () => {
+    tried++
+    throw new ServiceError('YouTube Music refused access.', 403)
+  }
+  const plan = await engine.previewPair(pair.id, factory)
+  await assert.rejects(engine.applyPlan(plan.id, factory), /^Error: Stopped at the first change/)
+  assert.equal(tried, 1)
+})
+
+test('a chosen recording that was withdrawn does not block a sync', async () => {
+  for (const how of ['shown as withdrawn', 'gone without a reading']) {
+    const { source, destination, factory, plan } = await chosenByName('additions')
+    await engine.applyPlan(plan.id, factory)
+    await engine.runScheduled(pair.id, factory)
+    const tried = withoutRecordings(destination, ['live'])
+    if (how === 'shown as withdrawn') {
+      destination.records[1] = { ...destination.records[1], unavailable: true }
+      await engine.runScheduled(pair.id, factory)
+      assert.equal((await readMemory(pair.id)).picked, undefined)
+    }
+    destination.records.pop()
+    source.records.push(track('c', 'Gamma', { entryId: 's3' }))
+    destination.catalog.push(track('yc', 'Gamma'))
+    await engine.runScheduled(pair.id, factory)
+    await engine.runScheduled(pair.id, factory)
+    assert.deepEqual([...held(destination)].sort(), ['ya', 'yb', 'yc'], how)
+    assert.equal(tried.filter((id) => id === 'live').length, how === 'shown as withdrawn' ? 0 : 1)
+  }
+})
+
 test('a match the checks made is made anew when its entry is gone', async () => {
   await save({ auto: 'additions' })
   const destination = new Fake([], [track('old', 'Alpha')])
@@ -2087,6 +2176,7 @@ test('a damaged memory file never stops a check', async () => {
   for (const damage of [
     { source: null },
     { source: [null, 'x', { title: 'No id' }] },
+    { searches: { a: { at: new Date().toISOString(), candidates: [{ id: 'yb' }] } } },
     { links: null },
     { links: { a: 7 } },
     { verdicts: { 'source:a': null } },
