@@ -844,7 +844,8 @@
 - "Several recordings fit" is said only of recordings that pass as the track.
   Otherwise the row says that no clear match was found.
 - A search in a row says what it brought: nothing new, how many recordings, or
-  which one is now chosen. For a track without a known title it asks for words.
+  which one is now chosen or suggested. For a track without a known title it asks
+  for words. Other words sent while a search runs are searched for next.
 - A withdrawn recording leaves every list of its service, not only the one of the
   track it was chosen for.
 - "Learn to Live" and "Long Live" are not read as live albums.

@@ -258,6 +258,17 @@ export function checkFailure(error: string): { actor: 'agent' | 'user'; next: st
   return { actor: 'agent', next: 'Call check_sync for this synced playlist to try again.' }
 }
 
+/** The same for changes that failed to apply. The text can quote the names of tracks. */
+function applyFailure(error: string): { actor: 'agent' | 'user'; next: string } {
+  const reason = withoutNames(error)
+  return QUOTA.test(reason) || RECONNECT.test(reason) || AT_MACHINE.test(reason)
+    ? checkFailure(reason)
+    : {
+        actor: 'agent',
+        next: 'Call check_sync for this synced playlist to read both playlists again, then get_decisions.',
+      }
+}
+
 /**
  * For a plan that follows from a playlist that had tracks before and reads as
  * empty (see `Plan.emptied`). Empty where there is nothing to say.
@@ -391,10 +402,9 @@ export function findIssues(input: IssueInput): SystemIssue[] {
       issues.push({
         kind: 'sync_apply_failed',
         severity: 'error',
-        actor: 'agent',
+        ...applyFailure(plan?.error || ''),
         ...about,
         message: `Applying changes to “${pair.name}” failed: ${forAgent(plan?.error || '')}`,
-        next: 'Call check_sync for this synced playlist to read both playlists again, then get_decisions.',
       })
     else if (pair.error)
       issues.push({

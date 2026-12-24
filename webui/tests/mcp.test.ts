@@ -336,6 +336,23 @@ test('failures an agent can retry, and decisions it cannot make', () => {
   assert.deepEqual(kinds({ ...healthy, plans: [plan({ state: 'failed', error: 'Stopped.' })] }), [
     'sync_apply_failed/agent',
   ])
+  // A step that would fail again is not proposed; a track name is not the reason.
+  const applying = (error: string) => {
+    const [issue] = findIssues({ ...healthy, plans: [plan({ state: 'failed', error })] })
+    return `${issue.actor}: ${issue.next}`
+  }
+  assert.match(
+    applying('Stopped at the first change. YouTube Music has reached its daily request limit.'),
+    /^agent: Wait for the allowance to reset at midnight Pacific time/,
+  )
+  assert.match(
+    applying('Stopped at the first change. Your session expired. Reconnect it in Settings.'),
+    /^user: Ask the person to reconnect/,
+  )
+  assert.match(
+    applying('“Reconnect” was not added, because it is gone. Stopped at the next change.'),
+    /^agent: Call check_sync for this synced playlist to read both playlists again/,
+  )
 })
 
 test('a download that failed on the sign-in is for the person, not the agent', () => {
@@ -3516,9 +3533,12 @@ test('an agent is told which track an apply had to leave out', async () => {
   // Not where nothing can be searched for today, and not for one with candidates.
   const quiet = (extra: Partial<Plan>) =>
     describePlan(pair(), { ...plan, ...extra }).notes.join(' ')
-  assert.doesNotMatch(
-    quiet({ additions: [{ source: song1, candidates: [], reason: 'Not searched yet' }] }),
-    /search_recordings/,
+  const later = { source: song1, candidates: [], reason: 'Not searched yet' }
+  assert.doesNotMatch(quiet({ additions: [later] }), /search_recordings/)
+  assert.match(quiet({ additions: [later] }), /^1 of the .* was not searched for.* for it\.$/)
+  assert.match(
+    quiet({ additions: [later, later] }),
+    /^2 of the .* were not searched for.* for them\.$/,
   )
   const found = [{ source: song1, candidates: [{ ...song1, id: 'x' }] }]
   assert.doesNotMatch(quiet({ additions: found }), /search_recordings/)
