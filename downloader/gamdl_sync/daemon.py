@@ -282,11 +282,13 @@ class Daemon:
             # on /config or a transient volume error used to propagate out of
             # run() and end the daemon. Log it and try again next cycle.
             log.exception("cycle %d failed; retrying at the next interval", self.cycle)
+            known, cached = {}, {}
             # Nothing was downloaded for these, which would not be seen otherwise.
             with contextlib.suppress(Exception):
                 known = self.status.read()
                 cached = self.names.read()
-                for url in [url for url in targets if url in self._unfinished]:
+            for url in [url for url in targets if url in self._unfinished]:
+                with contextlib.suppress(Exception):
                     name = (known.get(url) or {}).get("name")
                     self._fail(url, name or resolve_playlist_title(url, name_cache=cached), exc)
 
@@ -367,9 +369,10 @@ class Daemon:
         )
         names = {url: name for url, name, _ in plan}
         for url, exc in stuck.items():
-            if url in target_set:
-                self._fail(url, names[url], exc)
-                self._unfinished.discard(url)
+            # Also one that is not part of this cycle: another one can name it as
+            # the reason why it failed.
+            self._fail(url, names[url], exc)
+            self._unfinished.discard(url)
 
         work = [item for item in plan if item[0] in target_set and item[0] not in stuck]
         if len(work) != len(plan):
@@ -420,7 +423,8 @@ class Daemon:
         searching the log for either finds it.
         """
         reason = " ".join(str(exc).split())
-        log.error("%s | Error: %s: %s", name, type(exc).__name__, reason)
+        kind = "" if isinstance(exc, _NameInUseError) else f"{type(exc).__name__}: "
+        log.error("%s | Error: %s%s", name, kind, reason)
         # The file that was there still is, so its number of tracks stays.
         self.status.mark_finished(url, "failed", name=name, error=_explain_exception(exc), **fields)
 
@@ -507,8 +511,11 @@ class Daemon:
 
         def publish(lines: list[str]) -> None:
             # The playlist name is on every line, so the log can be filtered by it.
+            # Errors keep their level: the reason of a failure must be in the log
+            # with LOG_LEVEL=ERROR as well.
             for line in lines:
-                log.info("gamdl | %s | %s", name, line)
+                level = logging.ERROR if _ERROR_LINE.match(line) else logging.INFO
+                log.log(level, "gamdl | %s | %s", name, line)
 
         def on_line(line: str) -> None:
             self._active_at = time.monotonic()
@@ -695,7 +702,10 @@ class Daemon:
             target = m3u_dir / f"{name}.m3u8"
             if not recorded or Path(recorded) == target:
                 continue
-            move = _Move(name, Path(recorded), target, m3u_dir / f".{name}.new")
+            # Its own, whatever the names: a cycle that stopped can have left the
+            # only copy of another playlist in one.
+            own = hashlib.sha1(url.encode()).hexdigest()[:8]
+            move = _Move(name, Path(recorded), target, m3u_dir / f".{name}.{own}.new")
             try:
                 if not move.old.is_file():
                     continue
@@ -977,6 +987,8 @@ def _is_one_of(path: Path, others: Iterable[Path]) -> bool:
 
     return any(same(other) for other in others)
 
+
+_ERROR_LINE = re.compile(r"\[(ERROR|CRITICAL) |Error: ")
 
 UNUSABLE_GAMDL = (
     "The installed gamdl cannot be used with this version. Turn on Update gamdl automatically "

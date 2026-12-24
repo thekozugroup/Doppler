@@ -1,11 +1,17 @@
 // Server-Sent Events tail of the downloader log so the UI can stop polling.
 // The stream stats the file once a second and only reads the bytes appended
-// since the last tick; log rotation (size shrink) restarts from the top.
+// since the last tick; a new file (log rotation) is read from its top.
 // Only whole lines are sent: a line still being written waits for its newline,
 // so the page never shows one line as two.
 //
-// With `?contains=` only lines with that text are sent: first those of the
-// whole log, in one `found` event that comes even when there are none.
+// - `found`: comes first and replaces what the page shows. The last lines of
+//   the log or, with `?contains=`, the lines of the whole log with that text.
+// - `log`: lines that came after that, only those with the text.
+// - `info`: why there is no log.
+//
+// The id of an event names the file and the place in it that was read. A page
+// that closed its stream passes the last one as `?after=`, and gets what it has
+// missed as `log` instead of everything again.
 import fsp from 'fs/promises'
 import { readWholeTail, wholeLines } from '@/lib/fsx'
 import { linesWith, LOG_HISTORY_LINES, LOG_MAX_LINES, WHOLE_LOG } from '@/lib/log'
@@ -20,18 +26,21 @@ const HEARTBEAT_MS = 15000
 // buffer an unbounded backlog.
 const MAX_CHUNK_BYTES = 256 * 1024
 
-function sseEvent(event: string, data: string): string {
+function sseEvent(event: string, data: string, id: string): string {
   const body = data
     .split('\n')
     .map((line) => `data: ${line}`)
     .join('\n')
-  return `event: ${event}\n${body}\n\n`
+  return `id: ${id}\nevent: ${event}\n${body}\n\n`
 }
 
 export async function GET(request: Request) {
   const encoder = new TextEncoder()
-  const contains = new URL(request.url).searchParams.get('contains') || ''
+  const query = new URL(request.url).searchParams
+  const contains = query.get('contains') || ''
+  const after = query.get('after')?.match(/^(\d+)-(\d+)$/)
   const search = (text: string) => linesWith(text.split('\n'), contains)
+  let file = 0
   let offset = 0
   let timer: ReturnType<typeof setTimeout> | null = null
   let lastBeat = Date.now()
@@ -39,21 +48,27 @@ export async function GET(request: Request) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (event: string, data: string) => {
-        controller.enqueue(encoder.encode(sseEvent(event, data)))
+        controller.enqueue(encoder.encode(sseEvent(event, data, `${file}-${offset}`)))
       }
 
-      const history = await readWholeTail(DOWNLOADER_LOG, contains ? WHOLE_LOG : LOG_HISTORY_LINES)
-      if (contains) {
-        offset = history?.end ?? 0
-        const found = history?.text ? search(history.text) : []
-        send('found', found.slice(-LOG_MAX_LINES).join('\n'))
-      } else if (history === null) {
-        send('info', `No log file at ${DOWNLOADER_LOG} yet. Waiting for the downloader to start.`)
+      const now = await fsp.stat(DOWNLOADER_LOG).catch(() => null)
+      const missed = now && after && Number(after[1]) === now.ino ? now.size - Number(after[2]) : -1
+      file = now?.ino ?? 0
+      if (missed >= 0 && missed <= MAX_CHUNK_BYTES) {
+        offset = Number(after![2])
       } else {
+        const history = await readWholeTail(
+          DOWNLOADER_LOG,
+          // One that comes back after a long time gets as much as the page holds.
+          contains ? WHOLE_LOG : after ? LOG_MAX_LINES : LOG_HISTORY_LINES,
+        )
         // A line still being written lies after `end`; the first tick that
-        // finds it whole sends it. An empty log sends nothing.
-        offset = history.end
-        if (history.text) send('log', history.text)
+        // finds it whole sends it.
+        offset = history?.end ?? 0
+        const lines = history?.text ? search(history.text) : []
+        send('found', lines.slice(-LOG_MAX_LINES).join('\n'))
+        if (history === null)
+          send('info', `No log file at ${DOWNLOADER_LOG} yet. Waiting for the downloader to start.`)
       }
 
       const tick = async () => {
@@ -64,7 +79,8 @@ export async function GET(request: Request) {
         try {
           const stat = await fsp.stat(DOWNLOADER_LOG).catch(() => null)
           if (stat) {
-            if (stat.size < offset) offset = 0
+            if (stat.size < offset || stat.ino !== file) offset = 0
+            file = stat.ino
             if (stat.size > offset) {
               const want = Math.min(stat.size - offset, MAX_CHUNK_BYTES)
               const handle = await fsp.open(DOWNLOADER_LOG, 'r')
@@ -104,7 +120,7 @@ export async function GET(request: Request) {
       }
 
       request.signal.addEventListener('abort', close)
-      timer = setTimeout(tick, POLL_MS)
+      await tick()
     },
     cancel() {
       if (timer) clearTimeout(timer)

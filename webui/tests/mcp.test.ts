@@ -174,6 +174,17 @@ test('sign-ins and the downloader are for the person to fix', () => {
   ])
 })
 
+test('the name of a playlist is not read as the reason of a failure', async () => {
+  const { downloadFailure } = await import('../lib/mcp/issues.ts')
+  for (const name of ['Cookies & Cream', '401', 'Disk is full'])
+    assert.match(
+      downloadFailure(
+        `The playlist file could not get its new name, because the file of “${name}” still has it. That playlist shows what is wrong.`,
+      ).next,
+      /Solve that one first/,
+    )
+})
+
 test('every sentence of the downloader is given to who can act on it', async () => {
   const source = (
     await fs.readFile(new URL('../../downloader/gamdl_sync/daemon.py', import.meta.url), 'utf8')

@@ -18,12 +18,26 @@ function clampLines(value: string | null): number {
   return Math.min(LOG_MAX_LINES, Math.max(MIN_LINES, Math.floor(parsed)))
 }
 
+/** The whole current log, for Download log. */
+async function wholeFile() {
+  const log = await readTextTail(DOWNLOADER_LOG, WHOLE_LOG)
+  if (log === null) return NextResponse.json({ error: 'There is no log yet.' }, { status: 404 })
+  return new NextResponse(`${log}\n`, {
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="gamdl-downloader.log"',
+      'Cache-Control': 'no-store',
+    },
+  })
+}
+
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams
   const lines = clampLines(query.get('lines'))
   // Looked for in the whole log, not in its last lines only.
   const contains = query.get('contains') || ''
   try {
+    if (query.has('file')) return await wholeFile()
     const tail = await readTextTail(DOWNLOADER_LOG, contains ? WHOLE_LOG : lines)
     if (tail === null) {
       return NextResponse.json({

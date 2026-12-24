@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+
+import { useTryAgain } from '@/components/use-try-again'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -29,7 +31,7 @@ import { refreshBridge, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
 import { actionError, api, errorMessage, request, type Playlist } from '@/lib/api'
 import { idleLabel, type Entry } from '@/lib/entries'
-import { formatCount, formatRelativeInline } from '@/lib/format'
+import { formatCount, formatRelativeInline, withoutNames } from '@/lib/format'
 import { notifySuccess } from '@/lib/notify'
 import { waitingFor } from '@/lib/readiness'
 import type { FileTrack } from '@/lib/store'
@@ -94,7 +96,7 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
   const showProgress = downloading && progress && progress.total > 0
   const missing = playlist.missingCount ?? 0
   const aboutSignIn = playlist.lastError
-    ? /cookie|sign-in|signed in/i.test(playlist.lastError)
+    ? /cookie|sign-in|signed in/i.test(withoutNames(playlist.lastError))
     : false
   const facts = showProgress
     ? [`${progress.current} of ${progress.total}`]
@@ -132,7 +134,7 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
               <Link href="/account" className="text-link">
                 Replace sign-in
               </Link>
-            ) : /\bSettings\b/.test(playlist.lastError) ? (
+            ) : /\bSettings\b/.test(withoutNames(playlist.lastError)) ? (
               <Link href="/settings" className="text-link">
                 Open Settings
               </Link>
@@ -205,6 +207,7 @@ function FileTracks({ playlist }: { playlist: Playlist }) {
       setLoading(false)
     }
   }, [playlist.url])
+  const again = useTryAgain(load, loading, error)
   // The file is rewritten by each download that finishes.
   React.useEffect(() => {
     void load()
@@ -217,13 +220,13 @@ function FileTracks({ playlist }: { playlist: Playlist }) {
   }))
   return (
     <section aria-labelledby="tracks-title">
-      <h2 id="tracks-title" className="section-title">
+      <h2 id="tracks-title" tabIndex={-1} className="section-title">
         Tracks
       </h2>
       {error ? (
         <div role="alert" className="space-y-3">
           <p className="form-error">{error}</p>
-          <Button variant="secondary" size="sm" pending={loading} onClick={() => void load()}>
+          <Button variant="secondary" size="sm" pending={loading} onClick={again}>
             {loading ? 'Loading…' : 'Try again'}
           </Button>
         </div>

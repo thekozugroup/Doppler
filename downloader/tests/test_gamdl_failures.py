@@ -1319,7 +1319,7 @@ def test_a_swap_that_fails_halfway_changes_nothing(daemon, tool, library, jazz, 
     write = module.atomic_write_text
 
     def refuse(path, *args, **options):
-        if Path(path).name == ".Rock.new":
+        if Path(path).name.startswith(".Rock."):
             raise OSError(28, "No space left on device")
         return write(path, *args, **options)
 
@@ -1593,8 +1593,8 @@ def test_a_chain_of_names_stays_whole_when_its_end_is_held(
     assert [status[url]["status"] for url in (ROCK, JAZZ)] == ["failed", "failed"]
     assert "still has it" not in status[ROCK]["lastError"]
     assert status[JAZZ]["lastError"] == NAME_IN_USE.format("New")
-    # Not part of this cycle, so what it says stays.
-    assert (status[POP]["status"], status[POP]["lastError"]) == ("complete", "")
+    # Not part of this cycle, but its file could not get its name either.
+    assert status[POP]["lastError"] == NAME_IN_USE.format("Rock")
 
 
 def test_a_chain_of_names_moves_as_one(daemon, tool, three):
@@ -1618,18 +1618,9 @@ def test_a_swap_of_names_that_stops_halfway_goes_on_in_the_next_cycle(
     songs, published, jazz, _ = three
     daemon.names.set_name(ROCK, "Jazz")
     daemon.names.set_name(JAZZ, "Rock")
-    replace, moved = Path.replace, []
-
-    def refuse(self, target):
-        if self.suffix == ".new":
-            if moved:
-                raise OSError(5, "Input/output error")
-            moved.append(target)
-        return replace(self, target)
-
     tool(replay("401"))
     with monkeypatch.context() as patch:
-        patch.setattr(Path, "replace", refuse)
+        stop_halfway(patch)
         daemon._run_cycle(daemon.settings, order)
     status = daemon.status.read()
     files = [Path(status[url]["playlistFile"]) for url in (ROCK, JAZZ)]
@@ -1637,6 +1628,55 @@ def test_a_swap_of_names_that_stops_halfway_goes_on_in_the_next_cycle(
     daemon._run_cycle(daemon.settings, order)
     assert (entries(jazz), entries(published)) == (songs, songs[:1])
     assert not list(published.parent.glob(".*.new"))
+
+
+def stop_halfway(patch, after: int = 1) -> None:
+    """So many files are put in place, no other."""
+    replace, moved = Path.replace, []
+
+    def refuse(self, target):
+        if self.suffix == ".new":
+            if len(moved) == after:
+                raise OSError(5, "Input/output error")
+            moved.append(target)
+        return replace(self, target)
+
+    patch.setattr(Path, "replace", refuse)
+
+
+@pytest.mark.parametrize("order", [[ROCK, JAZZ], [JAZZ, ROCK]])
+@pytest.mark.parametrize("then", ["again", "back"])
+def test_the_only_copy_of_a_list_outlives_what_comes_after(
+    daemon, tool, three, monkeypatch, order: list[str], then: str
+):
+    songs, published, jazz, _ = three
+    daemon.names.set_name(ROCK, "Jazz")
+    daemon.names.set_name(JAZZ, "Rock")
+    tool(replay("401"))
+    with monkeypatch.context() as patch:
+        stop_halfway(patch)
+        daemon._run_cycle(daemon.settings, order)
+    if then == "back":
+        daemon.names.set_name(ROCK, "Rock")
+        daemon.names.set_name(JAZZ, "Jazz")
+    else:
+        with monkeypatch.context() as patch:
+            stop_halfway(patch, after=0)
+            daemon._run_cycle(daemon.settings, order)
+    daemon._run_cycle(daemon.settings, order)
+    files = (published, jazz) if then == "back" else (jazz, published)
+    assert [entries(file) for file in files] == [songs, songs[:1]]
+    assert not list(published.parent.glob(".*.new"))
+
+
+def test_each_playlist_says_why_when_the_status_cannot_be_written(daemon, monkeypatch, caplog):
+    def full(*_args, **_options):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(daemon.names, "prune", full)
+    monkeypatch.setattr(daemon.status, "mark_finished", full)
+    daemon._cycle_and_rescan(daemon.settings, [ROCK, POP], [ROCK, POP])
+    assert len(error_lines(caplog, "No space left")) == 2
 
 
 @pytest.mark.parametrize("known", [False, True])
@@ -1765,6 +1805,8 @@ def test_an_unexpected_error_is_in_the_log_with_the_name_that_is_shown(
     daemon, tool, three, monkeypatch, caplog, where: str
 ):
     _, published, *_ = three
+    # What is shown is the file's name, which the title can differ from.
+    daemon.names.set_name(ROCK, "Rock/Pop")
     daemon.status.update(ROCK, name="Rock")
 
     def fail(*_args, **_options):
@@ -1781,6 +1823,8 @@ def test_an_unexpected_error_is_in_the_log_with_the_name_that_is_shown(
         daemon._cycle_and_rescan(daemon.settings, [ROCK], [ROCK])
     shown = daemon.status.read()[ROCK]
     assert "unexpected error" in shown["lastError"]
+    assert shown["name"] == {"cycle": "Rock", "playlist": "Rock／Pop", "rename": "Hits"}[where]
+    assert ("durationSeconds" in shown) == (where == "playlist")
     [line] = error_lines(caplog, f"{shown['name']} | ")
     assert "Stale file handle" in line
 
@@ -1803,3 +1847,38 @@ def test_a_file_that_cannot_be_looked_up_keeps_its_name(daemon, monkeypatch, lib
     _, published = library
     refuse_stat(monkeypatch, published)
     assert module._takes_a_name(published)
+
+
+@pytest.mark.parametrize(
+    ("output", "code", "reason"),
+    [
+        ("401", 0, "Status code: 401"),
+        ("refused_after_two", 0, "Status code: 403"),
+        ("ok", 3, "Error: the download stopped"),
+    ],
+)
+def test_the_reason_is_in_the_log_at_every_level(
+    daemon, tool, library, caplog, output: str, code: int, reason: str
+):
+    songs, _ = library
+    tool(replay(output, *songs[:2], code=code))
+    daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    errors = [record.message for record in caplog.records if record.levelname == "ERROR"]
+    assert errors and all(text.startswith("gamdl | Rock | ") for text in errors)
+    assert reason in "".join(errors)
+
+
+def test_a_check_of_one_playlist_marks_the_one_that_is_in_its_way(
+    daemon, tool, three, monkeypatch, caplog
+):
+    _, _, jazz, _ = three
+    daemon.names.set_name(ROCK, "Jazz")
+    daemon.names.set_name(JAZZ, "Jazz 2")
+    with monkeypatch.context() as patch:
+        refuse_stat(patch, jazz)
+        daemon._run_cycle(daemon.settings, [ROCK, JAZZ, POP], [ROCK])
+    status = daemon.status.read()
+    assert status[ROCK]["lastError"] == NAME_IN_USE.format("Jazz 2")
+    assert "Jazz | Error: the file of “Jazz 2” still has it" in caplog.messages
+    assert (status[JAZZ]["name"], status[JAZZ]["status"]) == ("Jazz 2", "failed")
+    assert status[POP]["status"] == "complete"

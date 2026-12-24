@@ -49,6 +49,8 @@ let answer: Snapshot | null = null
 let applyingPlan = ''
 // The changes whose end is said by the page that sent them, also after it was left.
 let reportedPlan = ''
+// The changes whose apply got no answer. What became of them is not known until the next read.
+let unansweredPlan = ''
 
 const corrected = (snapshot: Snapshot): Snapshot =>
   applyingPlan
@@ -81,6 +83,7 @@ async function readNow(): Promise<Snapshot | null> {
     if (text === lastText && state.snapshot && !state.error) return state.snapshot
     lastText = text
     answer = snapshot
+    unansweredPlan = ''
     set({ snapshot: corrected(snapshot), error: '' })
     return snapshot
   } catch (err) {
@@ -93,7 +96,11 @@ async function readNow(): Promise<Snapshot | null> {
       checking: undefined,
       plans: applyingPlan
         ? known.plans
-        : known.plans.map((plan) => (plan.state === 'applying' ? { ...plan, lost: true } : plan)),
+        : known.plans.map((plan) =>
+            plan.state === 'applying' || (plan.state === 'pending' && plan.id === unansweredPlan)
+              ? { ...plan, state: 'applying' as const, lost: true }
+              : plan,
+          ),
     }
     set({ snapshot, error: errorMessage(err, 'Playlist sync could not be loaded.') })
     return null
@@ -139,7 +146,8 @@ export function applyStarted(planId: string) {
 export const applyReported = (planId?: string) => Boolean(planId) && planId === reportedPlan
 
 /** From here on the next read says what became of it, or that nothing is known. */
-export function applyEnded(applied: boolean) {
+export function applyEnded(applied: boolean, unanswered = false) {
+  unansweredPlan = unanswered ? applyingPlan : ''
   applyingPlan = ''
   if (!applied) reportedPlan = ''
   lastText = ''

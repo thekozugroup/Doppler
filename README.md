@@ -138,7 +138,7 @@ nothing. Change them under **Settings**. The other variables are read from
 | `NAVIDROME_URL` / `NAVIDROME_USER` / `NAVIDROME_PASSWORD` | *(empty)* | Ask Navidrome to rescan after a cycle that changed a playlist file. |
 | `PUID` / `PGID` | *(empty)* | Run as this user so files are not owned by root. Empty keeps the old root behaviour. |
 | `TZ` | `UTC` | Timezone for log timestamps. `.env.example` sets `America/New_York`. |
-| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. The reason of a failed download is logged at every level. |
 | `GAMDL_VERSION` | *(empty)* | Build-time pin, from 3.8 up to 4. Empty means the newest 3.x at build. |
 | `NM3U8DLRE_VERSION` | `pinned` | Build-time: `pinned`, `latest`, a version number, or `none` to build without it. |
 | `NM3U8DLRE_URL` | *(empty)* | Build-time: download N_m3u8DL-RE from this address instead of GitHub. `NM3U8DLRE_VERSION` is then not used. |
@@ -275,7 +275,7 @@ Example client entry (the header is needed only when `WEBUI_AUTH_TOKEN` is set):
 | `get_status` | Downloader, sign-ins and every open issue, each marked as for the agent or for you | no |
 | `list_playlists` | Every playlist with its status | no |
 | `get_decisions` | Tracks to add, tracks to remove and problem tracks waiting on one synced playlist | no |
-| `read_log` | Last lines of the downloader log | no |
+| `read_log` | Last lines of the downloader log, or the lines of the whole current log that contain a text | no |
 | `check_sync`, `check_downloads` | Start a check, retry downloads | no |
 | `find_replacements`, `search_recordings`, `search_service` | Search Apple Music or YouTube Music: for a problem track, for a track to add, or for any words | no |
 | `get_rules` | The library rules | no |
