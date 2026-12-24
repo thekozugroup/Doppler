@@ -234,7 +234,7 @@ export function PlaylistsPage() {
                 : ''}
               {downloads > 0 ? ` · downloads checked ${formatEvery(data.settings.frequency)}` : ''}
             </span>
-          ) : (
+          ) : data && !pending && !entries.length ? undefined : (
             // Holds the line before the first answer, so the text does not push the page down
             // when it arrives. On a phone the text can take two lines, so two are held there,
             // before and after: the buttons under it then stay where they are.

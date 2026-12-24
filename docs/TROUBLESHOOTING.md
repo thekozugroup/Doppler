@@ -44,7 +44,7 @@ in to the same account.
 private. Open it from the Playlists page and choose Remove playlist.
 
 **"Apple lists no tracks in this playlist".** Add tracks to it in Apple Music, or
-remove the playlist here. A file that was published before is kept.
+remove the playlist here.
 
 **"Apple refused some tracks in this audio quality".** Apple listed the track in
 Lossless or another quality and then refused it. gamdl's documentation says that
@@ -84,7 +84,8 @@ Apple does not offer have no line in either case.
 
 **A track I removed upstream is still in the file.** It should not be — the file
 is rebuilt each cycle. If it persists, the cycle is failing before it gets that
-far; check the Activity log.
+far; check the Activity log. If you removed every track, the last file is kept: to
+take it away, remove the playlist here.
 
 **The filename has odd wide characters in it.** That is deliberate. `\ / : * ?
 " < > | ;` cannot be stored in a filename on every platform, so they are
@@ -260,6 +261,8 @@ disabling verification.
 | "…refused access. Disconnect and reconnect it in Settings" | The service rejected the saved sign-in or its permissions | **Settings → Sync services**: **Disconnect**, then **Connect**, and allow the playlist permissions |
 | The changes listed for a sync are gone, and its status is "Last check failed" | A check that fails clears the list, because it may no longer be right. Remembered decisions are kept | Read the reason under the playlist's name, then select **Check now** |
 | "Another check or change is still running", or "“…” is being checked. Try again when the check is finished." | A check or an apply holds the lock | Try again in a moment. A lock left by a stopped process is taken over at once when that process is gone, otherwise after 10 minutes. If the message persists longer, stop the web UI and watcher, remove `config/bridge/.operation-lock`, and restart |
+| "Nothing applied: … because the playlist had tracks at an earlier check and is empty now" | The playlist that is copied to was emptied, or the service did not list its tracks | If you emptied it, select **Apply**. If not, open it in the music service. If its tracks are there, do not apply, as they would be added twice: select **Check now** later |
+| "Apple Music could not find that playlist or track" | The playlist was deleted, or it is new and has no tracks yet | Add one track to a new playlist, then select **Check now**. If it was deleted, remove the sync and set it up with another playlist |
 | Removals are listed under "Remove these yourself in Apple Music" | Apple's API cannot remove playlist tracks | Remove those tracks in Apple Music, then select **Check now**. **Apply** still adds the tracks to add. To stop listing removals, choose **Additions only** in **Sync options**. The old track of a replacement stays listed until you remove it |
 | "Applying these changes was interrupted before it finished, so some of them may have been made. Select Check now to see what is left." | The web UI or the watcher stopped while it was applying changes | Select **Check now**. The new check lists what is still to add or remove |
 | "Rules changed · check again" or "Options changed · check again" | The library rules or this sync's options changed after the last check | Select **Check now** |

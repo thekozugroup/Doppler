@@ -476,7 +476,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
   .dialog-lede { @apply mb-5 empty:hidden; }
   .review-label { @apply basis-full text-caption text-muted-foreground; }
   .review-search { @apply mt-2 flex basis-full flex-wrap items-center gap-2; }
-  .review-search > input { @apply min-w-0 flex-1 basis-32 text-footnote; }
+  .review-search > input { @apply min-w-0 flex-1 basis-60 text-footnote; }
   @media (max-width: 479px) { .review-search > input { flex-basis: 100%; } }
   /* Your own rules, one field per rule with its Remove button beside it. */
   .rule-list { @apply space-y-2; }
@@ -510,6 +510,8 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
 .inline-note[tabindex='-1']:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .dialog-body + .dialog-footer { margin-top: -1rem; }
 .dialog-body:empty + .dialog-footer { margin-top: 0; }
+/* The browser's own clear button is blue. */
+input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 /* The description, once it is in the body, keeps one gap whatever spacing the body's fields use. */
 .dialog-body > .dialog-lede { margin-bottom: 1.25rem; }
 .dialog-body > .dialog-lede:last-child { margin-bottom: 0; }

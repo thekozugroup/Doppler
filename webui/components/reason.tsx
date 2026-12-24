@@ -16,16 +16,26 @@ export function Reason({ children }: { children: string }) {
   return <>{reasonNow(children, useReachable())}</>
 }
 
-/** Loads what could not be read as soon as the web UI answers again. */
+const LOAD_AGAIN_MS = 10_000
+
+/**
+ * Loads what could not be read as soon as the web UI answers again. A proxy can
+ * answer for it with an error, so it is tried until it works.
+ */
 export function useLoadAgain(load: () => Promise<unknown>, error: string) {
   const answers = useReachable()
   React.useEffect(() => {
     if (!answers || !error) return
     // A Try again button that has focus leaves with the message.
-    const focused = document.activeElement !== document.body
-    void load().then(() => {
-      if (focused) restoreLostFocus()
-    })
+    const attempt = () => {
+      const focused = document.activeElement !== document.body
+      void load().then(() => {
+        if (focused) restoreLostFocus()
+      })
+    }
+    attempt()
+    const timer = setInterval(attempt, LOAD_AGAIN_MS)
+    return () => clearInterval(timer)
   }, [answers, error, load])
 }
 

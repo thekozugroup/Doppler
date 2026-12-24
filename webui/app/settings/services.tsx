@@ -495,16 +495,19 @@ export function AgentsGroup({
               ))}
             </code>
           </p>
-          <p className="form-help mt-1">
-            {state?.protected ? (
-              'Send the web UI token as a Bearer token in the Authorization header.'
-            ) : (
-              <>
-                No token is set, so anything that can reach this address can connect. Set{' '}
-                <code>WEBUI_AUTH_TOKEN</code> to require one.
-              </>
-            )}
-          </p>
+          {/* Without an answer it is not known whether a token is set. */}
+          {state ? (
+            <p className="form-help mt-1">
+              {state.protected ? (
+                'Send the web UI token as a Bearer token in the Authorization header.'
+              ) : (
+                <>
+                  No token is set, so anything that can reach this address can connect. Set{' '}
+                  <code>WEBUI_AUTH_TOKEN</code> to require one.
+                </>
+              )}
+            </p>
+          ) : null}
         </div>
         {/* Always there and as wide as the word, so the button does not move when it shows. Below 23.75rem (380 px) there is no room to keep for it: the button's own label changes instead. */}
         <span

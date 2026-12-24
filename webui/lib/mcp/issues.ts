@@ -226,6 +226,12 @@ export function checkFailure(error: string): { actor: 'agent' | 'user'; next: st
       actor: 'user',
       next: 'Ask the person to reconnect the service under Settings, Sync services.',
     }
+  if (/could not find that playlist/i.test(error))
+    // A deleted playlist answers the same at every check.
+    return {
+      actor: 'user',
+      next: 'Ask the person whether both playlists still exist. If one was deleted, they remove this sync on its page. If not, call check_sync.',
+    }
   if (AT_MACHINE.test(error))
     return {
       actor: 'user',
@@ -233,6 +239,15 @@ export function checkFailure(error: string): { actor: 'agent' | 'user'; next: st
     }
   return { actor: 'agent', next: 'Call check_sync for this synced playlist to try again.' }
 }
+
+/**
+ * For a plan that would fill a playlist that had tracks before and reads as
+ * empty (see `Plan.emptied`). Empty where there is nothing to say.
+ */
+export const emptiedNote = (plan?: Plan): string =>
+  plan?.state === 'pending' && plan.emptied && plan.additions.length
+    ? 'The playlist that is copied to had tracks at an earlier check and reads as empty now, so nothing is added automatically. Ask the person whether they emptied it. If they did not, do not apply: its tracks could be added twice.'
+    : ''
 
 /** Removals of a pending plan that the service copied to cannot make (Apple Music). The person makes them. */
 export const byHandCount = (plan?: Plan) =>
@@ -381,6 +396,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
     const byHand = byHandCount(plan)
     // What apply_changes would write: removals the service cannot make are not among it.
     const changes = plan.additions.length + plan.removals.length - byHand
+    const emptied = emptiedNote(plan) && ` ${emptiedNote(plan)}`
     const aged = (input.now ?? Date.now()) - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS
     if (toDecide(plan) > 0)
       issues.push({
@@ -390,7 +406,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         ...about,
         message: problemsOnly(plan)
           ? `In “${pair.name}”, ${reviewSummary(plan)}.`
-          : `“${pair.name}” has ${reviewSummary(plan)}.`,
+          : `“${pair.name}” has ${reviewSummary(plan)}.${emptied}`,
         next: `${aged ? 'These were checked more than 30 minutes ago: call check_sync first. Then show' : 'Show'} the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide${needsSwitch}.`,
       })
     else if (changes > 0 && aged)
@@ -407,10 +423,10 @@ export function findIssues(input: IssueInput): SystemIssue[] {
     else if (changes > 0)
       issues.push({
         kind: 'changes_ready',
-        severity: 'info',
+        severity: emptied ? 'warning' : 'info',
         actor: 'user',
         ...about,
-        message: `“${pair.name}” has ${reviewSummary(plan)}. ${changes === 1 ? 'It is' : 'They are'} ready to apply.`,
+        message: `“${pair.name}” has ${reviewSummary(plan)}.${emptied || ` ${changes === 1 ? 'It is' : 'They are'} ready to apply.`}`,
         next: `Call get_decisions, show the person what would be added and removed, and call apply_changes only after they approve${needsSwitch}.${byHand ? ' apply_changes does not make the removals marked by_hand; the person removes those tracks in Apple Music.' : ''}`,
       })
     else if (byHand > 0)

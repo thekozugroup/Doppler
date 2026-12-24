@@ -3326,3 +3326,72 @@ test('read_log finds an old line in a long log, and says when there is none', as
   )
   await fs.rm(log, { force: true })
 })
+
+test('an agent is told when a playlist that is copied to is suddenly empty', async () => {
+  const song = (id: string): Track => ({ id, title: `Song ${id}`, artist: 'Artist' })
+  const waiting = (changes: Partial<Plan>) =>
+    ({
+      id: 'plan-1',
+      pairId: 'a',
+      createdAt: new Date().toISOString(),
+      sourceHash: 's',
+      destinationHash: 'd',
+      additions: [{ source: song('1'), target: song('t1'), candidates: [song('t1')] }],
+      removals: [],
+      unmatchedDestination: [],
+      unchanged: 0,
+      state: 'pending',
+      ...changes,
+    }) as Plan
+  const seen = async (plan: Plan) => {
+    await saveState({ pairs: [pair()], plans: [plan], events: [] })
+    const { issues } = (await callTool('get_status', {})).structuredContent as {
+      issues: Array<{ kind: string; severity: string; message: string }>
+    }
+    const { notes } = (await callTool('get_decisions', { pair_id: 'a' })).structuredContent as {
+      notes: string[]
+    }
+    const issue = issues.find((item) => /^(changes_ready|decisions_waiting)$/.test(item.kind))!
+    return { ...issue, notes: notes.join(' ') }
+  }
+  const asked = /reads as empty now.*Ask the person whether they emptied it/
+  const ready = await seen(waiting({ emptied: true }))
+  assert.equal(ready.severity, 'warning')
+  assert.match(ready.message, asked)
+  assert.doesNotMatch(ready.message, /ready to apply/)
+  assert.match(ready.notes, asked)
+  const open = await seen(
+    waiting({ emptied: true, additions: [{ source: song('1'), candidates: [] }] }),
+  )
+  assert.equal(open.kind, 'decisions_waiting')
+  assert.match(open.message, asked)
+  const usual = await seen(waiting({}))
+  assert.match(usual.message, /ready to apply/)
+  assert.doesNotMatch(usual.message + usual.notes, asked)
+})
+
+test('a playlist that is gone is a matter for the person', () => {
+  const { actor, next } = checkFailure(
+    'Apple Music could not find that playlist or track. It may have been deleted. Select Check now to see the current list.',
+  )
+  assert.equal(actor, 'user')
+  assert.match(next, /still exist/)
+})
+
+test('a search of the log says when it gives only the last of the lines', async () => {
+  const log = path.join(process.env.CONFIG_DIR!, 'logs', 'downloader.log')
+  await fs.mkdir(path.dirname(log), { recursive: true })
+  const lines = Array.from({ length: 300 }, (_, n) => `gamdl | Error downloading ${n}\nother`)
+  await fs.writeFile(log, `${lines.join('\n')}\n`)
+  try {
+    const ask = async (args: Json) => (await callTool('read_log', args)).content[0].text.split('\n')
+    const some = await ask({ contains: 'error downloading' })
+    assert.equal(some[0], 'The last 80 of 300 lines with this text:')
+    assert.equal(some.length, 81)
+    assert.match(some[80], /downloading 299$/)
+    const all = await ask({ contains: 'downloading 29', lines: 400 })
+    assert.deepEqual([all.length, /The last/.test(all[0])], [11, false])
+  } finally {
+    await fs.rm(log)
+  }
+})
