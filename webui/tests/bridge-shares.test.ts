@@ -1316,9 +1316,11 @@ test('a late track on the leading playlist follows its counterpart when that is 
 
 test('an entry counts as removed only on its playlist, by its own id, and for 10 minutes', () => {
   const old = track('dx', 'Beta', { entryId: 'e1' })
-  const shown = (record: object, minutes = 0) => {
-    const at = new Date(Date.now() - minutes * 60_000).toISOString()
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+  const shown = (record: object, minutes = 0, read = 0) => {
+    const at = ago(minutes)
     const { rows } = engine.compare({
+      checkedAt: ago(read),
       source: [track('s1', 'Alpha', { entryId: 'e1' })],
       destination: [old, track('dc', 'Alpha', { entryId: 'e2' })],
       links: {},
@@ -1331,6 +1333,11 @@ test('an entry counts as removed only on its playlist, by its own id, and for 10
   const extra = [undefined, 'dx']
   assert.deepEqual(shown({ entryId: 'e1' }), [counterpart])
   assert.deepEqual(shown({ entryId: 'e1' }, 11), [counterpart, extra])
+  // The minutes count up to the reading that lists it, not up to now.
+  assert.deepEqual(shown({ entryId: 'e1' }, 60, 55), [counterpart])
+  // The replacement can be later than the reading, but not still to come.
+  assert.deepEqual(shown({ entryId: 'e1' }, 5, 60), [counterpart])
+  assert.deepEqual(shown({ entryId: 'e1' }, -5), [counterpart, extra])
   assert.deepEqual(shown({}), [counterpart, extra])
 })
 
@@ -1350,4 +1357,89 @@ test('a late track keeps its recording while another entry holds it', async () =
   await engine.previewPair('pair', factory)
   await replaceLive(factory, 'dc')
   assert.equal((await readMemory('pair')).links.sn, 'dx')
+  // The first entry still waits to be removed by hand, and holds nothing for it.
+  await replaceLive(factory, 'dd', 'de2')
+  assert.equal((await readMemory('pair')).links.sn, 'dd')
+})
+
+test('a late reading still counts as late when a person comes back to it', async (t) => {
+  const { from, to, factory, replaceSong } = await fourSongs('source', 'youtube')
+  const caughtUp = lateReadings(from, 'additions')
+  await replaceSong(0)
+  assert.equal((await readState()).pairs[0].trackCount, 4)
+  const rows = async () =>
+    engine
+      .compare(await readMemory('pair'))
+      .rows.map((row) => [row.source?.id, row.destination?.id])
+      .sort()
+  const expected = [
+    ['s1', 'd1'],
+    ['s2', 'd2'],
+    ['s3', 'd3'],
+    ['sn0', 'd0'],
+  ]
+  assert.deepEqual(await rows(), expected)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 11 * 60_000 })
+  assert.deepEqual(await rows(), expected)
+  // Its counterpart is replaced by a recording with another title.
+  const plan = await savedPlan()
+  const song = track('d0', 'Alpha', { entryId: 'de0' })
+  const issue = { side: 'destination', kind: 'not-original', position: 0, entryId: 'de0' } as const
+  await saveState({
+    ...(await readState()),
+    plans: [{ ...plan, issues: [{ ...issue, id: 'i', now: song, candidates: [] }] }],
+  })
+  to.catalog = [track('dp', 'Alpha, Pt. 1')]
+  await engine.findReplacements(plan.id, 'i', factory, 'Alpha, Pt. 1')
+  await engine.repairIssue((await savedPlan()).id, 'i', 'dp', factory)
+  assert.equal((await readMemory('pair')).links.sn0, 'dp')
+  caughtUp()
+  for (let run = 0; run < 2; run++) await engine.runScheduled('pair', factory)
+  assert.ok(to.records.some((item) => item.id === 'dp'))
+  assert.equal(to.records.filter((item) => item.title.startsWith('Alpha')).length, 2)
+})
+
+test('an old entry that waits to be removed is not taken for the counterpart of a late track', async () => {
+  const { from, factory } = await start(
+    'youtube',
+    [{ ...liveAlpha, id: 'sx', entryId: 'se1' }],
+    [track('dh', 'Alpha', { entryId: 'de1', album: 'Greatest Hits' })],
+    { source: [track('sc', 'Alpha', alpha)], destination: releases },
+    { mode: 'mirror' },
+  )
+  await engine.previewPair('pair', factory)
+  await replaceLive(factory, 'dc', 'de1')
+  lagging(from)
+  await replaceLive(factory, 'sc', 'se1')
+  assert.deepEqual(ids((await savedPlan()).removals), ['dh'])
+})
+
+test('a track that is listed already does not share when its counterpart is replaced', async () => {
+  const { factory } = await start(
+    'apple',
+    [{ ...liveAlpha, id: 'sx', entryId: 'se1' }],
+    [track('dh', 'Alpha', { entryId: 'de1', album: 'Greatest Hits' })],
+    { source: [track('sc', 'Alpha', alpha)], destination: releases },
+    { mode: 'mirror' },
+  )
+  await saveMemory('pair', { ...(await readMemory('pair')), links: { sx: 'dh' } })
+  await engine.previewPair('pair', factory)
+  await replaceLive(factory, 'sc', 'se1')
+  await replaceLive(factory, 'dc', 'de1')
+  const { shared, links } = await readMemory('pair')
+  assert.deepEqual([shared, links.sc], [undefined, 'dc'])
+})
+
+test('a late track keeps an entry of its own beside one another track has', async () => {
+  const { from, factory } = await start(
+    'youtube',
+    [track('s1', 'Alpha', { entryId: 'se1' }), { ...liveAlpha, id: 'sx', entryId: 'se2' }],
+    [track('d1', 'Alpha', { entryId: 'de1' }), track('d2', 'Alpha', { entryId: 'de2' })],
+    { source: [track('sc', 'Alpha', alpha)] },
+    { mode: 'mirror' },
+  )
+  assert.equal((await engine.previewPair('pair', factory)).removals.length, 1)
+  lagging(from)
+  await replaceLive(factory, 'sc', 'se2')
+  assert.deepEqual((await savedPlan()).removals, [])
 })

@@ -262,23 +262,36 @@ const replacementListed = (item: Replaced, tracks: Track[]) =>
  * (see `lagging`) whether or not the old entry is. An old entry that was
  * removed and is listed all the same is taken to be gone (see `isRemoved`). A
  * record made at a time still to come, or at none, gets no such trust.
+ *
+ * The minutes are counted up to `readAt`, when the playlists were read.
  */
 function standing(
   memory: Memory,
   source: Track[],
   destination: Track[],
-  now = Date.now(),
+  readAt = Date.now(),
 ): Replaced[] {
   return cleanReplaced(memory.replaced).filter((item) => {
     const tracks = item.side === 'source' ? source : destination
     const listed = replacementListed(item, tracks)
-    const age = item.at ? now - Date.parse(item.at) : Infinity
-    const recent = age >= 0 && age < REPLACEMENT_GRACE
+    const made = item.at ? Date.parse(item.at) : NaN
+    const recent = made <= Date.now() && readAt - made < REPLACEMENT_GRACE
     return tracks.some((track) => isReplaced(item, item.side, track))
       ? recent || (listed && !item.removed)
       : recent && !listed
   })
 }
+/**
+ * The same for the saved reading. It lists what it listed when it was made,
+ * however long ago that is now.
+ */
+const standingIn = (memory: Memory) =>
+  standing(
+    memory,
+    memory.source,
+    memory.destination,
+    memory.checkedAt ? Date.parse(memory.checkedAt) : undefined,
+  )
 /** The replacements among `replaced` that the reading of their playlist does not list yet. */
 const lagging = (replaced: Replaced[], source: Track[], destination: Track[]) =>
   replaced.filter((item) => !replacementListed(item, item.side === 'source' ? source : destination))
@@ -369,7 +382,7 @@ export function sameForCopies(
  * so that the list it leaves is the list the next check makes.
  */
 function settled(pair: Pair, memory: Memory) {
-  const replaced = standing(memory, memory.source, memory.destination)
+  const replaced = standingIn(memory)
   const skipped = new Set(pair.skipped || [])
   const wanted = memory.source.filter(
     (track) =>
@@ -531,7 +544,7 @@ const blockedText = (pair: Pair, removals: Removal[]) =>
 export function compare(memory: Memory, skipped: string[] = []): Comparison {
   // A source entry that was replaced, and waits to be removed by hand, is no
   // longer part of what the playlist should hold.
-  const replaced = standing(memory, memory.source, memory.destination)
+  const replaced = standingIn(memory)
   const source = memory.source.filter(
     (track) =>
       (!track.unavailable || track.title !== 'Unavailable track') &&
@@ -1244,7 +1257,10 @@ async function check(state: BridgeState, pair: Pair, factory: ProviderFactory): 
     delete pair.error
     delete pair.stale
     // A pair made before covers were kept, or whose playlist has none of its own.
-    pair.trackCount = result.memory.source.length
+    const replaced = standingIn(result.memory)
+    pair.trackCount = result.memory.source.filter(
+      (track) => !replaced.some((item) => isRemoved(item, 'source', track)),
+    ).length
     pair.artwork ??= firstArtwork(result.memory.source) || firstArtwork(result.memory.destination)
     await saveMemory(pair.id, result.memory)
     await saveState(state)
@@ -1367,7 +1383,7 @@ export async function resolveMatch(
       // the two tracks share the entry. An old entry that waits to be removed
       // by hand is not a recording to use, and an entry that a copy of this
       // very track has is not another track's: a further copy is added.
-      const waiting = standing(memory, memory.source, memory.destination)
+      const waiting = standingIn(memory)
       const mine = new Set(
         [...before.entry].flatMap(([track, at]) => (track.id === sourceId ? [at] : [])),
       )
@@ -1752,7 +1768,7 @@ async function rememberReplacement(
   existingAt?: number,
 ): Promise<void> {
   const memory = await readMemory(pair.id)
-  const waiting = standing(memory, memory.source, memory.destination)
+  const waiting = standingIn(memory)
   // The memory holds both playlists as the plan read them, entry for entry.
   const live = memory.source
     .map((_, index) => index)
