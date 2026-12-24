@@ -63,6 +63,11 @@ export interface IssueInput {
  */
 export const forAgent = (message: string): string =>
   message
+    // What a plan holds is read, not checked again: a check would replace the plan.
+    .replace(
+      /(no longer (?:among the changes|listed)\.) Select Check now to see the current list\./g,
+      '$1 Call get_decisions for the current list.',
+    )
     .replace(/Select Check now/g, 'Call check_sync')
     .replace(/select Check now/g, 'call check_sync')
     .replace(/Reload the page\./g, 'Call list_playlists.')

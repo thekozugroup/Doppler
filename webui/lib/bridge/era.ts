@@ -32,13 +32,17 @@ export function qualifiers(title: string): string[] {
 const ORIGINAL_MIX =
   /^((19|20)\d{2}\s+)?(original\s+)?(original|album|single|radio|stereo|mono|7"|7 inch|lp)(\s+(stereo|mono))?$/
 
-// "Live" as Spanish, Portuguese, Italian and French titles have it. Unlike
-// "live" it is no verb, so it counts wherever it stands.
-const LIVE_ABROAD = /\b(en vivo|en directo|en concierto|ao vivo|dal vivo|en direct|en concert)\b/
+/** "Live" as Spanish, Portuguese, Italian and French titles have it. The matcher reads the same words. */
+export const LIVE_ABROAD = 'en vivo|en directo|en concierto|ao vivo|dal vivo|en direct|en concert'
+// Unlike "live" these are no verb, so they count wherever they stand in an
+// album's name. A song's name can start with them: "Ao Vivo e a Cores".
+const LIVE_ABROAD_NOTE = new RegExp(`\\b(${LIVE_ABROAD})\\b`)
+const LIVE_ABROAD_BARE = new RegExp(`\\S\\s+(${LIVE_ABROAD})\\b`)
 
 const TITLE_RULES: Array<[RegExp, RuleId]> = [
   [/\b(remix(ed|es)?|rmx|rework(ed)?|re-?edit|bootleg|mash-?up|flip)\b/, 'remix'],
   [/\b(live|unplugged|in concert|session|sessions)\b/, 'live'],
+  [LIVE_ABROAD_NOTE, 'live'],
   [/\b(acoustic|stripped|piano version|orchestral|symphonic)\b/, 'arrangement'],
   [
     /\b(karaoke|tribute|cover(ed)?( by| version)?|made famous by|originally performed by|in the style of|as made popular by)\b/,
@@ -109,7 +113,7 @@ export function kindsOf(track: Track): RuleId[] {
     if (mix && !/remix/.test(part) && !ORIGINAL_MIX.test(mix[1].trim())) found.add('remix')
   }
   // Video titles often carry no brackets: "Artist - Song live at Wembley".
-  if (BARE_LIVE.test(title) || LIVE_ABROAD.test(title)) found.add('live')
+  if (BARE_LIVE.test(title) || LIVE_ABROAD_BARE.test(title)) found.add('live')
   if (/\b(cover by|karaoke)\b/.test(title)) found.add('cover')
   // "Slowed Down" alone is a song name, so "slowed" needs its usual company.
   if (
@@ -121,7 +125,7 @@ export function kindsOf(track: Track): RuleId[] {
     for (const [pattern, issue] of ALBUM_RULES) if (pattern.test(album)) found.add(issue)
     if (
       ALBUM_LIVE.test(album) ||
-      LIVE_ABROAD.test(album) ||
+      LIVE_ABROAD_NOTE.test(album) ||
       qualifiers(album).some((part) => /\b(live|unplugged|in concert)\b/.test(part))
     )
       found.add('live')

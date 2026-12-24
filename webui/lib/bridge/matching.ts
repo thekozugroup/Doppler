@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { eraIssues, rankByEra } from './era.ts'
+import { eraIssues, LIVE_ABROAD, rankByEra } from './era.ts'
 import { DEFAULT_RULES, type Rules } from './rules.ts'
 import type { Match, Track } from './types.ts'
 
@@ -99,8 +99,7 @@ const PRODUCER = /^\s*(?:prod\b\.?|produced\s+by\b)\s*(?:by\s+)?\S/i
 // Words that name another recording. "Pt.", "Part" and "Take" count only with
 // their number ("Pt. 2", "Part II", "Take 2"), so a name such as "Arvo Pärt"
 // is not read as one.
-export const VERSION_WORD =
-  'live|remix(?:ed|es)?|rmx|rework(?:ed)?|re-?edit|edit|bootleg|mash-?up|unplugged|acoustic|stripped|instrumental|karaoke|cover|demo|version|ver|mix|dub|extended|sessions?|a cappella|acapella|reprise|sped up|slowed|nightcore|orchestral|symphonic|reimagined|redux|flip|vip|re-?record(?:ed|ing)|(?:pt\\.?|part|take)(?:\\s*\\d+|(?:(?<=\\.)\\s*|\\s+)[ivx]+)|bass boosted|boosted|8d(?:\\s+audio)?|reverb|interlude|piano|alternate'
+export const VERSION_WORD = `${LIVE_ABROAD}|live|remix(?:ed|es)?|rmx|rework(?:ed)?|re-?edit|edit|bootleg|mash-?up|unplugged|acoustic|stripped|instrumental|karaoke|cover|demo|version|ver|mix|dub|extended|sessions?|a cappella|acapella|reprise|sped up|slowed|nightcore|orchestral|symphonic|reimagined|redux|flip|vip|re-?record(?:ed|ing)|(?:pt\\.?|part|take)(?:\\s*\\d+|(?:(?<=\\.)\\s*|\\s+)[ivx]+)|bass boosted|boosted|8d(?:\\s+audio)?|reverb|interlude|piano|alternate`
 // A credit ends at a version word only when version words are all that
 // follows: "(feat. Guest Remix)" loses the guest and keeps "Remix", and
 // "(feat. Guest Extended Mix)" keeps "Extended Mix". A guest whose name holds
@@ -113,7 +112,7 @@ export const VERSION_WORD =
 // kept, so the title stays different from the plain one and a person decides.
 // Calling two recordings the same by mistake is the worse error. Well-known
 // acts with such a name are listed in KNOWN_GUEST and are read as a name.
-const VERSION_TAIL = `(?:(?:${VERSION_WORD})\\.?(?:\\s*(?:[+&]\\s*)?(?:${VERSION_WORD})\\.?)*|live\\s+(?:at|in|from|on)\\s[^()\\[\\]]*?)`
+const VERSION_TAIL = `(?:(?:${VERSION_WORD})\\.?(?:\\s*(?:[+&]\\s*)?(?:${VERSION_WORD})\\.?)*|live\\s+(?:at|in|from|on)\\s[^()\\[\\]]*?|(?:${LIVE_ABROAD})\\s+(?:en|em|no|na|a|al|au|desde|from|at|in)\\s[^()\\[\\]]*?)`
 // Well-known acts whose name ends in a version word. KNOWN_GUEST is the same
 // list in the form the credit patterns need: it matches where the version
 // word would start.
@@ -415,6 +414,11 @@ export function titleKey(title: string, artists: readonly string[] = []): string
 }
 const FROM_FILM =
   /^from\s+(?:["“”'‘’«]|the\s+(?:original\s+)?(?:motion\s+picture|film|movie|soundtrack|series|musical)\b)/i
+// "En Vivo en Madrid", "Ao Vivo em São Paulo", "Dal Vivo a Roma".
+const LIVE_ABROAD_IN = new RegExp(
+  `^(?:${LIVE_ABROAD})\\s+(?:en|em|no|na|a|al|au|desde|from|at|in)\\s+\\S`,
+  'i',
+)
 const NOTE_QUALIFIER = /\b(radio|single|album|club|original|bonus|track)\b/gi
 /**
  * Whether the text after a dash describes the version and is not a name:
@@ -425,6 +429,7 @@ const NOTE_QUALIFIER = /\b(radio|single|album|club|original|bonus|track)\b/gi
 export function isVersionNote(text: string): boolean {
   const note = text.normalize('NFKD').replace(/\p{M}/gu, '').trim()
   if (/^live\s+(?:at|in|from|on)\s+\S/i.test(note) || FROM_FILM.test(note)) return true
+  if (LIVE_ABROAD_IN.test(note)) return true
   if (/^bonus\s+track$/i.test(note)) return true
   if (!HAS_VERSION.test(note)) return false
   return !hasWords(

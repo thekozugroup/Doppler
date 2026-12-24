@@ -167,3 +167,13 @@ test('what a person does to the connection while Google renews it is not undone'
   const saved = await readCredentials()
   assert.deepEqual([saved.apple, saved.youtube?.accessToken], [apple, 'renewed'])
 })
+
+test('a sign-in that finishes while a check runs is kept', async () => {
+  await saveCredentials({})
+  const flow = beginOAuth()
+  const state = new URL(flow.url).searchParams.get('state')!
+  globalThis.fetch = async () =>
+    Response.json({ access_token: 'during-check', refresh_token: 'r', expires_in: 3600 })
+  await locked(() => finishOAuth('test-code', state, flow.cookie))
+  assert.equal((await readCredentials()).youtube?.accessToken, 'during-check')
+})

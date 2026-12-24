@@ -600,7 +600,7 @@ export const TOOLS: ToolDefinition[] = [
       'keep_recording: add the matched recording of source_id although the library rules flag it. Remembered for that recording: every track waiting for it is kept too.',
       'skip_track: do not add source_id. Remembered.',
       'keep_entry: leave problem track issue_id as it is. Remembered.',
-      'replace_entry: replace problem track issue_id with candidate target_id. It writes to the playlist at once, checks both playlists again, and returns `replaced: true` with the plan of that new check and its new plan_id. A target already in that playlist is not added again: it is kept and the old entry removed (`kept_existing: true`). Apple Music cannot remove the old entry: `remove_old_entry_by_hand` is then set. When Apple Music is the playlist copied to, the old entry stays under removals[] (by_hand, reason `replaced`) until the person removes it; when it is the playlist copied from, it is not listed again, so tell the person now. When the check after the replacement fails, it returns `replaced: true`, `plan_id: null` and `check_again`: the track was replaced, the old plan_id is void, so call check_sync and do not replace the entry again.',
+      'replace_entry: replace problem track issue_id with candidate target_id. It writes to the playlist at once, checks both playlists again, and returns `replaced: true` with the plan of that new check and its new plan_id. A target already in that playlist is not added again: it is kept and the old entry removed (`kept_existing: true`). Apple Music cannot remove the old entry: `remove_old_entry_by_hand` is then set. Where Apple Music is copied to, the old entry stays under removals[] (by_hand, reason `replaced`) until the person removes it; where it is copied from, it is not listed again, so tell the person now. If the check after it fails, it returns `replaced: true`, `plan_id: null` and `check_again`: the track was replaced, the old plan_id is void, so call check_sync and do not replace the entry again.',
       'A decision covers every copy of a track listed several times (same source_id).',
       `The other four decisions return the plan with a new plan_id. ${PLAN_SHAPE}`,
     ].join(' '),
@@ -756,7 +756,7 @@ export const ALREADY_APPLIED =
 /**
  * Why a plan that no longer waits takes no decision and no apply. One
  * sentence for one state, wherever it is said: `cannot_apply_because`, and
- * the refusals of decide and apply_changes.
+ * the refusals of decide, apply_changes and the two searches on a plan.
  */
 const notWaiting = (plan: Plan): string | undefined =>
   plan.state === 'applying'

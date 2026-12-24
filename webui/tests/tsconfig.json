@@ -6,13 +6,8 @@
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "noEmit": true,
-    "types": [
-      "node"
-    ]
+    "types": ["node"]
   },
-  "include": [
-    "**/*.ts",
-    "../lib/**/*.ts"
-  ],
+  "include": ["**/*.ts", "../lib/**/*.ts"],
   "exclude": []
 }

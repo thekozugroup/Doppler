@@ -256,6 +256,7 @@ export interface CookieStatus {
   expired: boolean
 }
 
+const MAX_EPOCH_SECONDS = 8.64e12
 // Port of doctor._soonest_expiry: earliest non-session expiry in a Netscape
 // cookie jar, expressed in epoch seconds.
 export function soonestExpiry(netscapeText: string): number | null {
@@ -266,7 +267,8 @@ export function soonestExpiry(netscapeText: string): number | null {
     if (fields.length < 7) continue
     const expiry = Number(fields[4])
     if (!Number.isFinite(expiry)) continue
-    if (expiry <= 0) continue
+    // Beyond the last date there is: an export in other units than seconds says nothing.
+    if (expiry <= 0 || expiry > MAX_EPOCH_SECONDS) continue
     soonest = soonest === null ? expiry : Math.min(soonest, expiry)
   }
   return soonest

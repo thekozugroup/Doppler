@@ -468,6 +468,6 @@ test('a live recording is told by its note in Spanish, Portuguese, Italian and F
     assert.deepEqual(kindsOf(track('a', title)), ['live'], title)
   assert.deepEqual(kindsOf(track('a', 'Song', { album: 'Lo Mejor… En Vivo' })), ['live'])
   // Song names that only come near.
-  for (const title of ['Vivo', 'Vivo Per Lei', 'En Directions', 'Con Vivo'])
+  for (const title of ['Vivo', 'Vivo Per Lei', 'En Directions', 'Con Vivo', 'Ao Vivo e a Cores'])
     assert.deepEqual(kindsOf(track('a', title)), [], title)
 })

@@ -1287,11 +1287,11 @@ test('sentences that name a control of the web UI are reworded for an agent', as
       )
     assert.equal(
       await errorOf('decide', { ...approved, decision: 'keep_entry', issue_id: 'gone' }),
-      'That problem is no longer listed. Call check_sync to see the current list. Nothing was done.',
+      'That problem is no longer listed. Call get_decisions for the current list. Nothing was done.',
     )
     assert.equal(
       await errorOf('decide', { ...approved, decision: 'skip_track', source_id: 'gone' }),
-      'That track is no longer among the changes. Call check_sync to see the current list. Nothing was done.',
+      'That track is no longer among the changes. Call get_decisions for the current list. Nothing was done.',
     )
     assert.equal(
       await errorOf('decide', { ...approved, decision: 'keep_entry' }),
@@ -1759,7 +1759,10 @@ test('every tool whose result is an object has an output schema its results fit'
 // --- Round 7 --------------------------------------------------------------------
 
 test('the fields of a plan are listed once in tools/list, which stays under 26 KB', () => {
-  const size = Buffer.byteLength(JSON.stringify(TOOLS))
+  // The whole answer, as it is sent.
+  const size = Buffer.byteLength(
+    JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: TOOLS } }),
+  )
   assert.ok(size < 26_000, `tools/list is ${size} bytes`)
   const lists = (tool: (typeof TOOLS)[number]) =>
     JSON.stringify(tool.outputSchema || {}).includes('matched_target_id')
@@ -2013,7 +2016,7 @@ test('each removal says why it is listed and where the track is', () => {
   assert.match(decide, /already in that playlist is not added again/)
   assert.match(
     decide,
-    /When Apple Music is the playlist copied to, the old entry stays under removals\[\] \(by_hand, reason `replaced`\) until the person removes it; when it is the playlist copied from, it is not listed again, so tell the person now\./,
+    /Where Apple Music is copied to, the old entry stays under removals\[\] \(by_hand, reason `replaced`\) until the person removes it; where it is copied from, it is not listed again, so tell the person now\./,
   )
 })
 

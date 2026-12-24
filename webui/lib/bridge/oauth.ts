@@ -1,4 +1,5 @@
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
+import { Refusal } from './errors.ts'
 import { locked, readCredentials, saveCredentials } from './storage.ts'
 
 export const OAUTH_COOKIE = 'gamdl_youtube_oauth'
@@ -111,7 +112,7 @@ export async function finishOAuth(code: string, state: string, cookie: string): 
     (token.refresh_token !== undefined && typeof token.refresh_token !== 'string')
   )
     throw new Error('Google did not provide a session. Reconnect YouTube Music.')
-  await locked(async () => {
+  const save = async () => {
     const credentials = await readCredentials()
     credentials.youtube = {
       accessToken: token.access_token!,
@@ -119,5 +120,14 @@ export async function finishOAuth(code: string, state: string, cookie: string): 
       expiresAt: Date.now() + token.expires_in! * 1000,
     }
     await saveCredentials(credentials)
-  })
+  }
+  // Google's code works once, so the session is kept even while a check holds
+  // the lock. A renewal that is under way there reads the credentials again
+  // before it saves, and leaves a new session as it is.
+  try {
+    await locked(save)
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error
+    await save()
+  }
 }

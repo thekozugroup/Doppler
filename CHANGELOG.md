@@ -5,14 +5,23 @@
 ### Changed
 
 - **Review page, round 15.**
-  - What **Apply** or **Check now** at the bottom of the changes failed with is
-    always shown under that button. Before, a failure stored with the sync,
-    which is every failed write, was shown only under the playlist name, out
-    of view.
+  - Why changes were not all applied is always shown under the button at the
+    bottom of the changes, whoever applied them. Before, a failure stored with
+    the sync, which is every failed write, was shown only under the playlist
+    name, out of view. A **Check now** there that is refused says why in the
+    same place. A check that fails clears the listed changes: the page then
+    goes to the reason under the playlist name and focus to the **Check now**
+    beside it.
+  - When the connection is lost while changes are being applied, the page says
+    "Applying changes…" and then how it ended. Before, it said that the
+    changes were not applied while they still were.
+  - A **Check now** that fails again for the same reason is announced again,
+    and the old reason is grey while the check runs.
   - The button says "Applying…" for as long as changes are being applied, also
     when that takes longer than the page's own refresh.
   - "N remembered decisions" opens Sync options at the option that forgets
-    them, with focus on it. After saving, focus goes to the page content.
+    them, with focus on it (on a touch screen it is only scrolled into view).
+    After saving, focus goes to the page content.
   - The line under "Changes and decisions" now reads "Keep this recording,
     Never add and Stop listing this are remembered. To be asked again, forget
     them all in Sync options." It is not shown when only removals are listed.
@@ -28,14 +37,24 @@
   - "Live recording" also reads the Spanish, Portuguese, Italian and French
     notes: "En Vivo", "En Directo", "En Concierto", "Ao Vivo", "Dal Vivo",
     "En Concert" and "En Direct". A sync that adds such recordings lists them
-    to decide.
+    to decide. The matcher reads the same notes, so "Song (feat. Guest En
+    Vivo)" is no longer taken for "Song", and a video named "Song - En Vivo"
+    keeps its artist.
   - Disconnecting YouTube Music while its session is being renewed stays
     disconnected. Before, the renewed session could be saved again.
   - An agent that uses a `plan_id` from before the last decision, search or
     check is told "This plan_id is no longer valid. Call get_decisions for the
     current one." Before, it was sent to `check_sync`, which reads both
     playlists again. `find_replacements` and `search_recordings` answer for a
-    plan that no longer waits in the words of `decide`.
+    plan that no longer waits in the words of `decide`. A `source_id` or
+    `issue_id` that is not in the plan is answered with "Call get_decisions
+    for the current list."
+  - A YouTube Music sign-in that finishes while a check runs is kept. Before,
+    it had to be done again.
+  - A `cookies.txt` whose expiry dates are out of range no longer stops the
+    status page. It is shown without an expiry date.
+  - A page of another site can no longer have the web UI ask a service for its
+    playlists. This applied only without a sign-in.
 - **Review page, round 14.**
   - Under "Changes and decisions" one line is always shown: "Keep this
     recording, Never add and Stop listing this are remembered. To undo one
@@ -75,8 +94,8 @@
   - The report is no longer left cut in half by the top bar: the page moves
     the few pixels it takes to show all of it or none of it.
   - While a sync has remembered decisions, a line under "Changes and
-    decisions" says how to undo them. (Since then the line is always shown;
-    see round 14.)
+    decisions" says how to undo them. (Since then the line is
+    shown whenever a track is or was listed to decide; see round 15.)
   - An **Apply** that fails shows its error in the bar that holds the
     button (under it since round 14). Focus stays on the button.
     The page is scrolled only when the error would be covered, and then only

@@ -358,6 +358,22 @@ test('a cross-site POST is refused before authentication is even considered', as
   assert.equal(response.status, 403)
 })
 
+test('another site cannot have the services asked for their playlists', async () => {
+  delete process.env.WEBUI_AUTH_TOKEN
+  const from = async (url: string, site: string) =>
+    (
+      await middleware({
+        ...requestFor(url),
+        headers: new Headers({ host: 'localhost', 'sec-fetch-site': site }),
+      })
+    ).status
+  const list = 'http://localhost/api/bridge?playlists=youtube'
+  assert.equal(await from(list, 'cross-site'), 403)
+  assert.equal(await from(list, 'same-origin'), 200)
+  // Reading what is saved asks no service, and the other page cannot read the answer.
+  assert.equal(await from('http://localhost/api/bridge', 'cross-site'), 200)
+})
+
 test('a same-origin POST is allowed through', async () => {
   delete process.env.WEBUI_AUTH_TOKEN
   const response = await middleware({

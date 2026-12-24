@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { actionError, ApiError, ShownError, whileRetrying } from '../lib/api.ts'
+import { actionError, ApiError, outcomeUnknown, ShownError, whileRetrying } from '../lib/api.ts'
 
 test('actionError says what did not happen, then why', () => {
   const what = 'The playlist was not removed.'
@@ -48,4 +48,14 @@ test('whileRetrying replaces the request to try again', () => {
     whileRetrying('The log could not be read. Try again.'),
     'The log could not be read. This page tries again by itself.',
   )
+})
+
+test('only an answer with a reason of its own says for certain that nothing was done', () => {
+  assert.equal(outcomeUnknown(new ApiError('A playlist has changed.', 409)), false)
+  assert.equal(outcomeUnknown(new ShownError('Written for the user.')), false)
+  // The connection was lost, a proxy stopped waiting, or a page of another server came back.
+  assert.equal(outcomeUnknown(new ApiError('The web UI cannot be reached.', 0)), true)
+  assert.equal(outcomeUnknown(new ApiError('An error (504).', 504, undefined, true)), true)
+  assert.equal(outcomeUnknown(new ApiError('Something else.', 200, undefined, false, true)), true)
+  assert.equal(outcomeUnknown(new TypeError('x is undefined')), true)
 })

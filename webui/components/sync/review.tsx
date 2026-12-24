@@ -494,10 +494,26 @@ function GroupCount({ count }: { count: number }) {
   )
 }
 
+interface Failure {
+  text: string
+  key: string
+}
+/**
+ * The reason shown under the button at the bottom of the changes: what Check
+ * now there failed with, or else why the changes were not all applied, whoever
+ * started that. While Apply waits for its answer the last reason stays.
+ */
+export function barFailure(plan: Plan | undefined, error: Failure | null, busy: string): string {
+  if (error?.key === 'check') return error.text
+  if (plan?.state === 'failed' && plan.error && busy !== 'apply') return plan.error
+  return error?.key === 'apply' ? error.text : ''
+}
+
 export function Review({
   plan,
   pair,
   error,
+  attempt,
   busy,
   reconnect,
   land,
@@ -515,8 +531,10 @@ export function Review({
   land?: 'removals' | 'note'
   /** The services to reconnect before anything can be checked or applied. Empty when both are connected. */
   reconnect: string
-  /** What the last action here failed with, and the name of that action. `attempt` tells a failure from the one before it with the same words. */
-  error: { text: string; key: string; attempt?: number } | null
+  /** What the last action here failed with, and the name of that action. */
+  error: Failure | null
+  /** Tells a failure from the one before it with the same words. */
+  attempt: number
   /** The action running on this page, if any. Row actions are named `kind:row`. */
   busy: string
   handlers: ReviewHandlers
@@ -552,7 +570,8 @@ export function Review({
   const stale = plan.state !== 'pending'
   // An apply is running, started here or by an hourly check. Nothing can be
   // checked or decided until it ends; the page reads the result by itself.
-  const inProgress = plan.state === 'applying'
+  // The new state can be read a moment before the page has the answer itself.
+  const inProgress = plan.state === 'applying' || (stale && busy === 'apply')
   // The server refuses to apply changes older than this, so Apply is not
   // offered for them. The rows stay usable.
   const aged = !stale && !fresh
@@ -563,13 +582,11 @@ export function Review({
   // being applied it goes on saying so.
   const recheck = ready && !inProgress && (stale || aged || (byHand && !applying.additions))
   const hasBar = changes > 0 || recheck || inProgress
-  // What Apply or Check now in that bar failed with.
-  const barError =
-    error && hasBar && (error.key === 'apply' || error.key === 'check') ? error.text : ''
+  const barError = hasBar ? barFailure(plan, error, busy) : ''
   const recheckNote = inProgress
     ? 'These changes are being applied now. The list updates when it is done.'
     : stale
-      ? barError && error?.key === 'apply'
+      ? barError && error?.key !== 'check'
         ? 'Not every change was applied.'
         : 'These changes are out of date. Select Check now to see what is left.'
       : aged
@@ -700,18 +717,21 @@ export function Review({
       if (by > 0) window.scrollBy({ top: Math.ceil(by), behavior: 'instant' })
     }
   }, [busy, plan, land])
-  // An apply that ran elsewhere can end while focus is on the held button, and
-  // this section then leaves the page. Focus goes to the track list, which
-  // takes its place.
+  // This section can leave the page while focus is on its button. After an
+  // apply that ran elsewhere focus goes to the track list, which takes its
+  // place. A check that failed clears the changes: the reason is then under the
+  // playlist's name, so the page goes there, to the Check now beside it.
   React.useLayoutEffect(() => {
     const section = root.current
     return () => {
       if (!section?.contains(document.activeElement)) return
       requestAnimationFrame(() => {
         if (document.activeElement && document.activeElement !== document.body) return
+        const reason = document.getElementById('sync-error')
         const tracks = document.getElementById('tracks-title')
-        tracks?.focus({ preventScroll: true })
-        tracks?.scrollIntoView({ block: 'nearest' })
+        const next = reason ? document.getElementById('check-now') : tracks
+        next?.focus({ preventScroll: true })
+        ;(reason ?? tracks)?.scrollIntoView({ block: reason ? 'center' : 'nearest' })
       })
     }
   }, [])
@@ -908,7 +928,10 @@ export function Review({
       </div>
 
       {hasBar ? (
-        <div className="apply-bar" aria-busy={barError && busy === error?.key ? true : undefined}>
+        <div
+          className="apply-bar"
+          aria-busy={barError && (busy === 'apply' || busy === 'check') ? true : undefined}
+        >
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" role="status" className="track-meta tnum">
             {!ready
@@ -946,7 +969,7 @@ export function Review({
           </Button>
           {/* What the button failed with, after it, so the button that keeps focus does not move. It stays while the same is tried again. */}
           {barError ? (
-            <RowError key={error?.attempt} role="alert" data-bar-error className="mt-0 basis-full">
+            <RowError key={attempt} role="alert" data-bar-error className="mt-0 basis-full">
               {barError}
             </RowError>
           ) : null}
