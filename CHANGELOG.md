@@ -824,8 +824,14 @@
 - Activity searches the whole current log for the text you enter. It searched the
   last 600 lines, so **Show it in Activity** could find nothing after a few long
   playlists.
+- **Download log** saves the whole current log, not only the lines on the page.
+- What a search of the log found is announced to screen readers, and a search that
+  could not be made is no longer shown as one without a match.
+- A message that the web UI cannot be reached is replaced when it answers again.
+- An Activity tab in the background holds no connection. Several of them could keep
+  the web UI from loading in that browser.
 - The log has the reason of every failed playlist on one line with its name, also
-  for an unexpected error. gamdl's "Finished with 0 error(s)" is left out.
+  for an unexpected error and with `LOG_LEVEL=ERROR`. gamdl's "Finished with 0 error(s)" is left out.
 - On the page of a synced playlist, a failed download is a link to the section
   with its reason and **Check download now**.
 - "Not available from Apple" counts only tracks that Apple does not offer. A

@@ -7,7 +7,7 @@ import {
   type Provider,
 } from '../bridge/types.ts'
 import { toDecide, toReview } from '../entries.ts'
-import { COOKIES_EXPIRING_DAYS, formatCount } from '../format.ts'
+import { COOKIES_EXPIRING_DAYS, formatCount, withoutNames } from '../format.ts'
 import { downloadsMatter } from '../readiness.ts'
 import type { CookieStatus, PlaylistView } from '../store.ts'
 
@@ -179,7 +179,7 @@ const AT_MACHINE =
  */
 export function downloadFailure(error: string): { actor: 'agent' | 'user'; next: string } {
   // "2 of 403 tracks failed." is a number of tracks.
-  error = error.replace(/^\d+ of \d+ tracks? failed\. /, '')
+  error = withoutNames(error.replace(/^\d+ of \d+ tracks? failed\. /, ''))
   if (/limiting requests|\b429\b/i.test(error))
     return { actor: 'agent', next: 'Wait an hour, then call check_downloads for this url.' }
   if (/sign-?in|cookie|\b40[13]\b|unauthori[sz]ed/i.test(error))
@@ -199,7 +199,7 @@ export function downloadFailure(error: string): { actor: 'agent' | 'user'; next:
   if (/could not get its new name/i.test(error))
     return {
       actor: 'agent',
-      next: 'Another playlist failed too and is in this list. Solve that one first, then call check_downloads for this url.',
+      next: 'The playlist it names failed too and is in this list. Solve that one first, then call check_downloads for this url.',
     }
   // The sentence does not say why, so trying again blindly could go on forever.
   if (/activity log/i.test(error))

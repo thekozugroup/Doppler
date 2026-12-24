@@ -76,3 +76,6 @@ export function changedText(added: number, removed: number, automatic = false): 
     : 'nothing was added or removed'
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
+
+/** A message without the names it quotes: a playlist can be called “Cookies & Cream”. */
+export const withoutNames = (message: string) => message.replace(/“.*”/g, '“”')

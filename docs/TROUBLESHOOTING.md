@@ -63,6 +63,10 @@ log has the details."** This is said when the reason is not one of those above.
 last one with "Error:" says how the download ended, in the words of gamdl or of the
 system. An older log is in `config/logs`.
 
+**"2 of 400 tracks failed. The activity log says why."** Enter `Error downloading` in
+**Activity**: each failed track has one line with its title and the reason. They are
+tried again at each check.
+
 ---
 
 ## The playlist file looks wrong
@@ -88,9 +92,9 @@ almost identically. Without this the characters would simply be deleted.
 intact — that is a font problem in the player, not a naming problem. Confirm
 with `ls` on the host.
 
-**"The playlist file could not get its new name".** Two playlists changed names and
-the file of the other one could not be moved. That playlist shows the reason, for
-example a full disk. Both files are kept, and it is tried again at each check.
+**"The playlist file could not get its new name".** A playlist was given the name of
+another one, whose own file could not be moved. The message names that playlist, and
+its page shows the reason, for example a full disk. Both files are kept, and it is tried again at each check.
 
 **A playlist file vanished.** Files no configured playlist claims are moved to a
 `.trash` folder inside the playlist directory, never deleted. Look there.
@@ -256,6 +260,7 @@ disabling verification.
 | "Applying these changes was interrupted before it finished, so some of them may have been made. Select Check now to see what is left." | The web UI or the watcher stopped while it was applying changes | Select **Check now**. The new check lists what is still to add or remove |
 | "Rules changed · check again" or "Options changed · check again" | The library rules or this sync's options changed after the last check | Select **Check now** |
 | "Applying changes…" stays on a card | Changes are being written to the music service | Wait. If the web UI was stopped meanwhile, the card reads "Last apply failed" at the next load: select **Check now** |
+| "Apply not confirmed" | The web UI stopped answering while changes were written, so the page cannot know how it ended | Make the web UI reachable again. The page then shows the result by itself |
 | An agent's `decide`, `apply_changes` or `set_rules` call is refused | Agents may not make changes | Turn on "Let agents make changes you approved" under **Settings → Agents** |
 | An agent's search is refused | Agents may make 12 searches an hour in total | Wait the minutes the refusal names, or search on the playlist's page |
 

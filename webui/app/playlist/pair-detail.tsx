@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useTryAgain } from '@/components/use-try-again'
 import { useNow } from '@/components/use-now'
 import {
   applyEnded,
@@ -35,6 +36,7 @@ import {
   checkEnded,
   checkStarted,
   refreshBridge,
+  useBridge,
 } from '@/hooks/use-bridge'
 import { ApiError, actionError, errorMessage, notKnown, outcomeUnknown } from '@/lib/api'
 import { releaseLine } from '@/lib/bridge/era'
@@ -199,7 +201,7 @@ function useComparison(pairId: string, stamp: string, saved: string[]) {
       request.current += 1
     }
   }, [load, stamp])
-  return { data, error, loading, load }
+  return { data, error, loading, load, again: useTryAgain(load, loading, error) }
 }
 
 export function PairDetail({
@@ -234,6 +236,8 @@ export function PairDetail({
     at: 'head' | 'review'
     /** Set when the request got no answer with a reason: what the sync was like when it was sent. */
     unsure?: string
+    /** Shown instead once the web UI answers again: `text` says that it cannot be reached. */
+    back?: string
   } | null>(null)
   // What the last action on a listed track did. It is shown outside the list
   // of changes, so it is still on the page when that action emptied the list.
@@ -318,8 +322,13 @@ export function PairDetail({
   // may still have done its work: once the sync has moved on, what is shown
   // of it says more than "was not applied", which would then be false.
   const mark = [plan?.id, plan?.state, pair.checkedAt, pair.enabled].join('|')
+  const away = Boolean(useBridge().error)
   const failure =
-    lastFailure?.unsure !== undefined && lastFailure.unsure !== mark ? null : lastFailure
+    lastFailure?.unsure !== undefined && lastFailure.unsure !== mark
+      ? null
+      : lastFailure?.back && !away
+        ? { ...lastFailure, text: lastFailure.back }
+        : lastFailure
 
   // Every check, apply and decision changes what the comparison holds.
   // It is the same until an apply has ended, and so is what each track waits for.
@@ -375,22 +384,31 @@ export function PairDetail({
       unsure = outcomeUnknown(err)
       lost = unsure && err instanceof ApiError && err.status === 0
     } finally {
-      if (key === 'apply') applyEnded(!failed)
+      if (key === 'apply') applyEnded(!failed, unsure)
       const latest = await refreshBridge()
       if (key === 'check' && !latest) checkEnded(pair.id)
       // Whether the server did it cannot be told yet, but this page can be read.
-      if (unsure && latest && notKnown(what) !== what)
-        failed = `${notKnown(what)} If so, this page shows it in a moment. If not, try again.`
+      const back =
+        notKnown(what) !== what
+          ? `${notKnown(what)} If so, this page shows it in a moment. If not, try again.`
+          : `${what} No answer came. Try again.`
+      if (unsure && latest && notKnown(what) !== what) failed = back
       // A check or a search has its own sentence. The page was just read, so
       // the web UI can be reached.
-      else if (lost && latest) failed = `${what} No answer came. Try again.`
+      else if (lost && latest) failed = back
       const now = latest?.pairs.find((item) => item.id === pair.id)
       // What is stored with the sync is shown under its name, next to the
       // button up there. It is said again only where the action was taken
       // further down, as the name is then out of view.
       setFailure(
         failed && (at === 'review' || now?.error !== failed)
-          ? { text: failed, key, at, unsure: unsure ? sent : undefined }
+          ? {
+              text: failed,
+              key,
+              at,
+              unsure: unsure ? sent : undefined,
+              back: unsure && !latest ? back : undefined,
+            }
           : null,
       )
       // The page was left: nothing there can say it. A check that failed is said on the card.
@@ -609,12 +627,16 @@ export function PairDetail({
       </h2>
       {comparison.error ? (
         <div role="alert" className={cn('space-y-3', comparison.data && 'mb-6')}>
-          <p className="form-error">{comparison.error}</p>
+          <p className="form-error">
+            {comparison.data
+              ? 'The track list could not be updated. It is from the check before.'
+              : comparison.error}
+          </p>
           <Button
             variant="secondary"
             size="sm"
             pending={comparison.loading}
-            onClick={() => void comparison.load()}
+            onClick={comparison.again}
           >
             {comparison.loading ? 'Loading…' : 'Try again'}
           </Button>
