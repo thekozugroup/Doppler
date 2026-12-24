@@ -35,6 +35,8 @@ class Service implements MusicProvider {
   writes: string[] = []
   /** The service refuses every add. */
   failAdd = false
+  /** The service refuses every removal. */
+  failRemove = false
   /** A reading the service keeps answering with, in place of the playlist as it is. */
   snapshot?: Track[]
   private made = 0
@@ -71,6 +73,7 @@ class Service implements MusicProvider {
   }
   async remove(_id: string, target: Track) {
     assert.ok(this.canRemove, 'a removal was sent to a service that cannot remove')
+    if (this.failRemove) throw new Error('The service refused the removal.')
     this.writes.push(`remove ${target.entryId}`)
     this.records = this.records.filter((item) => item.entryId !== target.entryId)
   }
@@ -802,4 +805,59 @@ test('choosing the shared recording for a second copy of a sharing track leaves 
   await engine.applyPlan(plan.id, factory)
   plan = await engine.previewPair('pair', factory)
   assert.deepEqual([plan.additions, plan.unchanged, to.writes], [[], 3, ['add d2']])
+})
+
+test('a replacement whose removal fails says what was done, and nothing is added twice', async () => {
+  // On the playlist copied from. The new recording takes over the counterpart.
+  for (const there of [false, true]) {
+    await fs.rm(path.join(directory, 'bridge'), { recursive: true, force: true })
+    const first = track('sc', 'Alpha', { album: 'First', entryId: 'se2' })
+    const { from, to, factory } = await start(
+      'youtube',
+      [track('s1', 'Alpha', { entryId: 'se1', ...hits }), ...(there ? [first] : [])],
+      [track('d1', 'Alpha', { entryId: 'de1', album: 'First' })],
+      { source: [track('sc', 'Alpha', { album: 'First' })] },
+      { auto: 'additions' },
+    )
+    await saveMemory('pair', { ...(await readMemory('pair')), links: { s1: 'd1' } })
+    const plan = await engine.previewPair('pair', factory)
+    const before = plan.additions.length
+    from.failRemove = true
+    await assert.rejects(replace(factory, 'se1', 'sc'), (error: Error) => {
+      assert.equal(
+        error.message,
+        `The new recording ${there ? 'is already in the playlist' : 'was added'}, but “Alpha” could not be removed. The service refused the removal. Remove the old track yourself in YouTube Music.`,
+      )
+      return true
+    })
+    assert.deepEqual(from.writes, there ? [] : ['add sc'])
+    assert.equal(before, there ? 1 : 0)
+    from.failRemove = false
+    for (let run = 0; run < 3; run++) await engine.runScheduled('pair', factory)
+    assert.deepEqual([to.writes, ids(to.records)], [[], ['d1']])
+    assert.deepEqual((await savedPlan()).additions, [])
+    // Also once the person has removed the old one.
+    from.removeByHand('se1')
+    await engine.runScheduled('pair', factory)
+    assert.deepEqual([to.writes, (await savedPlan()).removals], [[], []])
+  }
+  // On the playlist copied to. The next check lists the old entry for removal.
+  await fs.rm(path.join(directory, 'bridge'), { recursive: true, force: true })
+  const { to, factory } = await start(
+    'apple',
+    [track('s1', 'Alpha', { entryId: 'se1' })],
+    [track('d1', 'Alpha', { entryId: 'de1', ...hits })],
+    { destination: [track('dc', 'Alpha', { album: 'First' })] },
+  )
+  await engine.previewPair('pair', factory)
+  to.failRemove = true
+  await assert.rejects(
+    replace(factory, 'de1', 'dc'),
+    /^Error: The new recording was added, but “Alpha” could not be removed\. .* Select Check now to see the remaining changes\.$/,
+  )
+  to.failRemove = false
+  const plan = await engine.previewPair('pair', factory)
+  assert.deepEqual([plan.additions, plan.removals.map((item) => item.entryId)], [[], ['de1']])
+  await engine.applyPlan(plan.id, factory)
+  assert.deepEqual(ids(to.records), ['dc'])
 })

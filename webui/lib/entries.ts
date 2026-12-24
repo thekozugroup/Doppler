@@ -359,7 +359,7 @@ export interface SearchOutcome {
 export function searchOutcome(before: Listed, after: Listed, query?: string): SearchOutcome {
   const known = new Set(before.candidates.map((track) => track.id))
   const added = after.candidates.filter((track) => !known.has(track.id)).length
-  const words = query ? ` for “${query}”` : ''
+  const words = query ? ` for “${query}”` : ' for this track'
   const verb = added === 1 ? 'was' : 'were'
   const found =
     added > 0 &&

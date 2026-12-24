@@ -594,11 +594,11 @@ test('a search says what it brought', () => {
     assert.equal(changed, !text.startsWith('Nothing'))
     return text
   }
-  assert.equal(said([], []), 'Nothing was found.')
+  assert.equal(said([], []), 'Nothing was found for this track.')
   assert.equal(said([], [], 'zzz'), 'Nothing was found for “zzz”.')
   assert.equal(said(['a'], ['a'], 'zzz'), 'Nothing new was found for “zzz”.')
   assert.equal(said([], ['a'], 'zzz'), '1 recording was found for “zzz”.')
-  assert.equal(said([], ['a', 'b']), '2 recordings were found.')
+  assert.equal(said([], ['a', 'b']), '2 recordings were found for this track.')
   // One that made room for a new one does not count.
   assert.equal(said(['a', 'b'], ['c', 'a']), '1 recording was added to the list.')
   assert.equal(said(['a'], ['b', 'c', 'a']), '2 recordings were added to the list.')
@@ -608,19 +608,25 @@ test('a search says what it brought', () => {
   assert.deepEqual(settled, { text: '“Song · First” is now chosen.', changed: true })
   assert.equal(
     searchOutcome(list(), { ...list('a'), target: { ...target, album: undefined } }).text,
-    '1 recording was found. “Song” is now chosen.',
+    '1 recording was found for this track. “Song” is now chosen.',
   )
   // For a problem track, a recording that follows the rules is suggested.
   const suggested = (id?: string) => ({ ...list('a'), suggestedId: id })
   assert.equal(
     searchOutcome(list(), suggested('a')).text,
-    '1 recording was found. “a” is now suggested.',
+    '1 recording was found for this track. “a” is now suggested.',
   )
-  assert.equal(searchOutcome(suggested('a'), suggested('a')).text, 'Nothing new was found.')
-  assert.equal(searchOutcome(suggested('a'), suggested()).text, 'Nothing new was found.')
+  assert.equal(
+    searchOutcome(suggested('a'), suggested('a')).text,
+    'Nothing new was found for this track.',
+  )
+  assert.equal(
+    searchOutcome(suggested('a'), suggested()).text,
+    'Nothing new was found for this track.',
+  )
   // One that was chosen before is not news.
   assert.equal(
     searchOutcome({ ...list('a'), target }, { ...list('a'), target }).text,
-    'Nothing new was found.',
+    'Nothing new was found for this track.',
   )
 })
