@@ -4,6 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 
+import { RowError } from '@/components/row-error'
 import { SettingGroup, SettingSwitch } from '@/components/setting-row'
 import { ConnectionPanel } from '@/components/sync/connection-panel'
 import { RulesPanel } from '@/components/sync/rules-panel'
@@ -207,9 +208,9 @@ export function ServicesGroup({
         ) : (
           <>
             {error ? (
-              <p role="alert" className="row-error py-2">
+              <RowError role="alert" className="py-2">
                 Not updating. {whileRetrying(error)}
-              </p>
+              </RowError>
             ) : null}
             {(['apple', 'youtube'] as const).map((provider) => {
               const connected = snapshot.connections[provider]

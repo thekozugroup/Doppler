@@ -4,17 +4,62 @@
 
 ### Changed
 
+- **Review page, round 13.**
+  - The short message at the bottom of the screen for what a row action
+    reported (round 12) is removed. It could cover the control that had
+    just taken focus. The report is under the playlist header and is
+    announced once; the row leaving the list is what shows that the action
+    went through.
+  - The report is no longer left cut in half by the top bar: the page moves
+    the few pixels it takes to show all of it or none of it.
+  - While a sync has remembered decisions, a line under "Changes and
+    decisions" says how to undo them: "Decisions you made here are
+    remembered. To undo them, open Sync options and turn on the Forget
+    switch."
+  - An **Apply** that fails shows its error in the bar that holds the
+    button. Focus stays on the button and the page is not scrolled. Before,
+    the page jumped to the top of "Changes and decisions" and left the
+    button off screen.
+  - After the last row of a group is removed, focus goes to the heading of
+    the next group that is left, or, when it was the last group, to the
+    last control of the group before it. Before, it went to the first
+    control of a later group and could skip a group in between.
+  - In Sync options on a large screen the fields no longer move when the
+    note next to **Save options** appears: its lines are kept free.
+  - A row's error starts with a warning icon, so it is told apart from help
+    text where colours are forced.
+  - After **Never add** on a track listed more than once, when a copy that
+    is already in the other playlist is then listed for removal, the report
+    says so: "This track is not added again. Its entry already in … is now
+    listed for removal."
+  - A replacement by a different song is no longer given the recording
+    chosen for the old song.
+  - A doubt of the decision model about one copy of a track holds every
+    copy of it.
+  - **Keep this recording** covers every track that has that recording.
+  - While changes are being applied, the playlist's card reads "Applying
+    changes…", and the MCP tools answer "These changes are being applied
+    now. Try again in a moment." Tracks to decide that were checked more
+    than 30 minutes ago say that a new check comes first.
+  - **MCP:** there is one
+    wording for changes older than 30 minutes: "These changes are more than
+    30 minutes old. Call check_sync before applying." A plan that was
+    already applied says "These changes were already applied. Call
+    check_sync to see what is new."
+  - The known limit of round 12 is worded correctly: automatic syncs add
+    the chosen recording for a few more copies per run until every copy has
+    it.
 - **Review page, round 12.**
   - A decision on a listed track no longer moves the list. The page scrolls
     only when the control that takes focus next is not fully in view, and
     then only far enough to clear the top bar and the tab bar. Before, the
     page scrolled to the report and back after every decision.
   - What a row action reported ("Track replaced.", or the reminder below) is
-    still shown under the playlist header. When that place is out of view,
-    the same sentence is also shown as a short message at the bottom of the
-    screen. It is announced once, by the status region. The page scrolls to
-    the report only when the report takes focus (the "Remove “…” yourself"
-    note on the playlist copied from) or when the last item was decided.
+    still shown under the playlist header. It is announced once, by the
+    status region, and can be out of view: the row leaving the list is what
+    is seen. The page scrolls to the report only when the report takes focus
+    (the "Remove “…” yourself" note on the playlist copied from) or when the
+    last item was decided.
   - "Your decision is remembered. To undo it, open Sync options and turn on
     the Forget switch." is shown after the first such decision of a visit,
     not after each one, and no longer stays under the note of a later
@@ -29,8 +74,8 @@
   - On a touch phone the list of replacements and **Replace track** under it
     are 8 px apart; they touched.
   - The page notices when changes pass 30 minutes while it is open: within a
-    minute the status reads "N waiting to apply" and **Apply** becomes
-    **Check now**, on the playlist's page and on its card.
+    minute the status reads "N waiting to apply" on the playlist's page and
+    on its card, and on the page **Apply** becomes **Check now**.
   - In Sync options the note "Saving this change clears the listed changes.
     Select Check now afterwards to list them again." shows only once a
     change that would clear them is made, next to **Save options**. The
@@ -56,8 +101,8 @@
     person the new list."
   - Known limit: when a track's copies hold entries that only look like the
     recording chosen for it, and another track fits those entries too,
-    automatic syncs add the chosen recording for one or two more copies per
-    run until every copy has it. Nothing is removed.
+    automatic syncs add the chosen recording for a few more copies per run
+    until every copy has it. Nothing is removed.
   - A recording chosen through a typed search applies to every copy of the
     track; before, an automatic mirror sync could remove the chosen one.
   - The comparison no longer shows rows as moved after a clean apply of a
@@ -85,11 +130,9 @@
   - Replacing one copy of a track that is listed twice and shares an entry
     no longer hides the addition of the second copy.
   - The note after **Replace track** is shown above "Changes and decisions".
-    The next row takes focus and the page is not scrolled to the note; when
-    the note is out of view it is also shown as a short message (see round
-    12). When the old track must be
-    removed on the playlist copied from, the note takes focus, because it
-    is the only place that names the track. Before, focus went to the
+    The next row takes focus and the page is not scrolled to the note. When
+    the old track must be removed on the playlist copied from, the note
+    takes focus, because it is the only place that names the track. Before, focus went to the
     "Remove …" heading in that case, even when the heading listed other
     tracks.
   - After the last pending item is decided, the confirmation stays on the
@@ -782,7 +825,9 @@
   reported instead of showing empty pages.
 - In the changes list on a playlist's page on a small screen, the result of an
   action is scrolled into view. How to undo Never add or Keep this recording is
-  said after one has gone through.
+  said after one has gone through. (Since then the page is not scrolled to it,
+  and a line under “Changes and decisions” says how to undo remembered
+  decisions.)
 - After a playlist is added, its row shows the download starting within seconds.
 - The dialog Close button is dimmed while a request keeps the dialog open.
 - The interval settings are selects. Arrow keys in a segmented setting save

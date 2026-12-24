@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
 import { DataTransferBoth, MoreHoriz, Refresh } from '@/components/icons'
+import { RowError } from '@/components/row-error'
 import { PairForm } from '@/components/sync/pair-form'
 import { TrackList, type TrackItem } from '@/components/track-list'
 import { Button } from '@/components/ui/button'
@@ -116,9 +117,7 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
         </div>
       ) : playlist.lastError ? (
         <>
-          <p className={cn('row-error', playlist.status !== 'failed' && 'text-warning')}>
-            {playlist.lastError}
-          </p>
+          <RowError warn={playlist.status !== 'failed'}>{playlist.lastError}</RowError>
           {/* The fix is one click from the reason, on its own line as on a sync's page. */}
           <p className="mt-2 text-footnote">
             {aboutSignIn ? (
@@ -156,9 +155,9 @@ function CheckButton({ playlist, label }: { playlist: Playlist; label: string })
         {checking ? 'Checking…' : label}
       </Button>
       {error ? (
-        <p role="alert" className="row-error basis-full">
+        <RowError role="alert" className="basis-full">
           {error}
-        </p>
+        </RowError>
       ) : null}
     </>
   )

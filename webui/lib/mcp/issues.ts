@@ -323,6 +323,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
     const byHand = byHandCount(plan)
     // What apply_changes would write: removals the service cannot make are not among it.
     const changes = plan.additions.length + plan.removals.length - byHand
+    const aged = (input.now ?? Date.now()) - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS
     if (toDecide(plan) > 0)
       issues.push({
         kind: 'decisions_waiting',
@@ -332,12 +333,9 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         message: problemsOnly(plan)
           ? `In “${pair.name}”, ${reviewSummary(plan)}.`
           : `“${pair.name}” has ${reviewSummary(plan)}.`,
-        next: `Show the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide${needsSwitch}.`,
+        next: `Show the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide${needsSwitch}.${aged ? ' These were checked more than 30 minutes ago; call check_sync first.' : ''}`,
       })
-    else if (
-      changes > 0 &&
-      (input.now ?? Date.now()) - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS
-    )
+    else if (changes > 0 && aged)
       // apply_changes refuses changes this old, as get_decisions says
       // (can_apply false). They are not ready: the next step is a new check.
       issues.push({

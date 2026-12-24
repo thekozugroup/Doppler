@@ -2852,3 +2852,123 @@ test('replace_entry names the old entry by its album and its place, also when th
   })
   await saveState({ pairs: [], plans: [], events: [] })
 })
+
+// --- Round 13 --------------------------------------------------------------------
+
+test('changes that are being applied right now say so everywhere, and nothing sends the agent to a check that would be refused', async () => {
+  const { entryStatus, buildEntries } = await import('../lib/entries.ts')
+  const { locked } = await import('../lib/bridge/storage.ts')
+  const read = async (name: string, args: Json = {}) =>
+    JSON.parse((await callTool(name, args)).content[0].text)
+  const added = { source: song('1'), target: song('y1'), candidates: [song('y1')] }
+  await saveState({
+    pairs: [pair({ checkedAt: new Date().toISOString() })],
+    plans: [planOf({ state: 'applying', additions: [added] })],
+    events: [],
+  })
+  await allowWrites(async () => {
+    // The apply holds the lock from start to end.
+    await locked(async () => {
+      const decisions = await read('get_decisions', { pair_id: 'a' })
+      assert.deepEqual(
+        [decisions.state, decisions.can_apply, decisions.cannot_apply_because],
+        ['applying', false, 'These changes are being applied now. Try again in a moment.'],
+      )
+      assert.equal(
+        await errorOf('apply_changes', { plan_id: 'plan', approved_by_user: true }),
+        'These changes are being applied now. Try again in a moment. Nothing was done.',
+      )
+      // A check is refused meanwhile, in words that say the same.
+      assert.equal(
+        await errorOf('check_sync', { pair_id: 'a' }),
+        'Another check or change is still running. Try again in a moment.',
+      )
+      const listed = (await read('list_playlists')).playlists.find(
+        (item: Json) => item.pair_id === 'a',
+      )
+      assert.deepEqual([listed.status, listed.needs_attention], ['Applying changes…', false])
+      // Nothing is wrong, and nothing waits for anyone.
+      assert.deepEqual(
+        (await read('get_status')).issues.filter((item: Json) => item.pair_id === 'a'),
+        [],
+      )
+      const state = await readState()
+      const [entry] = buildEntries([], state.pairs, state.plans)
+      assert.deepEqual(entryStatus(entry), {
+        tone: 'status-busy',
+        label: 'Applying changes…',
+        attention: false,
+      })
+    })
+  })
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('changes that were already applied, or are older than thirty minutes, say which, in get_decisions and in the refusal', async () => {
+  const read = async (name: string, args: Json = {}) =>
+    JSON.parse((await callTool(name, args)).content[0].text)
+  const added = { source: song('1'), target: song('y1'), candidates: [song('y1')] }
+  const old = new Date(Date.now() - 31 * 60_000).toISOString()
+  const cases: Array<[Partial<Plan>, string]> = [
+    [
+      { state: 'applied' },
+      'These changes were already applied. Call check_sync to see what is new.',
+    ],
+    [
+      { createdAt: old, additions: [added] },
+      'These changes are more than 30 minutes old. Call check_sync before applying.',
+    ],
+    [{ state: 'failed', error: 'Stopped.' }, 'These changes are out of date. Call check_sync.'],
+  ]
+  await allowWrites(async () => {
+    for (const [extra, why] of cases) {
+      await saveState({
+        pairs: [pair({ checkedAt: old })],
+        plans: [planOf(extra)],
+        events: [],
+      })
+      const decisions = await read('get_decisions', { pair_id: 'a' })
+      assert.deepEqual([decisions.can_apply, decisions.cannot_apply_because], [false, why])
+      assert.equal(
+        await errorOf('apply_changes', { plan_id: 'plan', approved_by_user: true }),
+        `${why} Nothing was done.`,
+      )
+      // Nothing was written, and the plan is as it was.
+      assert.equal((await readState()).plans[0].state, extra.state ?? 'pending')
+    }
+  })
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('tracks to decide that were checked more than thirty minutes ago say that a new check comes first', () => {
+  const waits = {
+    ...healthy,
+    plans: [
+      planOf({
+        createdAt: '2026-01-01T00:00:00Z',
+        additions: [{ source: song('1'), candidates: [] }],
+      }),
+    ],
+  }
+  const checked = Date.parse('2026-01-01T00:00:00Z')
+  const step =
+    'Show the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide.'
+  const [fresh] = findIssues({ ...waits, now: checked + 30 * 60_000 })
+  assert.deepEqual([fresh.kind, fresh.next], ['decisions_waiting', step])
+  const [aged] = findIssues({ ...waits, now: checked + 30 * 60_000 + 1 })
+  assert.deepEqual(
+    [aged.kind, aged.next],
+    [
+      'decisions_waiting',
+      `${step} These were checked more than 30 minutes ago; call check_sync first.`,
+    ],
+  )
+})
+
+test('decide says that a decision on a track listed several times covers every copy', () => {
+  const decide = TOOLS.find((tool) => tool.name === 'decide')!
+  assert.match(
+    decide.description,
+    /A decision on a track listed several times covers every copy: their rows share the source_id\./,
+  )
+})

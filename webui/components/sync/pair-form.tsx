@@ -79,6 +79,9 @@ function Choice<T extends string>({
   )
 }
 
+const CLEARS_NOTE =
+  'Saving this change clears the listed changes. Select Check now afterwards to list them again.'
+
 /** Start a sync, or edit the options of an existing one. */
 export function PairForm({
   pair,
@@ -517,13 +520,23 @@ export function PairForm({
             ) : null}
           </DialogBody>
           <DialogFooter>
-            {/* Beside the button it is about, so the fields above do not move when it appears. Always here, so it is announced then. */}
+            {/* Beside the button it is about. The status is always here, so the note is announced when it appears. Where the dialog is centred, an unseen copy keeps the note's lines while it is empty, so the dialog and its fields do not move when it appears. */}
             {pair ? (
-              <p id="form-clears" role="status" className="track-meta empty:hidden sm:basis-full">
-                {clears
-                  ? 'Saving this change clears the listed changes. Select Check now afterwards to list them again.'
-                  : ''}
-              </p>
+              <div className="max-sm:contents sm:grid sm:basis-full">
+                <p
+                  aria-hidden="true"
+                  className="track-meta invisible col-start-1 row-start-1 max-sm:hidden"
+                >
+                  {CLEARS_NOTE}
+                </p>
+                <p
+                  id="form-clears"
+                  role="status"
+                  className="track-meta col-start-1 row-start-1 max-sm:empty:hidden"
+                >
+                  {clears ? CLEARS_NOTE : ''}
+                </p>
+              </div>
             ) : null}
             {held && pair ? (
               <p id="form-held" className="track-meta">

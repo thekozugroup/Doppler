@@ -385,7 +385,9 @@ async function settle(
   let after = settled(pair, memory)
   // As in a check: a waiting track whose recording is in the playlist, as an
   // entry nobody has, takes that entry. It is its own from now on.
-  for (let again = true; again;) {
+  // Each round gives one waiting track an entry, so there are never more
+  // rounds than waiting tracks.
+  for (let again = true, rounds = after.absent.length + 2; again && rounds > 0; rounds--) {
     again = false
     for (const track of after.absent) {
       const target = plan.additions.find((item) => item.source.id === track.id)?.target
@@ -932,10 +934,15 @@ export async function analyse(
   }
   // The decision model answers for each copy of a track by itself, and its
   // budget may end between two of them: a copy it answered for leads.
+  // Its doubt about one copy goes before its approval of another, whichever
+  // comes first, so that the copies wait for a person together.
   const heard = new Map<string, Match>()
-  for (const match of plan.additions)
-    if (match.verdict?.by === 'model' && !heard.has(match.source.id))
+  for (const match of plan.additions) {
+    if (match.verdict?.by !== 'model') continue
+    const lead = heard.get(match.source.id)
+    if (!lead || (lead.verdict?.status === 'verified' && match.verdict.status !== 'verified'))
       heard.set(match.source.id, match)
+  }
   for (const lead of heard.values()) sameForCopies(plan, lead.source.id, lead)
   sameForCopies(plan)
   return {
@@ -1244,8 +1251,11 @@ export async function acceptMatch(planId: string, sourceId: string, index?: numb
     const match = plan.additions[addition(plan, sourceId, index)]
     if (!match.target || !match.verdict)
       throw new Refusal('Choose a recording before accepting it.')
-    match.verdict.accepted = true
     pair.accepted = [...new Set([...(pair.accepted || []), match.target.id])]
+    // Kept is remembered for the recording, so it holds for every track that
+    // waits to be added as that recording, as the next check has it.
+    for (const item of plan.additions)
+      if (item.target?.id === match.target.id && item.verdict) item.verdict.accepted = true
     sameForCopies(plan, sourceId, match)
     plan.id = randomUUID()
     await saveState(state)
@@ -1594,7 +1604,25 @@ async function rememberReplacement(
     // entry is that copy, or a further one that is not on the other playlist
     // yet: what takes the place of the latter is not there either.
     const sharing = also[place] !== undefined
-    const further = at === undefined && !sharing && !!old && shared.has(old.id)
+    // Copies that share nothing are one as good as another, so which of
+    // them has the entry is not for their order to say. While one copy has
+    // an entry and another has none, the entry is that of a copy that stays:
+    // what takes the place of the replaced one is a track of its own, with
+    // nothing on the other playlist yet. (A recording a reading does not
+    // list yet is there all the same, so nothing is concluded from it.)
+    const late = lagging(waiting, memory.source, memory.destination).some(
+      (item) => item.side === 'destination' && item.by === memory.links[old?.id || ''],
+    )
+    const uneven =
+      !sharing &&
+      !late &&
+      live.some(
+        (index, nth) =>
+          index !== position &&
+          memory.source[index].id === old?.id &&
+          (own[nth] !== undefined || also[nth] !== undefined) !== (at !== undefined),
+      )
+    const further = !!old && ((at === undefined && !sharing && shared.has(old.id)) || uneven)
     const counterpart = further
       ? undefined
       : at === undefined

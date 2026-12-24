@@ -2,10 +2,10 @@
 
 import * as React from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { toast } from 'sonner'
 
 import { ArrowRight, Check, MoreHoriz, Refresh, WarningCircle } from '@/components/icons'
 import { action, readBridge, type Snapshot } from '@/components/sync/api'
+import { RowError } from '@/components/row-error'
 import { PairForm } from '@/components/sync/pair-form'
 import { Review } from '@/components/sync/review'
 import { ServicesLink } from '@/components/sync/services-link'
@@ -50,7 +50,7 @@ import {
 import { restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 import { songRows, type SongRow } from '@/lib/lines'
-import { ERROR_TOAST_MS, notifySuccess } from '@/lib/notify'
+import { notifySuccess } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { DownloadSection } from './download-detail'
 import { BackLink, PlaylistHead } from './playlist-view'
@@ -95,18 +95,6 @@ const REMEMBERED = {
   listed:
     'Your decision is remembered. To undo it, open Sync options and turn on the Forget switch.',
   gone: 'Your decision is remembered, so the track is not listed again. To undo that, open Sync options and turn on the Forget switch.',
-}
-
-/** Whether all of an element is on screen, clear of the top bar and of the tab bar where there is one. */
-function inView(element: HTMLElement | null): boolean {
-  if (!element) return false
-  const rect = element.getBoundingClientRect()
-  if (!rect.height) return false
-  const top = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0
-  const bar = [...document.querySelectorAll('nav')]
-    .map((nav) => nav.getBoundingClientRect())
-    .find((nav) => nav.height > 0 && nav.top > window.innerHeight / 2)
-  return rect.top >= top && rect.bottom <= (bar ? bar.top : window.innerHeight)
 }
 
 const readComparison = (pairId: string) =>
@@ -218,18 +206,40 @@ export function PairDetail({
   // the rows do not move. `listed` is a decision whose track stays in the list.
   const [remembered, setRemembered] = React.useState<'' | 'listed' | 'gone'>('')
   const reminded = React.useRef(false)
-  // What the running action reported, until the action has ended: when it is
-  // then out of view above, it is also shown as a short message.
-  const reported = React.useRef('')
+  // A remembered decision went through on this visit. The line under the
+  // heading of the changes that says how to undo one is then shown at once,
+  // in the same draw as the reminder, before the sync has been read again.
+  const [decided, setDecided] = React.useState(false)
   // Where the list of changes was before a report above it appeared or went,
   // so the page can be scrolled by as much and the rows stay where they were.
   const held = React.useRef<number | null>(null)
+  const lists = () => document.querySelector('#decisions .decision-lists')
   const hold = () => {
-    held.current = document.getElementById('decisions')?.getBoundingClientRect().top ?? null
+    held.current = lists()?.getBoundingClientRect().top ?? null
+  }
+  // The report is left wholly above the top bar or wholly below it, not cut
+  // by it: the page is moved by the few pixels that takes, the shorter way
+  // that keeps the control with focus clear of the top bar and the tab bar.
+  const unclip = () => {
+    const region = outcome.current?.getBoundingClientRect()
+    const bar = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0
+    if (!region?.height || region.top >= bar || region.bottom <= bar) return
+    const tabs = [...document.querySelectorAll('nav')]
+      .map((nav) => nav.getBoundingClientRect())
+      .find((nav) => nav.height > 0 && nav.top > window.innerHeight / 2)
+    const floor = tabs ? tabs.top : window.innerHeight
+    const active = document.activeElement
+    const focused = active && active !== document.body ? active.getBoundingClientRect() : null
+    const clear = (by: number) =>
+      !focused || (focused.top - by >= bar && focused.bottom - by <= floor)
+    // Whole pixels, outwards, so no fraction of it is left under the bar.
+    const shown = Math.floor(region.top - bar)
+    const hidden = Math.ceil(region.bottom - bar)
+    const by = (-shown <= hidden ? [shown, hidden] : [hidden, shown]).find(clear)
+    if (by !== undefined) window.scrollBy({ top: by, behavior: 'instant' })
   }
   const report = (text: string) => {
     hold()
-    reported.current = text
     setNote(text)
   }
   // Where focus goes once the running action has ended, when not to the next
@@ -271,11 +281,17 @@ export function PairDetail({
     [rows, pair, plan],
   )
 
-  const run = async (key: string, fn: () => Promise<void>, what: string, at: 'head' | 'review') => {
+  // `done` is called after an action that went through, with the state read after it.
+  const run = async (
+    key: string,
+    fn: () => Promise<void>,
+    what: string,
+    at: 'head' | 'review',
+    done?: (latest: Snapshot | null) => void,
+  ) => {
     if (running.current) return
     running.current = true
     hold()
-    reported.current = ''
     setFailure(null)
     setNote('')
     setLand(undefined)
@@ -294,6 +310,7 @@ export function PairDetail({
       const now = latest?.pairs.find((item) => item.id === pair.id)
       // A failed check is stored with the sync and shown under its name, so it is not said twice.
       if (failed && now?.error !== failed) setFailure({ text: failed, key, at })
+      if (!failed) done?.(latest ?? null)
       running.current = false
       setBusy('')
     }
@@ -327,20 +344,23 @@ export function PairDetail({
     data: Record<string, unknown>,
     what: string,
     after?: 'listed' | 'gone',
+    done?: (latest: Snapshot | null) => void,
   ) =>
     void run(
       key,
       async () => {
         await action(name, { id: plan?.id, ...data })
         // Said after the first such decision of a visit, not after each one.
-        if (!after || reminded.current) return
-        reminded.current = true
+        if (!after) return
         hold()
-        reported.current = REMEMBERED[after]
+        setDecided(true)
+        if (reminded.current) return
+        reminded.current = true
         setRemembered(after)
       },
       what,
       'review',
+      done,
     )
 
   // A sync that was just created shows nothing useful until its first check.
@@ -410,9 +430,10 @@ export function PairDetail({
     const before = held.current
     held.current = null
     if (before === null) return
-    const now = document.getElementById('decisions')?.getBoundingClientRect().top
+    const now = lists()?.getBoundingClientRect().top
     if (now === undefined || now === before) return
     window.scrollBy({ top: now - before, behavior: 'instant' })
+    unclip()
   })
   // As an action on a listed track ends, focus has a place again, and the
   // page is not scrolled unless that place is out of view:
@@ -422,13 +443,11 @@ export function PairDetail({
   // - otherwise the list of changes has moved focus to the next row, and
   //   scrolled no further than that control needs to be clear of the top bar
   //   and the tab bar.
-  // A report that is then out of view is also shown as a short message. The
-  // status region has announced it, so the message is not read out again.
+  // The report above the list of changes is announced by its status region.
+  // The page is not scrolled to it: the row leaving the list is what is seen.
   React.useEffect(() => {
     if (busy || !rowAction.current) return
     rowAction.current = false
-    const text = reported.current
-    reported.current = ''
     if (land === 'note' && noteText.current) {
       noteText.current.focus({ preventScroll: true })
       noteText.current.scrollIntoView({ block: 'nearest' })
@@ -442,12 +461,8 @@ export function PairDetail({
       if (outcome.current?.childElementCount) outcome.current.scrollIntoView({ block: 'nearest' })
       return
     }
-    if (text && !inView(outcome.current))
-      toast(
-        <span aria-hidden="true">{text}</span>,
-        // More than one sentence gets the time an error gets, as in notifySuccess.
-        /[.?!] \S/.test(text) ? { duration: ERROR_TOAST_MS } : undefined,
-      )
+    // The list of changes has scrolled for the control it gave focus to.
+    unclip()
   }, [busy, reviewing, land])
   const tracks = (
     <section aria-labelledby="tracks-title">
@@ -568,20 +583,12 @@ export function PairDetail({
             : ''}
         </p>
         {pair.error ? (
-          <p role="alert" className="row-error">
-            {pair.error}
-          </p>
+          <RowError role="alert">{pair.error}</RowError>
         ) : plan?.error && plan.state !== 'pending' ? (
           // Changes that could not be applied are no longer offered, so the reason is kept here.
-          <p role="alert" className="row-error">
-            {plan.error}
-          </p>
+          <RowError role="alert">{plan.error}</RowError>
         ) : null}
-        {failure?.at === 'head' ? (
-          <p role="alert" className="row-error">
-            {failure.text}
-          </p>
-        ) : null}
+        {failure?.at === 'head' ? <RowError role="alert">{failure.text}</RowError> : null}
         {/* The fix is one click from the reason. */}
         {!ready ||
         mentionsReconnect(pair.error) ||
@@ -608,6 +615,7 @@ export function PairDetail({
           pair={pair}
           error={failure?.at === 'review' ? failure : null}
           land={land}
+          decided={decided}
           reconnect={missing}
           busy={busy}
           handlers={{
@@ -652,6 +660,16 @@ export function PairDetail({
                 { sourceId: match.source.id, index },
                 'Your decision was not saved.',
                 'gone',
+                // A copy of the track that is already in the other playlist no
+                // longer has a track to belong to, so a sync that also removes
+                // lists it for removal. The report says so when the list grew.
+                (latest) => {
+                  const after = latest?.plans.find((item) => item.pairId === pair.id)
+                  if (after?.state === 'pending' && after.removals.length > plan.removals.length)
+                    report(
+                      `This track is not added again. Its entry already in ${destination} is now listed for removal.`,
+                    )
+                },
               ),
             onFind: (issue, query) =>
               decide(
@@ -766,6 +784,7 @@ export function PairDetail({
             // What was said about the old list, and how to undo a decision, no longer applies.
             setNote('')
             setRemembered('')
+            setDecided(false)
             notifySuccess(
               cleared && waiting > 0 ? `${text} The listed changes were cleared.` : text,
             )

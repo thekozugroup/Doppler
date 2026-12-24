@@ -27,7 +27,9 @@ waiting for a decision, and then the last check's changes:
 
 To undo **Never add**, **Keep this recording** or **Stop listing this**, open
 **Sync options** and turn on the **Forget … remembered decisions** switch, then
-save. Those tracks are listed again at the next check.
+save. Those tracks are listed again at the next check. While a sync has
+remembered decisions, a line under "Changes and decisions" on its page says
+this too.
 
 **Apply** reads both playlists again before writing. If either changed, the
 preview must be refreshed. A preview expires after 30 minutes.
@@ -442,7 +444,9 @@ stopped mid-operation is taken over automatically: at once when that process is
 gone, otherwise after 10 minutes without a sign of life. If "Another check or
 change is still running" persists longer, stop the web UI and watcher, remove
 `CONFIG_DIR/bridge/.operation-lock`, and restart. A preview left in `applying`
-state cannot be replayed; run a fresh check.
+state by a process that stopped is shown as a failed apply (“Applying these
+changes was interrupted before it finished, so some of them may have been made.
+Select Check now to see what is left.”); select **Check now**.
 
 The decision model additionally needs the endpoint you configure.
 
