@@ -4,6 +4,36 @@
 
 ### Changed
 
+- **Review page, round 14.**
+  - Under "Changes and decisions" one line is always shown: "Keep this
+    recording, Never add and Stop listing this are remembered. To undo one
+    later, open Sync options." It no longer appears with the first decision,
+    so nothing moves then. "Your decision is remembered." is now announced to
+    screen readers only.
+  - The playlist header shows "N remembered decisions" while there are any,
+    also when the playlist is in sync. Selecting it opens Sync options.
+  - While changes are being applied, the page says "These changes are being
+    applied now. The list updates when it is done." and holds **Check now**
+    and **Apply**. Before, the bar said that the changes were out of date.
+  - What **Apply** failed with is shown under the button, so the button stays
+    where it is, and it stays until the next attempt has an answer.
+  - On a screen less than 700 pixels high or 360 wide, messages such as "Rules
+    saved." are shown under the top bar. At the bottom they covered the button
+    that had just been used.
+  - The report of an action is measured against the visible edge of the top
+    bar. Before, 8 pixels of it could be under the bar.
+  - An error under a form field starts with the same warning icon as an error
+    in a row.
+  - Fixed: a track that shares another track's entry, and is listed more than
+    once, did not get its second copy added once the other track was removed
+    from the playlist or set to **Never add**.
+  - **MCP:** `decide` and `apply_changes` give the same reason for changes
+    that no longer wait. `apply_changes` says how many additions need a
+    decision and names `get_decisions`. "Another check or change is still
+    running. Try again in a moment." ends with "Nothing was done.", and a
+    `search_service` refused that way does not count towards the hourly
+    searches. The description of `decide` says that `keep_recording` covers
+    every track waiting for that recording.
 - **Review page, round 13.**
   - The short message at the bottom of the screen for what a row action
     reported (round 12) is removed. It could cover the control that had
@@ -13,11 +43,10 @@
   - The report is no longer left cut in half by the top bar: the page moves
     the few pixels it takes to show all of it or none of it.
   - While a sync has remembered decisions, a line under "Changes and
-    decisions" says how to undo them: "Decisions you made here are
-    remembered. To undo them, open Sync options and turn on the Forget
-    switch."
+    decisions" says how to undo them. (Since then the line is always shown;
+    see round 14.)
   - An **Apply** that fails shows its error in the bar that holds the
-    button. Focus stays on the button and the page is not scrolled. Before,
+    button (under it since round 14). Focus stays on the button and the page is not scrolled. Before,
     the page jumped to the top of "Changes and decisions" and left the
     button off screen.
   - After the last row of a group is removed, focus goes to the heading of
@@ -26,7 +55,7 @@
     control of a later group and could skip a group in between.
   - In Sync options on a large screen the fields no longer move when the
     note next to **Save options** appears: its lines are kept free.
-  - A row's error starts with a warning icon, so it is told apart from help
+  - An error next to a control or a row starts with a warning icon, so it is told apart from help
     text where colours are forced.
   - After **Never add** on a track listed more than once, when a copy that
     is already in the other playlist is then listed for removal, the report
@@ -38,12 +67,13 @@
     copy of it.
   - **Keep this recording** covers every track that has that recording.
   - While changes are being applied, the playlist's card reads "Applying
-    changes…", and the MCP tools answer "These changes are being applied
-    now. Try again in a moment." Tracks to decide that were checked more
+    changes…", and `get_decisions` and `apply_changes` answer "These changes
+    are being applied now. Try again in a moment." Other tools that need the
+    playlists answer "Another check or change is still running. Try again in
+    a moment." Tracks to decide that were checked more
     than 30 minutes ago say that a new check comes first.
-  - **MCP:** there is one
-    wording for changes older than 30 minutes: "These changes are more than
-    30 minutes old. Call check_sync before applying." A plan that was
+  - **MCP:** there is one wording for changes older than 30 minutes: "These
+    changes are more than 30 minutes old. Call check_sync before applying." A plan that was
     already applied says "These changes were already applied. Call
     check_sync to see what is new."
   - The known limit of round 12 is worded correctly: automatic syncs add
@@ -63,7 +93,7 @@
   - "Your decision is remembered. To undo it, open Sync options and turn on
     the Forget switch." is shown after the first such decision of a visit,
     not after each one, and no longer stays under the note of a later
-    replacement.
+    replacement. (Since round 14 it is announced to screen readers only.)
   - A row action that fails shows its error in that row, under the row's
     buttons, and focus stays on the button that was pressed. Before, the
     error was at the top of "Changes and decisions", out of view.

@@ -51,7 +51,8 @@ const route: {
 } = await import(pathToFileURL(patched).href)
 const { APPLY_INTERRUPTED } = await import('../lib/bridge/engine.ts')
 const { AUTO_ERROR } = await import('../lib/bridge/options.ts')
-const { readState, saveMemory, saveState } = await import('../lib/bridge/storage.ts')
+const { readMemory, readState, saveCredentials, saveMemory, saveState } =
+  await import('../lib/bridge/storage.ts')
 beforeEach(() => fsp.rm(path.join(sandbox, 'bridge'), { recursive: true, force: true }))
 
 const post = (body: unknown) =>
@@ -201,4 +202,138 @@ test('a request that names no sync, or one that does not exist, is refused with 
   // A body that is not an action at all.
   assert.equal((await post('[]')).status, 400)
   assert.equal((await post({ action: 'nothing' })).status, 400)
+})
+
+// --- Round 14: one test for each action, of what it saves ------------------------
+
+const track = (id: string, title = 'Song') => ({ id, title, artist: 'Artist' })
+/** Two flagged additions of one track that were given different recordings. */
+const flagged = (target: string) => ({
+  source: track('s'),
+  target: track(target),
+  candidates: [track(target)],
+  verdict: { status: 'suspect' as const, by: 'rules' as const, issues: ['Compilation'] },
+})
+
+test('accept keeps the recording of the row it names, and skip leaves the track out', async () => {
+  const waiting = () =>
+    saveState({
+      pairs: [pairOf()],
+      plans: [planOf({ additions: [flagged('d1'), flagged('d2')] })],
+      events: [],
+    })
+  await waiting()
+  let answer = await post({ action: 'accept', id: 'plan', sourceId: 's', index: 1 })
+  assert.equal(answer.status, 200)
+  let { pair } = await saved()
+  assert.deepEqual([pair.accepted, pair.skipped], [['d2'], undefined])
+  // Without a row, the first one of the track. An index that is no number is not one.
+  await waiting()
+  await post({ action: 'accept', id: 'plan', sourceId: 's', index: '1' })
+  assert.deepEqual((await saved()).pair.accepted, ['d1'])
+  await waiting()
+  answer = await post({ action: 'skip', id: 'plan', sourceId: 's', index: 0 })
+  assert.deepEqual([answer.status, answer.body.additions], [200, []])
+  pair = (await saved()).pair
+  assert.deepEqual([pair.accepted, pair.skipped], [undefined, ['s']])
+})
+
+test('a new sync only adds tracks unless it is asked to mirror', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) =>
+    String(input instanceof Request ? input.url : input).includes('googleapis')
+      ? Response.json({ items: [{ id: 'yt', snippet: { title: 'To' } }] })
+      : Response.json({ data: [{ id: 'p.a', attributes: { name: 'From', canEdit: true } }] }),
+  )
+  await saveCredentials({
+    apple: { developerToken: 'developer', userToken: 'user', storefront: 'us' },
+    youtube: { accessToken: 'access', expiresAt: Date.now() + 3_600_000 },
+  })
+  const wanted = { action: 'create', source: 'apple', sourceId: 'p.a', destinationId: 'yt' }
+  for (const [mode, expected] of [
+    [undefined, 'add'],
+    ['everything', 'add'],
+    ['mirror', 'mirror'],
+  ]) {
+    await saveState({ pairs: [], plans: [], events: [] })
+    const answer = await post({ ...wanted, mode })
+    const { pair } = await saved()
+    assert.deepEqual([answer.status, answer.body], [201, { created: true, id: pair.id }])
+    assert.deepEqual(
+      [pair.mode, pair.auto, pair.enabled, pair.eraCheck, pair.sourceName, pair.destinationName],
+      [expected, undefined, true, true, 'From', 'To'],
+    )
+  }
+  // The same two playlists again: refused, and nothing is added.
+  assert.equal((await post(wanted)).status, 400)
+  assert.equal((await readState()).pairs.length, 1)
+})
+
+test('removing a sync removes its changes and its memory, and those of no other', async () => {
+  await saveState({
+    pairs: [pairOf(), pairOf({ id: 'other' })],
+    plans: [planOf(), planOf({ id: 'theirs', pairId: 'other' })],
+    events: [],
+  })
+  const memory = { source: [], destination: [], links: { a: 'b' }, verdicts: {} }
+  await saveMemory('pair', memory)
+  await saveMemory('other', memory)
+  assert.deepEqual((await post({ action: 'remove', id: 'pair' })).body, { saved: true })
+  const state = await readState()
+  assert.deepEqual(
+    [state.pairs.map((item) => item.id), state.plans.map((item) => item.id)],
+    [['other'], ['theirs']],
+  )
+  assert.deepEqual((await readMemory('pair')).links, {})
+  assert.deepEqual((await readMemory('other')).links, { a: 'b' })
+  // Pausing keeps both.
+  await post({ action: 'toggle', id: 'other' })
+  assert.deepEqual([(await saved()).pair.enabled, (await saved()).plans], [false, ['theirs']])
+})
+
+test('each Forget switch forgets its own decisions only', async () => {
+  const remembering = { skipped: ['s'], accepted: ['d'] }
+  for (const [sent, left] of [
+    [{ clearSkipped: true }, [undefined, ['d']]],
+    [{ clearAccepted: true }, [['s'], undefined]],
+    [{ clearSkipped: 'yes', clearAccepted: 1 }, [['s'], ['d']]],
+  ]) {
+    await saveState({ pairs: [pairOf(remembering)], plans: [planOf()], events: [] })
+    await post({ action: 'update', id: 'pair', ...sent })
+    const { pair } = await saved()
+    assert.deepEqual([pair.skipped, pair.accepted], left, JSON.stringify(sent))
+  }
+})
+
+test('a replacement needs the recording to use, and a decision needs a track', async () => {
+  await saveState({ pairs: [pairOf()], plans: [planOf()], events: [] })
+  for (const [body, error] of [
+    [{ action: 'repair', issueId: 'i' }, 'Choose a replacement recording.'],
+    [{ action: 'repair', targetId: 't' }, 'Choose a replacement recording.'],
+    [{ action: 'resolve', sourceId: 's' }, 'Choose a recording.'],
+    [{ action: 'accept' }, 'Choose a track.'],
+    [{ action: 'keep' }, 'Choose a track.'],
+    [{ action: 'search' }, 'Choose a track.'],
+  ]) {
+    const answer = await post({ id: 'plan', ...(body as object) })
+    assert.deepEqual([answer.status, answer.body], [400, { error }], JSON.stringify(body))
+  }
+})
+
+test('apply says that it was done, with what it counted', async () => {
+  await saveState({ pairs: [pairOf()], plans: [planOf()], events: [] })
+  const answer = await post({ action: 'apply', id: 'plan' })
+  assert.deepEqual(
+    [answer.status, answer.body],
+    [200, { applied: true, added: 0, removed: 0, left: 0 }],
+  )
+})
+
+test('an error nobody wrote for a person is logged, and never sent', async (t) => {
+  const log = t.mock.method(console, 'error', () => {})
+  await fsp.mkdir(path.join(sandbox, 'bridge'), { recursive: true })
+  // A state without its lists: reading them throws an error of the runtime.
+  await saveState({} as Parameters<typeof saveState>[0])
+  const answer = await post({ action: 'toggle', id: 'pair' })
+  assert.deepEqual([answer.status, answer.body], [500, {}])
+  assert.equal(log.mock.callCount(), 1)
 })

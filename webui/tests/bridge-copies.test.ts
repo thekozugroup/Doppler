@@ -843,7 +843,7 @@ test('an entry a choice sets free goes to the track that waits for its recording
   )
 })
 
-test('a copy that shared an entry, and loses the share to a choice for another track, is listed to add', async () => {
+test('the copies of a track never share an entry among themselves, whichever track has the entry', async () => {
   const { factory } = await start(
     'youtube',
     [
@@ -860,8 +860,9 @@ test('a copy that shared an entry, and loses the share to a choice for another t
       ],
     },
   )
-  // The second track uses the one entry, with both of its copies. For the
-  // first, a person chose a recording that is not in the playlist.
+  // The second track is remembered as sharing the one entry, but no other
+  // track has it: its first copy has the entry and its second is to add. For
+  // the first track, a person chose a recording that is not in the playlist.
   await saveMemory('pair', {
     source: [],
     destination: [],
@@ -870,18 +871,18 @@ test('a copy that shared an entry, and loses the share to a choice for another t
     shared: ['b'],
   })
   let plan = await engine.previewPair('pair', factory)
-  assert.deepEqual([waiting(plan), plan.unchanged], [['se1>d2', 'se2>d2'], 2])
-  // Now the first track is to use the entry too. One copy of it has the
-  // entry and one shares it, as does one copy of the second track: only one
-  // copy of a track shares. The other copy of the second track is to add.
+  assert.deepEqual([waiting(plan), plan.unchanged], [['se1>d2', 'se2>d2', 'se4>d1'], 1])
+  // Now the first track is to use the entry too. One copy of one track has
+  // the entry and one copy of the other shares it: only one copy of a track
+  // shares, and never with a copy of itself. The other two are to add.
   plan = await engine.resolveMatch(plan.id, 'e', 'd1', 1)
   const listed = [waiting(plan), plan.removals, plan.unchanged]
-  assert.deepEqual(listed, [['se4>d1'], [], 3])
+  assert.deepEqual(listed, [['se2>d1', 'se4>d1'], [], 2])
   assert.deepEqual((await readMemory('pair')).shared, ['b', 'e'])
   const compared = engine.compare(await readMemory('pair'))
   assert.deepEqual(
     compared.rows.filter((row) => row.state === 'missing').map((row) => row.source?.entryId),
-    ['se4'],
+    ['se2', 'se4'],
   )
   const next = await engine.previewPair('pair', factory)
   assert.deepEqual([waiting(next), next.removals, next.unchanged], listed)

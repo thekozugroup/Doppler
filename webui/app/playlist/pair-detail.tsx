@@ -91,10 +91,10 @@ function trackItem(row: SongRow, index: number, pair: Pair, byHand: boolean): Tr
   }
 }
 
+// Said to screen readers only. How to undo a decision is always on the page, under the heading of the changes.
 const REMEMBERED = {
-  listed:
-    'Your decision is remembered. To undo it, open Sync options and turn on the Forget switch.',
-  gone: 'Your decision is remembered, so the track is not listed again. To undo that, open Sync options and turn on the Forget switch.',
+  listed: 'Your decision is remembered.',
+  gone: 'Your decision is remembered, so the track is not listed again.',
 }
 
 const readComparison = (pairId: string) =>
@@ -196,20 +196,19 @@ export function PairDetail({
     text: string
     key: string
     at: 'head' | 'review'
+    attempt: number
   } | null>(null)
   // What the last action on a listed track did. It is shown outside the list
   // of changes, so it is still on the page when that action emptied the list.
   const [note, setNote] = React.useState('')
-  // A track skipped or kept is remembered and not offered again. How to undo
-  // that is said once, after the first such decision of a visit has gone
-  // through. It then stays where it is while tracks are being decided, so
-  // the rows do not move. `listed` is a decision whose track stays in the list.
+  // A track skipped or kept is remembered and not offered again. That is
+  // announced once, after the first such decision of a visit has gone
+  // through. It is not shown, so no row moves. `listed` is a decision whose
+  // track stays in the list.
   const [remembered, setRemembered] = React.useState<'' | 'listed' | 'gone'>('')
   const reminded = React.useRef(false)
-  // A remembered decision went through on this visit. The line under the
-  // heading of the changes that says how to undo one is then shown at once,
-  // in the same draw as the reminder, before the sync has been read again.
-  const [decided, setDecided] = React.useState(false)
+  // Counts the failures, so one with the same words as the last is announced again.
+  const attempts = React.useRef(0)
   // Where the list of changes was before a report above it appeared or went,
   // so the page can be scrolled by as much and the rows stay where they were.
   const held = React.useRef<number | null>(null)
@@ -218,11 +217,15 @@ export function PairDetail({
     held.current = lists()?.getBoundingClientRect().top ?? null
   }
   // The report is left wholly above the top bar or wholly below it, not cut
-  // by it: the page is moved by the few pixels that takes, the shorter way
+  // by it: the page is moved by the few pixels that takes. It is shown when
   // that keeps the control with focus clear of the top bar and the tab bar.
   const unclip = () => {
-    const region = outcome.current?.getBoundingClientRect()
-    const bar = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0
+    const region = noteText.current?.getBoundingClientRect()
+    // Where the bar that is seen ends. The header that holds it ends lower,
+    // with room under the bar: the control with focus is kept clear of that too.
+    const header = document.querySelector('header')
+    const safe = header?.getBoundingClientRect().bottom ?? 0
+    const bar = header?.firstElementChild?.getBoundingClientRect().bottom ?? safe
     if (!region?.height || region.top >= bar || region.bottom <= bar) return
     const tabs = [...document.querySelectorAll('nav')]
       .map((nav) => nav.getBoundingClientRect())
@@ -231,11 +234,11 @@ export function PairDetail({
     const active = document.activeElement
     const focused = active && active !== document.body ? active.getBoundingClientRect() : null
     const clear = (by: number) =>
-      !focused || (focused.top - by >= bar && focused.bottom - by <= floor)
+      !focused || (focused.top - by >= safe && focused.bottom - by <= floor)
     // Whole pixels, outwards, so no fraction of it is left under the bar.
-    const shown = Math.floor(region.top - bar)
+    const shown = Math.floor(region.top - safe)
     const hidden = Math.ceil(region.bottom - bar)
-    const by = (-shown <= hidden ? [shown, hidden] : [hidden, shown]).find(clear)
+    const by = [shown, hidden].find(clear)
     if (by !== undefined) window.scrollBy({ top: by, behavior: 'instant' })
   }
   const report = (text: string) => {
@@ -245,7 +248,6 @@ export function PairDetail({
   // Where focus goes once the running action has ended, when not to the next
   // row: the list of removals, or the note when only the note names the track.
   const [land, setLand] = React.useState<'removals' | 'note' | undefined>()
-  const outcome = React.useRef<HTMLDivElement>(null)
   const noteText = React.useRef<HTMLParagraphElement>(null)
   // Set as an action on a listed track starts, for the effect that runs as it ends.
   const rowAction = React.useRef(false)
@@ -292,11 +294,11 @@ export function PairDetail({
     if (running.current) return
     running.current = true
     hold()
-    setFailure(null)
+    // What Apply failed with stays in its place while Apply is tried again.
+    setFailure((last) => (key === 'apply' && last?.key === 'apply' ? last : null))
     setNote('')
     setLand(undefined)
-    // The reminder stays while tracks are being decided, so the rows do not
-    // move under the pointer. Anything else that is started ends it.
+    // Anything else that is started ends the announcement of a decision.
     if (at === 'head' || key === 'apply') setRemembered('')
     rowAction.current = at === 'review' && key !== 'apply'
     setBusy(key)
@@ -309,7 +311,11 @@ export function PairDetail({
       const latest = await refreshBridge()
       const now = latest?.pairs.find((item) => item.id === pair.id)
       // A failed check is stored with the sync and shown under its name, so it is not said twice.
-      if (failed && now?.error !== failed) setFailure({ text: failed, key, at })
+      setFailure(
+        failed && now?.error !== failed
+          ? { text: failed, key, at, attempt: ++attempts.current }
+          : null,
+      )
       if (!failed) done?.(latest ?? null)
       running.current = false
       setBusy('')
@@ -351,10 +357,7 @@ export function PairDetail({
       async () => {
         await action(name, { id: plan?.id, ...data })
         // Said after the first such decision of a visit, not after each one.
-        if (!after) return
-        hold()
-        setDecided(true)
-        if (reminded.current) return
+        if (!after || reminded.current) return
         reminded.current = true
         setRemembered(after)
       },
@@ -405,6 +408,8 @@ export function PairDetail({
           : `checked ${formatRelativeInline(pair.checkedAt)}`
       : 'not checked yet',
   ]
+  // Decisions the sync remembers. They are undone in Sync options.
+  const decisions = (pair.skipped?.length ?? 0) + (pair.accepted?.length ?? 0)
   const exceptions = [
     pair.enabled ? null : 'Hourly checks are paused',
     pair.eraCheck === false ? 'library rules are off' : null,
@@ -458,7 +463,7 @@ export function PairDetail({
       const heading = document.getElementById('tracks-title')
       heading?.focus({ preventScroll: true })
       heading?.scrollIntoView({ block: 'nearest' })
-      if (outcome.current?.childElementCount) outcome.current.scrollIntoView({ block: 'nearest' })
+      noteText.current?.scrollIntoView({ block: 'nearest' })
       return
     }
     // The list of changes has scrolled for the control it gave focus to.
@@ -516,7 +521,8 @@ export function PairDetail({
           <>
             <Button
               variant="secondary"
-              busy={Boolean(busy) || !ready}
+              // Held while changes are being applied, by this page or by an hourly check.
+              busy={Boolean(busy) || !ready || plan?.state === 'applying'}
               pending={checking}
               aria-describedby={ready ? undefined : 'reconnect-note'}
               onClick={() => void check()}
@@ -563,7 +569,22 @@ export function PairDetail({
             status.label
           )}
         </p>
-        <p className="pair-facts tnum">{facts.join(' · ')}</p>
+        <p className="pair-facts tnum">
+          {facts.join(' · ')}
+          {decisions > 0 ? (
+            <>
+              {' · '}
+              {/* The decisions are listed, and forgotten, in Sync options. */}
+              <button
+                type="button"
+                className="text-link whitespace-nowrap"
+                onClick={() => setPanel('options')}
+              >
+                {formatCount(decisions, 'remembered decision')}
+              </button>
+            </>
+          ) : null}
+        </p>
         {exceptions.length > 0 ? (
           <p className="status status-warn mt-1.5 flex w-fit">
             {exceptions.join(' · ').replace(/^./, (first) => first.toUpperCase())}
@@ -598,13 +619,13 @@ export function PairDetail({
       </PlaylistHead>
 
       {/* Always here, so what an action reported is announced when it appears, and stays when the list of changes below it goes. It changes only when an action is taken. */}
-      <div ref={outcome} role="status" className="-mb-6 space-y-2 empty:hidden">
+      <div role="status" className={cn('-mb-6', note ? '' : 'sr-only')}>
+        {remembered ? <p className="sr-only">{REMEMBERED[remembered]}</p> : null}
         {note ? (
           <p ref={noteText} tabIndex={-1} className="inline-note">
             {note}
           </p>
         ) : null}
-        {remembered ? <p className="form-help">{REMEMBERED[remembered]}</p> : null}
       </div>
 
       {reviewing ? null : tracks}
@@ -615,7 +636,6 @@ export function PairDetail({
           pair={pair}
           error={failure?.at === 'review' ? failure : null}
           land={land}
-          decided={decided}
           reconnect={missing}
           busy={busy}
           handlers={{
@@ -781,10 +801,9 @@ export function PairDetail({
           waiting={waiting}
           onSaved={(text, _created, cleared) => {
             closePanel()
-            // What was said about the old list, and how to undo a decision, no longer applies.
+            // What was said about the old list no longer applies.
             setNote('')
             setRemembered('')
-            setDecided(false)
             notifySuccess(
               cleared && waiting > 0 ? `${text} The listed changes were cleared.` : text,
             )

@@ -2878,10 +2878,11 @@ test('changes that are being applied right now say so everywhere, and nothing se
         await errorOf('apply_changes', { plan_id: 'plan', approved_by_user: true }),
         'These changes are being applied now. Try again in a moment. Nothing was done.',
       )
-      // A check is refused meanwhile, in words that say the same.
+      // A check is refused meanwhile, in words that say the same. It wrote
+      // nothing, and says so as every such refusal does.
       assert.equal(
         await errorOf('check_sync', { pair_id: 'a' }),
-        'Another check or change is still running. Try again in a moment.',
+        'Another check or change is still running. Try again in a moment. Nothing was done.',
       )
       const listed = (await read('list_playlists')).playlists.find(
         (item: Json) => item.pair_id === 'a',
@@ -2965,10 +2966,76 @@ test('tracks to decide that were checked more than thirty minutes ago say that a
   )
 })
 
-test('decide says that a decision on a track listed several times covers every copy', () => {
+test('decide says that a decision covers every copy of a track, and that a kept recording is kept for every track', () => {
   const decide = TOOLS.find((tool) => tool.name === 'decide')!
-  assert.match(
-    decide.description,
-    /A decision on a track listed several times covers every copy: their rows share the source_id\./,
+  assert.ok(
+    decide.description.includes(
+      'A decision covers every copy of a track listed several times (same source_id).',
+    ),
   )
+  assert.ok(
+    decide.description.includes(
+      'keep_recording: add the matched recording of source_id although the library rules flag it. Remembered for that recording: every track waiting for it is kept too.',
+    ),
+  )
+})
+
+// --- Round 14 --------------------------------------------------------------------
+
+test('apply_changes marks changes a stopped process left behind as failed, and refuses them', async () => {
+  const added = { source: song('1'), target: song('y1'), candidates: [song('y1')] }
+  await saveState({
+    pairs: [pair()],
+    plans: [planOf({ state: 'applying', additions: [added] })],
+    events: [],
+  })
+  await allowWrites(async () => {
+    assert.equal(
+      await errorOf('apply_changes', { plan_id: 'plan', approved_by_user: true }),
+      'These changes are out of date. Call check_sync. Nothing was done.',
+    )
+  })
+  assert.equal((await readState()).plans[0].state, 'failed')
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('decide refuses changes that no longer wait in the words apply_changes has for them', async () => {
+  const added = { source: song('1'), target: song('y1'), candidates: [song('y1')] }
+  await allowWrites(async () => {
+    for (const [state, why] of [
+      ['applied', 'These changes were already applied. Call check_sync to see what is new.'],
+      ['failed', 'These changes are out of date. Call check_sync.'],
+    ] as const) {
+      await saveState({
+        pairs: [pair()],
+        plans: [planOf({ state, additions: [added] })],
+        events: [],
+      })
+      assert.equal(
+        await errorOf('decide', {
+          plan_id: 'plan',
+          decision: 'skip_track',
+          source_id: '1',
+          approved_by_user: true,
+        }),
+        `${why} Nothing was done.`,
+      )
+      assert.equal(
+        await errorOf('apply_changes', { plan_id: 'plan', approved_by_user: true }),
+        `${why} Nothing was done.`,
+      )
+      assert.equal((await readState()).pairs[0].skipped, undefined)
+    }
+    // An addition nobody decided on: the count, and where the list is.
+    await saveState({
+      pairs: [pair()],
+      plans: [planOf({ additions: [{ source: song('1'), candidates: [] }] })],
+      events: [],
+    })
+    assert.equal(
+      await errorOf('apply_changes', { plan_id: 'plan', approved_by_user: true }),
+      '1 of the additions still needs a decision. Call get_decisions. Nothing was done.',
+    )
+  })
+  await saveState({ pairs: [], plans: [], events: [] })
 })

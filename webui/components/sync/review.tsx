@@ -501,13 +501,10 @@ export function Review({
   busy,
   reconnect,
   land,
-  decided,
   handlers,
 }: {
   plan: Plan
   pair: Pair
-  /** A decision that is remembered went through on this visit, before the sync was read again. */
-  decided?: boolean
   /**
    * Where focus goes when the running action ends, when not to the next row.
    * `removals`: after a replacement whose old track is listed here for the
@@ -518,8 +515,8 @@ export function Review({
   land?: 'removals' | 'note'
   /** The services to reconnect before anything can be checked or applied. Empty when both are connected. */
   reconnect: string
-  /** What the last action here failed with, and the name of that action. */
-  error: { text: string; key: string } | null
+  /** What the last action here failed with, and the name of that action. `attempt` tells a failure from the one before it with the same words. */
+  error: { text: string; key: string; attempt?: number } | null
   /** The action running on this page, if any. Row actions are named `kind:row`. */
   busy: string
   handlers: ReviewHandlers
@@ -549,6 +546,9 @@ export function Review({
   // After an apply that failed, the saved changes no longer match the
   // playlists. Nothing in the list can be acted on until a new check.
   const stale = plan.state !== 'pending'
+  // An apply is running, started here or by an hourly check. Nothing can be
+  // checked or decided until it ends; the page reads the result by itself.
+  const inProgress = plan.state === 'applying'
   // The server refuses to apply changes older than this, so Apply is not
   // offered for them. The rows stay usable.
   const aged = !stale && !fresh
@@ -557,11 +557,13 @@ export function Review({
   // Nothing can be applied until both playlists are read again, so the button
   // at the bottom starts that check and Apply is not offered.
   const recheck = ready && (stale || aged || (byHand && !applying.additions))
-  const recheckNote = stale
-    ? 'These changes are out of date. Select Check now to see what is left.'
-    : aged
-      ? 'These changes are more than 30 minutes old. Select Check now before applying.'
-      : ''
+  const recheckNote = inProgress
+    ? 'These changes are being applied now. The list updates when it is done.'
+    : stale
+      ? 'These changes are out of date. Select Check now to see what is left.'
+      : aged
+        ? 'These changes are more than 30 minutes old. Select Check now before applying.'
+        : ''
   // Whether the bar at the bottom reads "Remove the listed tracks in …, then select Check now."
   const removeOnBar = ready && !recheckNote && undecided === 0 && byHand && !applying.additions
   // Problems do not hold Apply back. Undecided additions do.
@@ -585,10 +587,6 @@ export function Review({
   const hasBar = changes > 0 || recheck
   const barError = error && !atRow && hasBar && error.key === 'apply' ? error.text : ''
   const topError = error && !atRow && !barError ? error.text : ''
-  // The decisions the sync remembers are undone in its options. Said here
-  // for as long as there are any, so it can be found after the report of the
-  // action has gone.
-  const remembers = decided || Boolean(pair.skipped?.length || pair.accepted?.length)
   // The row an action was taken on: its name, its group and its place in that group.
   const acted = React.useRef<{ key: string; group: string; index: number } | null>(null)
   const wasBusy = React.useRef(false)
@@ -675,12 +673,22 @@ export function Review({
     }
     // What failed is under the buttons of its row, which can be just below what is in view.
     section.querySelector('[data-row-error]')?.scrollIntoView({ block: 'nearest' })
-    // What Apply failed with pushed its button down. Both are kept in view,
-    // which moves the page only when one of them would be cut off.
+    // What Apply failed with is under its button, which does not move. When
+    // the tab bar or the edge of the window covers it, the page is scrolled by
+    // as much as shows it, and by no more than leaves the button under the top bar.
     const applyError = section.querySelector('[data-apply-error]')
-    if (applyError) {
-      applyError.parentElement?.querySelector('button')?.scrollIntoView({ block: 'nearest' })
-      applyError.scrollIntoView({ block: 'nearest' })
+    const applyButton = applyError?.parentElement?.querySelector('button')
+    if (applyError && applyButton) {
+      const tabs = [...document.querySelectorAll('nav')]
+        .map((nav) => nav.getBoundingClientRect())
+        .find((nav) => nav.height > 0 && nav.top > window.innerHeight / 2)
+      const floor = (tabs ? tabs.top : window.innerHeight) - 8
+      const ceiling = (document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) + 8
+      const by = Math.min(
+        applyError.getBoundingClientRect().bottom - floor,
+        applyButton.getBoundingClientRect().top - ceiling,
+      )
+      if (by > 0) window.scrollBy({ top: Math.ceil(by), behavior: 'instant' })
     }
   }, [busy, plan, land])
   return (
@@ -695,12 +703,11 @@ export function Review({
             <span translate="no">{destination}</span>. <span translate="no">{source}</span> is not
             changed.
           </p>
-          {remembers ? (
-            <p className="section-note mt-1">
-              Decisions you made here are remembered. To undo them, open Sync options and turn on
-              the Forget switch.
-            </p>
-          ) : null}
+          {/* Always here, so nothing moves when the first decision is made. */}
+          <p className="section-note mt-1">
+            Keep this recording, Never add and Stop listing this are remembered. To undo one later,
+            open Sync options.
+          </p>
         </div>
       </div>
       {/* Always here, so what a check reports about itself is announced when it appears. What an action did is said above this section. */}
@@ -875,13 +882,7 @@ export function Review({
       </div>
 
       {hasBar ? (
-        <div className="apply-bar">
-          {/* What Apply failed with, in the bar of the button that keeps focus. */}
-          {barError ? (
-            <RowError role="alert" data-apply-error className="mt-0 basis-full">
-              {barError}
-            </RowError>
-          ) : null}
+        <div className="apply-bar" aria-busy={barError && busy === 'apply' ? true : undefined}>
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" role="status" className="track-meta tnum">
             {!ready
@@ -904,7 +905,7 @@ export function Review({
           {/* One button, so keyboard focus stays on it when Apply becomes Check now. */}
           <Button
             size="field"
-            busy={working || (!recheck && !applicable)}
+            busy={working || inProgress || (!recheck && !applicable)}
             pending={busy === (recheck ? 'check' : 'apply')}
             aria-describedby="apply-note"
             onClick={recheck ? handlers.onCheck : handlers.onApply}
@@ -917,6 +918,17 @@ export function Review({
                 ? 'Applying…'
                 : applyLabel(plan)}
           </Button>
+          {/* What Apply failed with, after the button that keeps focus, so the button does not move. It stays while Apply is tried again. */}
+          {barError ? (
+            <RowError
+              key={error?.attempt}
+              role="alert"
+              data-apply-error
+              className="mt-0 basis-full"
+            >
+              {barError}
+            </RowError>
+          ) : null}
         </div>
       ) : null}
     </section>

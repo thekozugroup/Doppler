@@ -13,7 +13,8 @@ waiting for a decision, and then the last check's changes:
 - **Tracks to add and to remove** on the playlist that is copied to. Each
   addition shows the recording that would be used and whether it passed the
   library rules. You can choose a different recording, keep a flagged one
-  (**Keep this recording**), or leave the track out (**Never add**). Decisions
+  (**Keep this recording**; this keeps it for every track waiting for that
+  recording), or leave the track out (**Never add**). Decisions
   are remembered on later checks.
 - **Problem tracks**: tracks that are no longer available, tracks the service
   changed to a different recording, and tracks already in a playlist that are
@@ -28,8 +29,8 @@ waiting for a decision, and then the last check's changes:
 To undo **Never add**, **Keep this recording** or **Stop listing this**, open
 **Sync options** and turn on the **Forget … remembered decisions** switch, then
 save. Those tracks are listed again at the next check. While a sync has
-remembered decisions, a line under "Changes and decisions" on its page says
-this too.
+remembered decisions, its page shows how many under the playlist's name, for
+example "2 remembered decisions"; selecting that opens **Sync options**.
 
 **Apply** reads both playlists again before writing. If either changed, the
 preview must be refreshed. A preview expires after 30 minutes.
