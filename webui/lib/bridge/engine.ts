@@ -295,6 +295,17 @@ const standingIn = (memory: Memory) =>
 /** The replacements among `replaced` that the reading of their playlist does not list yet. */
 const lagging = (replaced: Replaced[], source: Track[], destination: Track[]) =>
   replaced.filter((item) => !replacementListed(item, item.side === 'source' ? source : destination))
+/** How many tracks the playlist copied from has, also when its reading is late. */
+function heldBySource(memory: Memory): number {
+  const replaced = standingIn(memory)
+  const gone = memory.source.filter((track) =>
+    replaced.some((item) => isRemoved(item, 'source', track)),
+  )
+  const coming = lagging(replaced, memory.source, memory.destination).filter(
+    (item) => item.side === 'source',
+  )
+  return memory.source.length - gone.length + coming.length
+}
 
 /**
  * Tells whether a track without an entry waits for a replacement that is not
@@ -1257,10 +1268,7 @@ async function check(state: BridgeState, pair: Pair, factory: ProviderFactory): 
     delete pair.error
     delete pair.stale
     // A pair made before covers were kept, or whose playlist has none of its own.
-    const replaced = standingIn(result.memory)
-    pair.trackCount = result.memory.source.filter(
-      (track) => !replaced.some((item) => isRemoved(item, 'source', track)),
-    ).length
+    pair.trackCount = heldBySource(result.memory)
     pair.artwork ??= firstArtwork(result.memory.source) || firstArtwork(result.memory.destination)
     await saveMemory(pair.id, result.memory)
     await saveState(state)
