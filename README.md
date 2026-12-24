@@ -140,7 +140,7 @@ nothing. Change them under **Settings**. The other variables are read from
 | `TZ` | `UTC` | Timezone for log timestamps. `.env.example` sets `America/New_York`. |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. The reason of a failed download is logged at every level. |
 | `GAMDL_VERSION` | *(empty)* | Build-time pin, from 3.8 up to 4. Empty means the newest 3.x at build. |
-| `NM3U8DLRE_VERSION` | `pinned` | Build-time: `pinned`, `latest`, a version number, or `none` to build without it. |
+| `NM3U8DLRE_VERSION` | `pinned` | Build-time: `pinned` (0.6.0), `latest`, a version number such as `0.5.1`, or `none` to build without it. |
 | `NM3U8DLRE_URL` | *(empty)* | Build-time: download N_m3u8DL-RE from this address instead of GitHub. `NM3U8DLRE_VERSION` is then not used. |
 
 ### Access without a sign-in

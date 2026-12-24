@@ -221,8 +221,8 @@ causes, and only one of them the default handles.
 
 If your network blocks the GitHub *API* (`api.github.com`), the default
 `NM3U8DLRE_VERSION=pinned` is already the fix — it downloads a known-good
-release directly and never calls the API. Only `NM3U8DLRE_VERSION=latest` needs
-the API.
+release directly and never calls the API. `NM3U8DLRE_VERSION=latest` and a
+version number need the API.
 
 If `github.com` itself is blocked, there are two ways.
 
@@ -231,10 +231,10 @@ it from anywhere the build can see, and point the build at it:
 
 ```bash
 # On a machine with access
-curl -fLO https://github.com/nilaoda/N_m3u8DL-RE/releases/download/v0.2.1/N_m3u8DL-RE_v0.2.1_linux-x64_20240828.tar.gz
+curl -fLO https://github.com/nilaoda/N_m3u8DL-RE/releases/download/v0.6.0-beta/N_m3u8DL-RE_v0.6.0-beta_linux-x64_20260629.tar.gz
 
 # Then, from a host the build can reach
-NM3U8DLRE_URL=http://your-mirror/N_m3u8DL-RE_v0.2.1_linux-x64_20240828.tar.gz \
+NM3U8DLRE_URL=http://your-mirror/N_m3u8DL-RE_v0.6.0-beta_linux-x64_20260629.tar.gz \
   docker compose build gamdl-downloader
 ```
 
