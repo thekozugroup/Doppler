@@ -79,8 +79,11 @@ export interface Memory {
    * listed for as long as the entry it is linked to is in the playlist.
    */
   shared?: string[]
-  /** The playlist that is copied to had tracks before it was read as empty. */
-  emptied?: boolean
+  /**
+   * What a playlist that reads as empty held before, until it reads otherwise.
+   * An empty reading can be wrong, and says nothing about the tracks.
+   */
+  before?: { source?: Track[]; destination?: Track[] }
 }
 export interface Replaced {
   side: 'source' | 'destination'
@@ -118,6 +121,10 @@ export function cleanReplaced(saved: unknown): Replaced[] {
     ]
   })
 }
+export function setBefore(memory: Memory, before: NonNullable<Memory['before']>): void {
+  if (before.source?.length || before.destination?.length) memory.before = before
+  else delete memory.before
+}
 const memoryFile = (pairId: string) => {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(pairId))
     throw new Error('That sync no longer exists. Reload the page.')
@@ -133,6 +140,11 @@ export async function readMemory(pairId: string): Promise<Memory> {
     const replaced = cleanReplaced(memory.replaced)
     if (replaced.length) memory.replaced = replaced
     else delete memory.replaced
+    const before = (side: 'source' | 'destination') => {
+      const tracks = memory.before?.[side]
+      return Array.isArray(tracks) && tracks.length ? { [side]: tracks } : {}
+    }
+    setBefore(memory, { ...before('source'), ...before('destination') })
     return memory
   } catch {
     return empty

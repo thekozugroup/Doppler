@@ -16,6 +16,7 @@ import {
   readState,
   saveMemory,
   saveState,
+  setBefore,
   type Memory,
   type Replaced,
 } from './storage.ts'
@@ -540,6 +541,9 @@ export function compare(memory: Memory, skipped: string[] = []): Comparison {
 }
 
 /** What the entry was at the last check, unless it was already unidentified then. */
+/** The last reading of a playlist that had tracks. */
+const lastHeld = (memory: Memory, side: 'source' | 'destination'): Track[] =>
+  memory[side].length ? memory[side] : memory.before?.[side] || []
 const remembered = (track: Track, before: Track[]): Track | undefined =>
   track.entryId
     ? before.find((item) => item.entryId === track.entryId && item.title !== 'Unavailable track')
@@ -640,8 +644,8 @@ export async function analyse(
         })
       return track
     })
-  const sourceTracks = restore(sourceRaw, old.source, 'source')
-  const destinationTracks = restore(destinationRaw, old.destination, 'destination')
+  const sourceTracks = restore(sourceRaw, lastHeld(old, 'source'), 'source')
+  const destinationTracks = restore(destinationRaw, lastHeld(old, 'destination'), 'destination')
 
   const skipped = new Set(pair.skipped || [])
   const links = { ...old.links }
@@ -934,7 +938,12 @@ export async function analyse(
   const stillShared = [...shared].filter((id) =>
     destinationTracks.some((candidate, at) => candidate.id === links[id] && !hand.includes(at)),
   )
-  const emptied = !destinationRaw.length && Boolean(old.destination.length || old.emptied)
+  /** What a playlist that reads as empty now held before. */
+  const before = {
+    source: sourceRaw.length ? [] : lastHeld(old, 'source'),
+    destination: destinationRaw.length ? [] : lastHeld(old, 'destination'),
+  }
+  const emptied = before.destination.length > 0
   const plan: Plan = {
     id: randomUUID(),
     pairId: pair.id,
@@ -967,24 +976,34 @@ export async function analyse(
   }
   for (const lead of heard.values()) sameForCopies(plan, lead.source.id, lead)
   sameForCopies(plan)
-  return {
-    plan,
-    verifierError,
-    memory: {
-      checkedAt: plan.createdAt,
-      source: sourceTracks,
-      destination: destinationTracks,
-      links,
-      verdicts,
-      rulesKey: key,
-      searches,
-      // What a person decided about entries that are gone only because the
-      // whole playlist reads as empty is kept: they can be back at the next check.
-      replaced: emptied ? old.replaced : replaced.length ? replaced : undefined,
-      shared: emptied ? old.shared : stillShared.length ? stillShared : undefined,
-      emptied: emptied || undefined,
-    },
+  // What a person replaced is kept while its playlist reads as empty: the
+  // entries can be back at the next check.
+  const decided = cleanReplaced(old.replaced).filter(
+    (item) =>
+      before[item.side].length > 0 ||
+      replaced.some(
+        (it) =>
+          it.side === item.side &&
+          it.id === item.id &&
+          it.entryId === item.entryId &&
+          it.by === item.by,
+      ),
+  )
+  const memory: Memory = {
+    checkedAt: plan.createdAt,
+    source: sourceTracks,
+    destination: destinationTracks,
+    links,
+    verdicts,
+    rulesKey: key,
+    searches,
+    // What a person decided about entries that are gone only because the
+    // whole playlist reads as empty is kept: they can be back at the next check.
+    replaced: decided.length ? decided : undefined,
+    shared: emptied ? old.shared : stillShared.length ? stillShared : undefined,
   }
+  setBefore(memory, before)
+  return { plan, verifierError, memory }
 }
 /**
  * The decision model's verdict, held against what the built-in checks found.
@@ -1757,6 +1776,20 @@ function noteNothingApplied(
   log(state, pair, `Nothing applied: ${parts.join(', ')}${refused || '.'}`, 'success')
   return true
 }
+/**
+ * After a write: a playlist that must hold tracks now and reads as empty, or
+ * could not be read, is known to have had some. The next check then does not
+ * take it for a new one and fill it again. `had`: what it held before.
+ */
+function noteEmpty(memory: Memory, had: Track[], added: Match[], removed: number): void {
+  const held =
+    memory.destination.length || had.length + added.length <= removed
+      ? []
+      : had.length
+        ? had
+        : added.map((match) => match.target as Track)
+  setBefore(memory, { ...memory.before, destination: held })
+}
 export interface ApplyOptions {
   /** Unattended run: apply only what needs no decision, keep the rest. */
   auto?: boolean
@@ -1851,9 +1884,10 @@ export async function applyPlan(
       // The destination is read once more so the comparison, and any part of
       // the preview still to decide, match what is now there.
       const after = await destination.tracks(pair.destinationId).catch(() => null)
+      const had = lastHeld(memory, 'destination')
       if (after) {
         // A withdrawn entry keeps the identity it had, as it does in a check.
-        const before = memory.destination
+        const before = lastHeld(memory, 'destination')
         memory.destination = after.map((track) =>
           track.unavailable ? withdrawn(track, remembered(track, before)) : track,
         )
@@ -1881,6 +1915,7 @@ export async function applyPlan(
           } else delete removal.position
         }
       }
+      noteEmpty(memory, had, additions.slice(0, added), removed)
       // Problem tracks nobody has decided on keep the check open too: calling
       // it applied would take them off every list until the next check.
       const problems = plan.issues?.length || 0
@@ -1936,6 +1971,7 @@ export async function applyPlan(
       )
       return { added, removed, left }
     } catch (error) {
+      noteEmpty(memory, lastHeld(memory, 'destination'), additions.slice(0, added), removed)
       plan.state = 'failed'
       const reason = explain(error, 'The service stopped answering.')
       // Most reasons already end by saying to check again.

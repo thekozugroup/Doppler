@@ -274,7 +274,9 @@ export class AppleProvider implements MusicProvider {
     const count = found?.attributes?.trackCount
     const tracks = found?.relationships?.tracks
     if (count) return false
-    return tracks?.data ? !tracks.data.length && !tracks.next : count === 0
+    return tracks?.data
+      ? Array.isArray(tracks.data) && !tracks.data.length && !tracks.next
+      : count === 0
   }
   async tracks(id: string): Promise<Track[]> {
     const route = `/v1/me/library/playlists/${encodeURIComponent(id)}/tracks?limit=100&include=catalog`

@@ -1723,6 +1723,7 @@ test('a playlist that is suddenly empty gets nothing by itself', async () => {
   // A person can, and after that it goes on by itself.
   await engine.applyPlan(state.plans[0].id, factory)
   assert.equal(destination.records.length, 3)
+  assert.equal((await readMemory(pair.id)).before, undefined)
   destination.records.pop()
   await engine.runScheduled(pair.id, factory)
   state = await readState()
@@ -1759,7 +1760,132 @@ test('one reading of an empty playlist does not undo what was decided', async ()
   const memory = await readMemory(pair.id)
   assert.deepEqual(memory.shared, ['b'])
   assert.deepEqual(memory.replaced, [replaced])
-  assert.equal(memory.emptied, undefined)
+  assert.equal(memory.before, undefined)
+})
+
+test('a playlist that reads as empty right after an apply is not filled again', async () => {
+  const names = ['Alpha', 'Beta', 'Gamma', 'Delta']
+  const all = names.map((name) => track(`y${name}`, name))
+  // With tracks before, and new: also when the reading after the apply fails, or an addition does.
+  for (const start of [3, 0])
+    for (const how of ['empty', 'no answer', 'stopped']) {
+      await fs.rm(bridge, { recursive: true, force: true })
+      await save({ auto: 'additions' })
+      const destination = new Fake(
+        all.slice(0, start).map((item) => ({ ...item, entryId: `e${item.id}` })),
+        all,
+      )
+      const factory = factoryFor(new Fake(names.map((name) => track(name, name))), destination)
+      const read = destination.tracks.bind(destination)
+      const add = destination.add.bind(destination)
+      let wrote = 0
+      let failed = false
+      destination.add = async (id, target) => {
+        if (how === 'stopped' && wrote === 1 && !failed) {
+          failed = true
+          throw new Error('The service stopped answering.')
+        }
+        await add(id, target)
+        wrote++
+      }
+      destination.tracks = async () => {
+        if (!wrote) return read()
+        if (how === 'no answer' && !failed) {
+          failed = true
+          throw new Error('The service stopped answering.')
+        }
+        return []
+      }
+      for (let run = 0; run < 4; run++) await engine.runScheduled(pair.id, factory).catch(() => {})
+      const expected = how === 'stopped' ? Math.min(4 - start, 1) : 4 - start
+      assert.equal(destination.added.length, expected, `${start} ${how}`)
+    }
+})
+
+test('a playlist that a person emptied by an apply is an empty one', async () => {
+  await save({ mode: 'mirror', auto: 'all' })
+  const source = new Fake([])
+  const destination = new Fake([track('ya', 'Alpha', { entryId: 'e1' })], [track('yb', 'Beta')])
+  const factory = factoryFor(source, destination)
+  await engine.applyPlan((await engine.previewPair(pair.id, factory)).id, factory)
+  assert.equal(destination.records.length, 0)
+  source.records = [track('b', 'Beta')]
+  await engine.runScheduled(pair.id, factory)
+  assert.deepEqual(
+    destination.records.map((item) => item.id),
+    ['yb'],
+  )
+})
+
+test('one empty reading of the leading playlist does not undo a replacement', async () => {
+  for (const mode of ['add', 'mirror'] as const) {
+    await fs.rm(bridge, { recursive: true, force: true })
+    await save({ source: 'apple', mode, auto: mode === 'add' ? 'additions' : 'all' })
+    // Apple cannot remove, so the old entry waits beside the new recording.
+    const entries = [
+      track('a', 'Alpha', { entryId: 's1' }),
+      track('old', 'Beta (Karaoke)', { entryId: 's2' }),
+      track('new', 'Beta', { entryId: 's3' }),
+    ]
+    const source = new Fake(entries)
+    const destination = new Fake(
+      [track('ya', 'Alpha', { entryId: 'e1' }), track('yb', 'Beta', { entryId: 'e2' })],
+      [track('yb', 'Beta')],
+    )
+    await saveMemory(pair.id, {
+      source: entries,
+      destination: destination.records,
+      links: { a: 'ya', old: 'yb', new: 'yb' },
+      verdicts: {},
+      replaced: [
+        { side: 'source', entryId: 's2', id: 'old', by: 'new', at: '2026-01-01T00:00:00Z' },
+      ],
+    })
+    const factory = factoryFor(source, destination)
+    source.records = []
+    await engine.runScheduled(pair.id, factory)
+    await engine.runScheduled(pair.id, factory)
+    source.records = entries
+    await engine.runScheduled(pair.id, factory)
+    assert.deepEqual([destination.added, destination.removed], [[], []], mode)
+    assert.equal((await readMemory(pair.id)).replaced?.length, 1)
+    assert.deepEqual((await readState()).plans[0].issues, [])
+  }
+})
+
+test('a withdrawn entry keeps its name over an empty reading', async () => {
+  for (const side of ['source', 'destination'] as const) {
+    await fs.rm(bridge, { recursive: true, force: true })
+    await save({ auto: 'additions' })
+    const names = ['Alpha', 'Beta', 'Gamma']
+    const source = new Fake(names.map((name) => track(name, name, { entryId: `s${name}` })))
+    const destination = new Fake(
+      names.map((name) => track(`y${name}`, name, { entryId: `e${name}` })),
+      [track('other', 'Beta')],
+    )
+    const factory = factoryFor(source, destination)
+    await engine.runScheduled(pair.id, factory)
+    const one = side === 'source' ? source : destination
+    one.records[1] = {
+      id: 'dead',
+      entryId: one.records[1].entryId,
+      title: 'Unavailable track',
+      artist: '',
+      unavailable: true,
+    }
+    await engine.runScheduled(pair.id, factory)
+    const { records } = one
+    one.records = []
+    await engine.runScheduled(pair.id, factory)
+    await engine.runScheduled(pair.id, factory)
+    one.records = records
+    await engine.runScheduled(pair.id, factory)
+    assert.deepEqual(destination.added, [], side)
+    assert.deepEqual(
+      (await readState()).plans[0].issues?.map((issue) => [issue.side, issue.was?.title]),
+      [[side, 'Beta']],
+    )
+  }
 })
 
 test('an automatic run that holds back only removals says so, with the reason, once', async () => {

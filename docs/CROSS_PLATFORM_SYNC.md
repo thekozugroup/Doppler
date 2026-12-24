@@ -54,7 +54,9 @@ on its page:
 | Add and remove automatically | The above, plus removals | Uncertain matches, flagged recordings, and all removals when one check would remove more than a quarter of the playlist (and more than five tracks), or when no track of the playlist matched, or while a track is still to decide |
 
 Nothing is added automatically to a playlist that had tracks at an earlier check
-and is empty now. Those changes wait until you apply them.
+and is empty now. Those changes wait until you apply them. If you did not empty the
+playlist, look at it in the music service first: tracks that are still there would
+be added twice.
 
 Automatic applying never replaces a playlist track and never writes to the
 playlist that is copied from. "Add and remove automatically" is not offered

@@ -838,10 +838,11 @@ export function Review({
             still belong to it.
           </p>
         ) : null}
-        {plan.emptied && pair.auto && plan.additions.length > 0 ? (
+        {plan.emptied && plan.additions.length > 0 ? (
           <p className="inline-note">
             This playlist had tracks on <span translate="no">{destination}</span> at an earlier
-            check and is empty now, so nothing is added until you apply it.
+            check and is empty now.{pair.auto ? ' Nothing is added automatically.' : ''} If you did
+            not empty it, look at it there before you apply: its tracks could be added twice.
           </p>
         ) : null}
         {plan.verifierError ? (

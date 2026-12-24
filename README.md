@@ -60,7 +60,7 @@ To keep a playlist the same on Apple Music and YouTube Music, you need:
 
 1. Create both by following [Account setup](docs/CROSS_PLATFORM_SYNC.md#account-setup). The Google values go into `.env`; run `docker compose up -d` after that. The Apple token is entered in the next step.
 2. **Settings** → **Sync services** → connect Apple Music and YouTube Music.
-3. **Playlists** → **Add playlist** → **Choose playlists**: choose one on each service and which one to copy from.
+3. **Playlists** → **Add playlist** → **Choose playlists**: choose one that exists on each service and which one to copy from.
 4. Look at the changes of the first check on the playlist's page and select **Apply**. Nothing is changed before that.
 
 > **Before you expose this.** The UI binds to every interface and has no login
@@ -275,7 +275,7 @@ Example client entry (the header is needed only when `WEBUI_AUTH_TOKEN` is set):
 | `get_status` | Downloader, sign-ins and every open issue, each marked as for the agent or for you | no |
 | `list_playlists` | Every playlist with its status | no |
 | `get_decisions` | Tracks to add, tracks to remove and problem tracks waiting on one synced playlist | no |
-| `read_log` | Last lines of the downloader log, or the lines of the whole current log that contain a text | no |
+| `read_log` | Last lines of the downloader log, or of its lines that contain a text (80 lines unless `lines` says otherwise, at most 400) | no |
 | `check_sync`, `check_downloads` | Start a check, retry downloads | no |
 | `find_replacements`, `search_recordings`, `search_service` | Search Apple Music or YouTube Music: for a problem track, for a track to add, or for any words | no |
 | `get_rules` | The library rules | no |
