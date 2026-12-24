@@ -18,6 +18,7 @@ import {
   toDecide,
   toReview,
   waitingLabel,
+  searchOutcome,
   waitingNote,
 } from '../lib/entries.ts'
 import { changedText } from '../lib/format.ts'
@@ -581,5 +582,23 @@ test('a track without a recording says why it waits', () => {
   assert.match(
     note(1, 'No clear match'),
     /^No clear match .* the recording if it is right, or select/,
+  )
+})
+
+test('a search says what it brought', () => {
+  const found = (...ids: string[]) => ids.map((id) => ({ id, title: id, artist: 'A' }))
+  assert.equal(searchOutcome([], []), 'Nothing was found.')
+  assert.equal(searchOutcome([], [], 'zzz'), 'Nothing was found for “zzz”.')
+  assert.equal(searchOutcome(found('a'), found('a'), 'zzz'), 'Nothing new was found for “zzz”.')
+  assert.equal(searchOutcome([], found('a'), 'zzz'), '1 recording was found for “zzz”.')
+  assert.equal(searchOutcome([], found('a', 'b')), '2 recordings were found.')
+  // One that made room for a new one does not count.
+  assert.equal(
+    searchOutcome(found('a', 'b'), found('c', 'a')),
+    '1 recording was added to the list.',
+  )
+  assert.equal(
+    searchOutcome(found('a'), found('b', 'c', 'a')),
+    '2 recordings were added to the list.',
   )
 })

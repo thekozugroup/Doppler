@@ -1777,13 +1777,12 @@ test('every tool whose result is an object has an output schema its results fit'
           accepted: true,
         },
       },
-      { source: song('2'), candidates: [] },
+      { source: song('2'), candidates: [], reason: 'Not searched yet: today’s allowance' },
     ],
     removals: [song('r1')],
     blocked: BLOCKED,
     removalsHeld: true,
     verifierError: 'The model returned no text. Try a different model.',
-    searchLimited: 1,
     issues: [
       {
         id: 'i1',
@@ -3486,7 +3485,7 @@ test('an agent is told which track an apply had to leave out', async () => {
   // It has no other recording: the useful step is a search, not skip_track.
   const notes = (await callTool('get_decisions', { pair_id: 'a' })).structuredContent!
     .notes as string[]
-  assert.match(notes.join(' '), /without candidates, call search_recordings before/)
+  assert.match(notes.join(' '), /with no candidates .* call search_recordings before/)
   const reasonOf = (reason: string) =>
     describePlan(pair(), {
       ...plan,
@@ -3499,12 +3498,28 @@ test('an agent is told which track an apply had to leave out', async () => {
     ...plan,
     additions: [{ source: song1, candidates: [], searched: true }],
   }).notes.join(' ')
-  assert.match(after, /search was already made .* Ask the person for other words/)
+  assert.match(after, /was searched for already, .* Ask the person for other words/)
   assert.doesNotMatch(after, /call search_recordings/)
+  // Of several, each row says which it is, and both notes name that field.
+  const mixed = describePlan(pair(), {
+    ...plan,
+    additions: [
+      { source: song1, candidates: [], searched: true },
+      { source: { ...song1, id: '2' }, candidates: [] },
+    ],
+  })
+  assert.deepEqual(
+    mixed.additions.map((item) => item.searched),
+    [true, undefined],
+  )
+  assert.match(mixed.notes.join(' '), /no `searched: true`, call .* with `searched: true` was/)
   // Not where nothing can be searched for today, and not for one with candidates.
   const quiet = (extra: Partial<Plan>) =>
     describePlan(pair(), { ...plan, ...extra }).notes.join(' ')
-  assert.doesNotMatch(quiet({ searchLimited: 1 }), /search_recordings/)
+  assert.doesNotMatch(
+    quiet({ additions: [{ source: song1, candidates: [], reason: 'Not searched yet' }] }),
+    /search_recordings/,
+  )
   const found = [{ source: song1, candidates: [{ ...song1, id: 'x' }] }]
   assert.doesNotMatch(quiet({ additions: found }), /search_recordings/)
   // Also when the playlist could not be read again.
@@ -3519,6 +3534,8 @@ test('a refused replacement tells an agent how to go on', () => {
   )
   assert.match(said, /not changed\. Call get_decisions for the new plan_id .* find_replacements/)
   // Nothing is left to choose from.
-  const none = forAgent('The playlist was not changed. Select Search to look for another.')
+  const none = forAgent(
+    'YouTube Music no longer has that recording, so the playlist was not changed.',
+  )
   assert.match(none, /not changed\. No other recording is listed\. .* find_replacements/)
 })

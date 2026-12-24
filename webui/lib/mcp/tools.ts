@@ -45,6 +45,7 @@ import {
   recordingGone,
   RULES_CHANGED_LABEL,
   type Entry,
+  unsearched,
 } from '../entries.ts'
 import { linesWith, WHOLE_LOG } from '../log.ts'
 import { readTextTail } from '../fsx.ts'
@@ -269,6 +270,7 @@ const PLAN_FIELDS = {
           ['status', 'by', 'issues'],
         ),
         reason: STRING,
+        searched: BOOLEAN,
         needs_decision: BOOLEAN,
         decisions: ONE_OF(ADDITION_DECISIONS),
       },
@@ -492,7 +494,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'find_replacements',
     title: 'Search for replacements',
-    description: `Searches the service for other recordings that could replace a problem track, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead and keeps the earlier candidates. On YouTube Music it costs 200 of the day’s units, 100 with query (get_status shows the allowance); on Apple Music none. A call counts as one of the agent’s ${SEARCHES_PER_HOUR} searches an hour only when it reaches the service: one refused for a wrong or out-of-date id is not counted. Returns the plan with a new plan_id; the plan_id given to this call is then void. ${PLAN_SHAPE}`,
+    description: `Searches the service for other recordings that could replace a problem track, and stores them on the plan as candidates, with the one the checks or the decision model would use as suggested_target_id. It changes no playlist. With query, searches for those words instead and keeps the earlier candidates. On YouTube Music it costs 200 of the day’s units, 100 with query (get_status shows the allowance); on Apple Music none. A call counts as one of the agent’s ${SEARCHES_PER_HOUR} searches an hour only when it reaches the service: one refused for a wrong id is not. Returns the plan with a new plan_id; the plan_id given to this call is then void. ${PLAN_SHAPE}`,
     inputSchema: obj(
       {
         plan_id: PLAN_ID,
@@ -808,6 +810,7 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
   const fresh = now - Date.parse(plan.createdAt) <= PLAN_MAX_AGE_MS
   const leading = providerName(pair.source)
   const following = providerName(otherProvider(pair.source))
+  const limited = unsearched(plan)
   const bare = plan.additions.filter((match) => !match.candidates.length && !match.target)
   // decide and the searches are refused for a plan that is not waiting.
   const open = plan.state === 'pending'
@@ -842,14 +845,14 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
         ? `Removals are held back: an unavailable track on the ${leading} playlist could not be identified.`
         : '',
       plan.verifierError ? `The decision model was not used: ${plan.verifierError}` : '',
-      plan.searchLimited
-        ? `${plan.searchLimited} of the tracks to add were not searched for: the service’s daily search allowance is used up. A later check searches for them.`
+      limited
+        ? `${limited} of the tracks to add were not searched for: the service’s daily search allowance is used up. A later check searches for them.`
         : '',
-      open && !plan.searchLimited && bare.some((match) => !match.searched)
-        ? 'For an addition without candidates, call search_recordings before you ask the person. skip_track leaves the track out for good.'
+      open && !limited && bare.some((match) => !match.searched)
+        ? 'For an addition with no candidates and no `searched: true`, call search_recordings before you ask the person. skip_track leaves the track out for good.'
         : '',
       open && bare.some((match) => match.searched)
-        ? 'A search was already made for an addition that still has no candidates. Ask the person for other words to search for, or whether to leave the track out for good (skip_track).'
+        ? 'An addition with `searched: true` was searched for already, and nothing was found. Ask the person for other words to search for, or whether to leave the track out for good (skip_track).'
         : '',
       plan.error || '',
     ]
@@ -879,6 +882,7 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
       },
       // Only where a recording was chosen: the rest is told by the candidates.
       reason: recordingGone(match) ? match.reason : undefined,
+      searched: match.searched,
       needs_decision: !additionReady(match),
       decisions: !open
         ? []

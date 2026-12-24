@@ -168,8 +168,6 @@ export interface Plan {
   sourceEmptied?: boolean
   /** Why the verifier model was not consulted for this check, if it failed. */
   verifierError?: string
-  /** Tracks not searched for because the service's daily request limit was reached. */
-  searchLimited?: number
   blocked?: string
   state: 'pending' | 'applying' | 'applied' | 'failed'
   /** Set in the browser only: these were being applied when the web UI stopped answering. */

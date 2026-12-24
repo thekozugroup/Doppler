@@ -748,11 +748,16 @@ export class YoutubeProvider implements MusicProvider {
     // person or an agent asked: for the label's own upload of the plain title,
     // which is the one that carries an album and a release date.
     if (hint.deep)
-      found.push(
-        ...(await this.videos(
-          `${track.artist} ${plain}${hint.album ? ` ${hint.album}` : ''} topic`,
-        )),
-      )
+      try {
+        found.push(
+          ...(await this.videos(
+            `${track.artist} ${plain}${hint.album ? ` ${hint.album}` : ''} topic`,
+          )),
+        )
+      } catch (error) {
+        // The allowance ended in between: what the first search found was paid for.
+        if (!(error instanceof QuotaError) || !found.length) throw error
+      }
     return this.enrich([...new Map(found.map((item) => [item.id, item])).values()])
   }
   async searchText(query: string): Promise<Track[]> {

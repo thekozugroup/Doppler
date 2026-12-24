@@ -195,6 +195,7 @@ test('a check follows the saved rules, and changed rules drop remembered verdict
   assert.notEqual((await readMemory(pair.id)).rulesKey, before)
 })
 test('when the search allowance runs out, the rest is listed and searched later', async () => {
+  const { unsearched } = await import('../lib/entries.ts')
   const source = new Fake([track('one'), track('two'), track('three')])
   const destination = new Fake(
     [],
@@ -203,15 +204,18 @@ test('when the search allowance runs out, the rest is listed and searched later'
   destination.allowance = 1
   const factory = factoryFor(source, destination)
   let plan = await engine.previewPair(pair.id, factory)
-  assert.equal(plan.searchLimited, 2)
+  assert.equal(unsearched(plan), 2)
   assert.equal(plan.additions[0].target?.id, 'c-one')
   assert.equal(plan.additions[1].target, undefined)
   assert.match(plan.additions[1].reason || '', /allowance/)
   // Only one more attempt was made after the limit was hit, not one per track.
   assert.equal(destination.searches.length, 1)
   destination.allowance = Infinity
+  // One that is searched for on request is no longer counted.
+  const asked = await engine.searchMatch(plan.id, 'two', undefined, undefined, factory)
+  assert.equal(unsearched(asked), 1)
   plan = await engine.previewPair(pair.id, factory)
-  assert.equal(plan.searchLimited, undefined)
+  assert.equal(unsearched(plan), 0)
   assert.deepEqual(
     plan.additions.map((match) => match.target?.id),
     ['c-one', 'c-two', 'c-three'],

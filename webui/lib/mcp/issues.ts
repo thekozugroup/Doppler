@@ -97,8 +97,8 @@ export const forAgent = (message: string): string =>
       'Call get_decisions for the new plan_id and the recordings that are left, or call find_replacements with that plan_id.',
     )
     .replace(
-      /Select Search to look for another\./g,
-      'No other recording is listed. Call get_decisions for the new plan_id, then find_replacements with it.',
+      /(that recording, so the playlist was not changed\.)$/,
+      '$1 No other recording is listed. Call get_decisions for the new plan_id, then find_replacements with it.',
     )
     // A target_id that is not one of the listed recordings.
     .replace(

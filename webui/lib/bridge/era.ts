@@ -75,6 +75,11 @@ const TITLE_RULES: Array<[RegExp, RuleId]> = [
   [/\b(sped up|slowed|reverb|nightcore|8d( audio)?|bass boosted|tiktok version)\b/, 'altered'],
 ]
 
+// "Live" as a verb at the end of a name: "Learn to Live", "Long Live", "The Way
+// We Live". Not after a numbered part: "Volume I Live".
+const VERB_LIVE =
+  /\b(to|wanna|gonna|gotta|long|we|you|they|(?<!\b(vol(ume)?|part|pt|act|chapter)\.? )i) live\b(?=!?$)/
+const withoutVerb = (text: string) => text.replace(VERB_LIVE, '$1')
 // "Live" is also a verb, so outside brackets it only counts with a form that
 // names a performance: "Song live at Wembley", "Song live in Paris 1987".
 // "Live in the Moment" and "We Live In Brooklyn, Baby" are song names.
@@ -125,7 +130,7 @@ function albumIsTheSong(title: string, album: string): boolean {
 export function kindsOf(track: Track): RuleId[] {
   const found = new Set<RuleId>()
   const title = fold(track.title)
-  for (const part of qualifiers(track.title)) {
+  for (const part of qualifiers(track.title).map(withoutVerb)) {
     for (const [pattern, issue] of TITLE_RULES) if (pattern.test(part)) found.add(issue)
     const mix = part.match(/^(.*?)\s*\bmix\b/)
     if (mix && !/remix/.test(part) && !ORIGINAL_MIX.test(mix[1].trim())) found.add('remix')
@@ -142,9 +147,9 @@ export function kindsOf(track: Track): RuleId[] {
   if (album && !albumIsTheSong(title, album)) {
     for (const [pattern, issue] of ALBUM_RULES) if (pattern.test(album)) found.add(issue)
     if (
-      ALBUM_LIVE.test(album) ||
+      ALBUM_LIVE.test(withoutVerb(album)) ||
       LIVE_ABROAD_NOTE.test(album) ||
-      qualifiers(album).some((part) => /\b(live|unplugged|in concert)\b/.test(part))
+      qualifiers(album).some((part) => /\b(live|unplugged|in concert)\b/.test(withoutVerb(part)))
     )
       found.add('live')
   }
