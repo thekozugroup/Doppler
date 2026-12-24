@@ -125,6 +125,8 @@ export function applyLabel(plan?: Plan): string {
   return parts.length ? `Apply ${parts.join(' and ')}` : 'Apply'
 }
 
+/** The status of a sync while an apply is writing its changes. */
+export const APPLYING_LABEL = 'Applying changes…'
 /** The status of a sync whose last check was made under other library rules. */
 export const RULES_CHANGED_LABEL = 'Rules changed · check again'
 /** The status of a sync whose last check was made with other options. */
@@ -157,6 +159,9 @@ export function entryStatus(
     }
   if (playlist?.status === 'failed')
     return { tone: 'status-bad', label: 'Last download failed', attention: true }
+  // An apply is writing these changes now: nothing waits, and nothing is in sync yet.
+  if (plan?.state === 'applying')
+    return { tone: 'status-busy', label: APPLYING_LABEL, attention: false }
   const waiting = waitingLabel(plan, now)
   if (waiting) return { tone: 'status-warn', label: waiting, attention: true }
   if (playlist?.status === 'running')

@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { DataTransferBoth, Plus, Refresh } from '@/components/icons'
 import { PageHeader } from '@/components/page-header'
 import { PlaylistCard } from '@/components/playlist-card'
+import { RowError } from '@/components/row-error'
 import { SetupNotice } from '@/components/setup-notice'
 import { PairForm } from '@/components/sync/pair-form'
 import { ServicesLink } from '@/components/sync/services-link'
@@ -265,9 +266,9 @@ export function PlaylistsPage() {
       <section key={pending ? 'placeholder' : 'list'} aria-label="Playlists">
         {/* The list stays, marked as possibly out of date, when a later read fails. */}
         {failed.length > 0 && entries.length > 0 ? (
-          <p role="alert" className="row-error mb-3">
+          <RowError role="alert" className="mb-3">
             This list is not updating. {whileRetrying(failed[0])}
-          </p>
+          </RowError>
         ) : null}
 
         {/* The placeholder is drawn from the start, so the area is not blank, and it stays

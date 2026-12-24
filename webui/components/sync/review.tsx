@@ -4,6 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { Artwork } from '@/components/artwork'
 import { ArrowRight, Spinner, WarningTriangle } from '@/components/icons'
+import { RowError } from '@/components/row-error'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -177,11 +178,11 @@ function RowSearch({
 }
 
 /** What an action on a row failed with, under the buttons of that row. */
-const RowError = ({ text }: { text?: string }) =>
+const RowFailure = ({ text }: { text?: string }) =>
   text ? (
-    <p role="alert" data-row-error className="row-error">
+    <RowError role="alert" data-row-error>
       {text}
-    </p>
+    </RowError>
   ) : null
 
 /**
@@ -305,7 +306,7 @@ function Addition({
             onSearch={(query) => handlers.onSearch(match, index, query)}
           />
         </div>
-        <RowError text={error} />
+        <RowFailure text={error} />
       </div>
     </li>
   )
@@ -462,7 +463,7 @@ function Problem({
             />
           ) : null}
         </div>
-        <RowError text={error} />
+        <RowFailure text={error} />
       </div>
     </li>
   )
@@ -472,6 +473,9 @@ function Problem({
 export const ISSUE_TITLES = Object.fromEntries(
   ISSUE_GROUPS.map((group) => [group.kind, group.title]),
 ) as Record<Issue['kind'], string>
+
+/** The groups of the list, by the name each section carries, in the order they are on the page. */
+const GROUP_ORDER = ['add', 'remove', ...ISSUE_GROUPS.map((group) => group.kind as string)]
 
 /*
  * The changes a check proposed and the problems it found, each kind as its
@@ -497,10 +501,13 @@ export function Review({
   busy,
   reconnect,
   land,
+  decided,
   handlers,
 }: {
   plan: Plan
   pair: Pair
+  /** A decision that is remembered went through on this visit, before the sync was read again. */
+  decided?: boolean
   /**
    * Where focus goes when the running action ends, when not to the next row.
    * `removals`: after a replacement whose old track is listed here for the
@@ -567,19 +574,23 @@ export function Review({
   const heading = React.useRef<HTMLHeadingElement>(null)
   const removeHeading = React.useRef<HTMLHeadingElement>(null)
   // What an action on a row failed with is said in that row, under its
-  // buttons. Anything else (Apply) is said at the top of this section, which
-  // can be above what is in view, so it is brought into view.
+  // buttons, and what Apply failed with in the bar that holds its button.
+  // Focus stays on the control and the page is not scrolled. Only a failure
+  // whose control is gone is said at the top of this section.
   const failedAddition = Number(error?.key.match(ADDITION_ACTION)?.[1] ?? -1)
   const failedIssue = error?.key.match(PROBLEM_ACTION)?.[1]
   const atRow =
     (failedAddition >= 0 && failedAddition < plan.additions.length) ||
     issues.some((issue) => issue.id === failedIssue)
-  const topError = error && !atRow ? error.text : ''
-  const failure = React.useRef<HTMLParagraphElement>(null)
-  React.useEffect(() => {
-    if (topError) failure.current?.scrollIntoView({ block: 'nearest' })
-  }, [topError])
-  const acted = React.useRef<{ key: string; index: number } | null>(null)
+  const hasBar = changes > 0 || recheck
+  const barError = error && !atRow && hasBar && error.key === 'apply' ? error.text : ''
+  const topError = error && !atRow && !barError ? error.text : ''
+  // The decisions the sync remembers are undone in its options. Said here
+  // for as long as there are any, so it can be found after the report of the
+  // action has gone.
+  const remembers = decided || Boolean(pair.skipped?.length || pair.accepted?.length)
+  // The row an action was taken on: its name, its group and its place in that group.
+  const acted = React.useRef<{ key: string; group: string; index: number } | null>(null)
   const wasBusy = React.useRef(false)
   React.useEffect(() => {
     const section = root.current
@@ -590,7 +601,15 @@ export function Review({
       // action is still running, and by then the control may be gone.
       if (!wasBusy.current) {
         const row = document.activeElement?.closest<HTMLElement>('[data-row]')
-        acted.current = row ? { key: row.dataset.row || '', index: rows().indexOf(row) } : null
+        const group = row?.closest<HTMLElement>('[data-group]')
+        acted.current =
+          row && group
+            ? {
+                key: row.dataset.row || '',
+                group: group.dataset.group || '',
+                index: [...group.querySelectorAll('[data-row]')].indexOf(row),
+              }
+            : null
       }
       wasBusy.current = true
       return
@@ -617,22 +636,52 @@ export function Review({
     // of the top bar and the tab bar; when it already is, not at all.
     const focused = document.activeElement
     if (last && (!focused || focused === document.body)) {
-      const list = rows()
-      // The row itself, or the row that took its place: its first control.
-      // After the last row, the row before it: its last control, which is
-      // the one nearest to where the removed row was.
-      const row = list.find((item) => item.dataset.row === last.key) || list[last.index]
+      const groups = [...section.querySelectorAll<HTMLElement>('[data-group]')]
+      const group = groups.find((item) => item.dataset.group === last.group)
+      const list = group ? [...group.querySelectorAll<HTMLElement>('[data-row]')] : []
+      // The row itself, or the row that took its place in the same group: its
+      // first control. After the last row of the group, the row before it:
+      // its last control, which is the one nearest to where the removed row was.
+      const row = rows().find((item) => item.dataset.row === last.key) || list[last.index]
       const controls = [
         ...((row || list[list.length - 1])?.querySelectorAll<HTMLElement>(
           'button, [role="combobox"]',
         ) || []),
       ]
-      const next = (row ? controls[0] : controls[controls.length - 1]) || heading.current
+      // The group went with its last row. Focus goes to what is now nearest
+      // on the page: the heading of the first group left after it, with no
+      // group in between skipped. With no group after it, the last control
+      // of the group before it, or that group's heading when it has none.
+      const place = GROUP_ORDER.indexOf(last.group)
+      const placed = groups.map((item) => ({
+        item,
+        at: GROUP_ORDER.indexOf(item.dataset.group || ''),
+      }))
+      const after = placed.find(({ at }) => at > place)?.item
+      const before = placed.filter(({ at }) => at < place).pop()?.item
+      const beforeControls = [
+        ...(before?.querySelectorAll<HTMLElement>(
+          '[data-row] button, [data-row] [role="combobox"]',
+        ) || []),
+      ]
+      const next =
+        (row ? controls[0] : controls[controls.length - 1]) ||
+        after?.querySelector<HTMLElement>('.review-heading') ||
+        beforeControls[beforeControls.length - 1] ||
+        before?.querySelector<HTMLElement>('.review-heading') ||
+        heading.current
       next?.focus({ preventScroll: true })
       next?.scrollIntoView({ block: 'nearest' })
     }
     // What failed is under the buttons of its row, which can be just below what is in view.
     section.querySelector('[data-row-error]')?.scrollIntoView({ block: 'nearest' })
+    // What Apply failed with pushed its button down. Both are kept in view,
+    // which moves the page only when one of them would be cut off.
+    const applyError = section.querySelector('[data-apply-error]')
+    if (applyError) {
+      applyError.parentElement?.querySelector('button')?.scrollIntoView({ block: 'nearest' })
+      applyError.scrollIntoView({ block: 'nearest' })
+    }
   }, [busy, plan, land])
   return (
     <section ref={root} aria-labelledby="decisions-title" className="scroll-mt-20" id="decisions">
@@ -646,6 +695,12 @@ export function Review({
             <span translate="no">{destination}</span>. <span translate="no">{source}</span> is not
             changed.
           </p>
+          {remembers ? (
+            <p className="section-note mt-1">
+              Decisions you made here are remembered. To undo them, open Sync options and turn on
+              the Forget switch.
+            </p>
+          ) : null}
         </div>
       </div>
       {/* Always here, so what a check reports about itself is announced when it appears. What an action did is said above this section. */}
@@ -676,7 +731,7 @@ export function Review({
       </div>
       {/* What just failed comes first; an older stored error must not hide it. */}
       {topError ? (
-        <p ref={failure} role="alert" className="form-error mb-4 scroll-mt-20">
+        <p role="alert" className="form-error mb-4">
           {topError}
         </p>
       ) : null}
@@ -687,8 +742,8 @@ export function Review({
 
       <div className="decision-lists">
         {plan.additions.length > 0 ? (
-          <section aria-labelledby="add-title">
-            <h3 id="add-title" className="review-heading">
+          <section aria-labelledby="add-title" data-group="add">
+            <h3 id="add-title" tabIndex={-1} className="review-heading scroll-mt-20">
               {/* One flex item, so the words and the name wrap as one text. */}
               <span>
                 Add to <span translate="no">{destination}</span>
@@ -711,7 +766,7 @@ export function Review({
           </section>
         ) : null}
         {plan.removals.length > 0 ? (
-          <section aria-labelledby="remove-title">
+          <section aria-labelledby="remove-title" data-group="remove">
             <h3
               id="remove-title"
               ref={removeHeading}
@@ -785,8 +840,12 @@ export function Review({
             items.some((issue) => (issue.side === 'source') === (index === 0)),
           )
           return (
-            <section key={group.kind} aria-labelledby={`issues-${group.kind}`}>
-              <h3 id={`issues-${group.kind}`} className="review-heading">
+            <section
+              key={group.kind}
+              aria-labelledby={`issues-${group.kind}`}
+              data-group={group.kind}
+            >
+              <h3 id={`issues-${group.kind}`} tabIndex={-1} className="review-heading scroll-mt-20">
                 <span>{group.title}</span>
                 <GroupCount count={items.length} />
               </h3>
@@ -815,8 +874,14 @@ export function Review({
         })}
       </div>
 
-      {changes > 0 || recheck ? (
+      {hasBar ? (
         <div className="apply-bar">
+          {/* What Apply failed with, in the bar of the button that keeps focus. */}
+          {barError ? (
+            <RowError role="alert" data-apply-error className="mt-0 basis-full">
+              {barError}
+            </RowError>
+          ) : null}
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" role="status" className="track-meta tnum">
             {!ready
