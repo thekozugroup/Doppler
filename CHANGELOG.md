@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **The downloader image can be built again.** The address of the
+  N_m3u8DL-RE release it fetches did not exist (404), so every new build
+  failed. It is now 0.6.0. `NM3U8DLRE_VERSION` with a version number, which
+  could not work either, finds that release.
 - **Large playlists.** Checks and decisions on them are much faster. A check
   of 2,000 tracks with 1,000 of them missing on the other service compared
   titles for about 12 seconds, during which the web UI did not answer. It

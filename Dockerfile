@@ -47,7 +47,8 @@ RUN if [ -n "$GAMDL_VERSION" ]; then \
 # rate-limited, blocked by a corporate proxy, or simply down is not a build
 # anyone can rely on. The runtime updater moves this forward on first run, so the
 # pin is a floor rather than a ceiling. Set NM3U8DLRE_VERSION=latest to resolve
-# the newest release at build time instead.
+# the newest release at build time instead, or a version number ("0.5.1") for
+# that one: both ask the API, because the file names hold the date of the build.
 #
 # Either way the binary is executed before the image is accepted. v1 used
 # `|| true` here, which shipped images that started cleanly and then failed every
@@ -68,25 +69,30 @@ RUN set -eu; \
     case "$arch" in \
         x86_64|amd64) \
             pattern='linux-x64'; \
-            pinned='https://github.com/nilaoda/N_m3u8DL-RE/releases/download/v0.2.1/N_m3u8DL-RE_v0.2.1_linux-x64_20240828.tar.gz' ;; \
+            pinned='https://github.com/nilaoda/N_m3u8DL-RE/releases/download/v0.6.0-beta/N_m3u8DL-RE_v0.6.0-beta_linux-x64_20260629.tar.gz' ;; \
         aarch64|arm64) \
             pattern='linux-arm64'; \
-            pinned='https://github.com/nilaoda/N_m3u8DL-RE/releases/download/v0.2.2/N_m3u8DL-RE_v0.2.2_linux-arm64.tar.gz' ;; \
+            pinned='https://github.com/nilaoda/N_m3u8DL-RE/releases/download/v0.6.0-beta/N_m3u8DL-RE_v0.6.0-beta_linux-arm64_20260629.tar.gz' ;; \
         *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
     esac; \
     if [ -n "$NM3U8DLRE_URL" ]; then \
         url="$NM3U8DLRE_URL"; \
-    elif [ "$NM3U8DLRE_VERSION" = "latest" ]; then \
-        url="$(curl -fsSL --retry 3 --retry-delay 2 --max-time 60 \
-               https://api.github.com/repos/nilaoda/N_m3u8DL-RE/releases/latest \
-               | grep -Eo 'https://[^"]+\.tar\.gz' | grep -F "$pattern" | head -n1)"; \
-        if [ -z "$url" ]; then \
-            echo "could not resolve the latest N_m3u8DL-RE for $arch" >&2; exit 1; \
-        fi; \
     elif [ "$NM3U8DLRE_VERSION" = "pinned" ]; then \
         url="$pinned"; \
     else \
-        url="https://github.com/nilaoda/N_m3u8DL-RE/releases/download/v${NM3U8DLRE_VERSION}/N_m3u8DL-RE_v${NM3U8DLRE_VERSION}_${pattern}.tar.gz"; \
+        version="${NM3U8DLRE_VERSION#v}"; \
+        if [ "$version" = "latest" ]; then releases="latest"; \
+        else releases="tags/v${version} tags/v${version}-beta"; fi; \
+        url=""; \
+        for release in $releases; do \
+            url="$(curl -fsSL --retry 3 --retry-delay 2 --max-time 60 \
+                   "https://api.github.com/repos/nilaoda/N_m3u8DL-RE/releases/$release" \
+                   | grep -Eo 'https://[^"]+\.tar\.gz' | grep -F "$pattern" | head -n1)" || true; \
+            if [ -n "$url" ]; then break; fi; \
+        done; \
+        if [ -z "$url" ]; then \
+            echo "could not find N_m3u8DL-RE $NM3U8DLRE_VERSION for $arch" >&2; exit 1; \
+        fi; \
     fi; \
     echo "Fetching $url"; \
     curl -fsSL --retry 3 --retry-delay 2 --max-time 300 "$url" -o /tmp/re.tar.gz; \
