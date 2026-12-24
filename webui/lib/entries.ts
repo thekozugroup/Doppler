@@ -79,10 +79,10 @@ export const toReview = (plan?: Plan) =>
     : 0
 
 /** Tracks the person has to decide on before anything can be applied, plus problems. */
-export const toDecide = (plan?: Plan) =>
-  plan?.state === 'pending'
-    ? plan.additions.filter((match) => !additionReady(match)).length + (plan.issues?.length || 0)
-    : 0
+export const toDecide = (plan?: Plan) => (plan?.state === 'pending' ? undecided(plan) : 0)
+
+const undecided = (plan: Plan) =>
+  plan.additions.filter((match) => !additionReady(match)).length + (plan.issues?.length || 0)
 
 /**
  * Whether the following service cannot make the removals of this check. The
@@ -216,16 +216,26 @@ export function entryStatus(
       label: applyFailed(pair || {}, plan) ? 'Last apply failed' : 'Last check failed',
       attention: true,
     }
-  // An apply is writing these changes now: nothing waits, and nothing is in sync yet.
-  if (plan?.state === 'applying')
-    return playlist?.status === 'failed'
-      ? {
-          tone: 'status-busy',
-          label: APPLYING_LABEL,
-          attention: true,
-          also: { label: 'last download failed', about: 'download' },
-        }
-      : { tone: 'status-busy', label: APPLYING_LABEL, attention: false }
+  // An apply is writing these changes now. What it leaves to decide still waits,
+  // so the entry keeps its place in the list.
+  if (plan?.state === 'applying') {
+    const failed = playlist?.status === 'failed'
+    const some = playlist?.status === 'partial' && Boolean(playlist.lastError)
+    return {
+      ...(plan.lost
+        ? { tone: '', label: 'Apply not confirmed' }
+        : { tone: 'status-busy', label: APPLYING_LABEL }),
+      attention: failed || some || undecided(plan) > 0,
+      ...(failed || some
+        ? {
+            also: {
+              label: failed ? 'last download failed' : 'some downloads failed',
+              about: 'download',
+            },
+          }
+        : {}),
+    }
+  }
   const waiting = waitingLabel(plan, now)
   if (playlist?.status === 'failed')
     return {

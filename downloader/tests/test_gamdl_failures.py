@@ -1328,7 +1328,10 @@ def test_a_swap_that_fails_halfway_changes_nothing(daemon, tool, library, jazz, 
     daemon._run_cycle(daemon.settings, [ROCK, JAZZ])
     assert (entries(published), entries(jazz)) == (songs, songs[:1])
     status = daemon.status.read()
-    assert (status[ROCK]["lastError"], status[JAZZ]["lastError"]) == (NAME_IN_USE, DISK_FULL)
+    assert (status[ROCK]["lastError"], status[JAZZ]["lastError"]) == (
+        NAME_IN_USE.format("Rock"),
+        DISK_FULL,
+    )
     assert [path.name for path in published.parent.iterdir() if path.name.endswith(".new")] == []
 
 
@@ -1559,9 +1562,10 @@ def chain(daemon) -> None:
         daemon.names.set_name(url, name)
 
 
+@pytest.mark.parametrize("order", [[ROCK, JAZZ, POP], [POP, JAZZ, ROCK]])
 @pytest.mark.parametrize("place", ["trash", "replace", "read"])
 def test_a_chain_of_names_stays_whole_when_its_end_is_held(
-    daemon, tool, three, monkeypatch, place: str
+    daemon, tool, three, monkeypatch, place: str, order: list[str]
 ):
     songs, published, jazz, pop = three
     chain(daemon)
@@ -1581,14 +1585,14 @@ def test_a_chain_of_names_stays_whole_when_its_end_is_held(
     else:
         refuse_stat(monkeypatch, published)
     tool(replay("ok", *songs))
-    daemon._run_cycle(daemon.settings, [ROCK, JAZZ, POP], [ROCK, JAZZ])
+    daemon._run_cycle(daemon.settings, order, [ROCK, JAZZ])
     monkeypatch.undo()
     assert (entries(published), entries(jazz), entries(pop)) == (songs, songs[:1], songs[1:3])
     assert not list(published.parent.glob("*.new"))
     status = daemon.status.read()
     assert [status[url]["status"] for url in (ROCK, JAZZ)] == ["failed", "failed"]
-    assert status[ROCK]["lastError"] != NAME_IN_USE
-    assert status[JAZZ]["lastError"] == NAME_IN_USE
+    assert "still has it" not in status[ROCK]["lastError"]
+    assert status[JAZZ]["lastError"] == NAME_IN_USE.format("New")
     # Not part of this cycle, so what it says stays.
     assert (status[POP]["status"], status[POP]["lastError"]) == ("complete", "")
 
@@ -1605,6 +1609,53 @@ def test_a_chain_of_names_moves_as_one(daemon, tool, three):
         "New.m3u8",
         "Rock.m3u8",
     ]
+
+
+@pytest.mark.parametrize("order", [[ROCK, JAZZ], [JAZZ, ROCK]])
+def test_a_swap_of_names_that_stops_halfway_goes_on_in_the_next_cycle(
+    daemon, tool, three, monkeypatch, order: list[str]
+):
+    songs, published, jazz, _ = three
+    daemon.names.set_name(ROCK, "Jazz")
+    daemon.names.set_name(JAZZ, "Rock")
+    replace, moved = Path.replace, []
+
+    def refuse(self, target):
+        if self.suffix == ".new":
+            if moved:
+                raise OSError(5, "Input/output error")
+            moved.append(target)
+        return replace(self, target)
+
+    tool(replay("401"))
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", refuse)
+        daemon._run_cycle(daemon.settings, order)
+    status = daemon.status.read()
+    files = [Path(status[url]["playlistFile"]) for url in (ROCK, JAZZ)]
+    assert [entries(file) for file in files] == [songs, songs[:1]]
+    daemon._run_cycle(daemon.settings, order)
+    assert (entries(jazz), entries(published)) == (songs, songs[:1])
+    assert not list(published.parent.glob(".*.new"))
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_a_playlist_without_a_file_does_not_replace_one_that_was_held(
+    daemon, tool, library, monkeypatch, known: bool
+):
+    songs, published = library
+    daemon.status.mark_finished(ROCK, "complete", playlist_file=str(published))
+    daemon.names.set_name(ROCK, "Rock 2")
+    daemon.names.set_name(JAZZ, "Rock")
+    if known:
+        gone = published.with_name("Gone.m3u8")
+        daemon.status.mark_finished(JAZZ, "complete", playlist_file=str(gone))
+    tool(replay("ok", *songs[:2]))
+    with monkeypatch.context() as patch:
+        refuse_stat(patch, published)
+        daemon._run_cycle(daemon.settings, [ROCK, JAZZ])
+    assert entries(published) == songs
+    assert daemon.status.read()[JAZZ]["lastError"] == NAME_IN_USE.format("Rock 2")
 
 
 def test_a_rename_writes_the_title_and_not_the_file_name(daemon, tool, renamed):
@@ -1663,7 +1714,10 @@ def test_each_held_playlist_says_its_own_reason(daemon, tool, three, monkeypatch
         daemon._run_cycle(daemon.settings, [ROCK, JAZZ, POP])
     status = daemon.status.read()
     assert "unexpected error" in status[ROCK]["lastError"]
-    assert (status[JAZZ]["lastError"], status[POP]["lastError"]) == (NOT_ALLOWED, NAME_IN_USE)
+    assert (status[JAZZ]["lastError"], status[POP]["lastError"]) == (
+        NOT_ALLOWED,
+        NAME_IN_USE.format("Rock"),
+    )
 
 
 def test_a_held_playlist_keeps_its_reason_when_the_cycle_ends_early(
@@ -1700,3 +1754,52 @@ def test_a_folder_with_the_name_of_a_playlist_file_is_left_alone(daemon, tool, l
     tool(replay("401"))
     daemon._run_cycle(daemon.settings, [ROCK])
     assert folder.is_dir()
+
+
+def error_lines(caplog, name: str) -> list[str]:
+    return [text for text in caplog.messages if name in text and "Error: " in text]
+
+
+@pytest.mark.parametrize("where", ["cycle", "playlist", "rename"])
+def test_an_unexpected_error_is_in_the_log_with_the_name_that_is_shown(
+    daemon, tool, three, monkeypatch, caplog, where: str
+):
+    _, published, *_ = three
+    daemon.status.update(ROCK, name="Rock")
+
+    def fail(*_args, **_options):
+        raise OSError(116, "Stale\nfile handle")
+
+    with monkeypatch.context() as patch:
+        if where == "cycle":
+            patch.setattr(daemon.names, "prune", fail)
+        elif where == "playlist":
+            patch.setattr(daemon, "sync_one", fail)
+        else:
+            daemon.names.set_name(ROCK, "Hits")
+            refuse_stat(patch, published)
+        daemon._cycle_and_rescan(daemon.settings, [ROCK], [ROCK])
+    shown = daemon.status.read()[ROCK]
+    assert "unexpected error" in shown["lastError"]
+    [line] = error_lines(caplog, f"{shown['name']} | ")
+    assert "Stale file handle" in line
+
+
+def test_a_playlist_never_downloaded_is_named_when_a_cycle_ends(daemon, monkeypatch, caplog):
+    monkeypatch.setattr(daemon.names, "prune", lambda _urls: 1 / 0)
+    daemon._cycle_and_rescan(daemon.settings, [POP], [POP])
+    assert "pop | Error: ZeroDivisionError: division by zero" in error_lines(caplog, "pop")[0]
+
+
+def test_a_good_run_leaves_no_line_with_the_word_error(daemon, tool, library, caplog):
+    songs, _ = library
+    tool(replay("ok", *songs))
+    with caplog.at_level("INFO"):
+        daemon._run_cycle(daemon.settings, [ROCK])
+    assert caplog.messages and not [text for text in caplog.messages if "error" in text.lower()]
+
+
+def test_a_file_that_cannot_be_looked_up_keeps_its_name(daemon, monkeypatch, library):
+    _, published = library
+    refuse_stat(monkeypatch, published)
+    assert module._takes_a_name(published)

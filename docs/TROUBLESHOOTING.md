@@ -57,10 +57,11 @@ check goes on with the tracks that are missing.
 **"The system ended the download, usually because the memory was full".** Set
 **Playlists at a time** to 1, or give the container more memory.
 
-**"The download stopped with an error. The activity log has the details."** This is
-said when the reason is not one of those above. **Show it in Activity** lists the
-playlist's lines: the last one with "Error:" says how the download ended, with
-gamdl's own words.
+**"The download stopped with an error", or "with an unexpected error. The activity
+log has the details."** This is said when the reason is not one of those above.
+**Show it in Activity** searches the whole current log for the playlist's lines: the
+last one with "Error:" says how the download ended, in the words of gamdl or of the
+system. An older log is in `config/logs`.
 
 ---
 
@@ -112,8 +113,9 @@ self-update working. If you see "cannot update gamdl: /opt/venv is not writable"
 in the log, the container was started before this was in place — recreate it.
 
 ```bash
-docker compose down && docker compose up -d
+docker compose down
 sudo chown -R $(id -u):$(id -g) ./config ./downloads
+docker compose up -d
 ```
 
 Use your own folder in place of `./downloads` when `MUSIC_HOST_PATH` is set in

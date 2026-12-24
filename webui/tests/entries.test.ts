@@ -530,6 +530,30 @@ test('changes being applied are said before a download that failed', () => {
   })
 })
 
+test('what an apply leaves to decide keeps the playlist in its place', () => {
+  const status = (fields: Partial<Plan>, last: Partial<PlaylistView> = {}) =>
+    entryStatus(
+      buildEntries(
+        [playlist(URL_ONE, last)],
+        [pair({ id: 'a', downloadUrl: URL_ONE })],
+        [plan({ state: 'applying', additions: [match(track('1'), track('2'))], ...fields })],
+      )[0],
+    )
+  assert.equal(status({}).attention, false)
+  assert.equal(status({ additions: [match(track('1'))] }).attention, true)
+  assert.deepEqual(status({}, { status: 'partial', lastError: 'x' }).also, {
+    label: 'some downloads failed',
+    about: 'download',
+  })
+  assert.equal(status({}, { status: 'partial' }).also, undefined)
+  // The web UI stopped answering: nobody can say whether they are applied.
+  assert.deepEqual(status({ lost: true }), {
+    tone: '',
+    label: 'Apply not confirmed',
+    attention: false,
+  })
+})
+
 test('what an apply did is said without what it did not', () => {
   assert.equal(changedText(2, 1), 'Added 2 tracks, removed 1 track')
   assert.equal(changedText(1, 0), 'Added 1 track')

@@ -1932,7 +1932,11 @@ export async function applyPlan(
       const next = reason.includes('Check now')
         ? ''
         : ' Select Check now to see the remaining changes.'
-      plan.error = `Stopped after adding ${added} and removing ${removed}. ${reason}${next}`
+      const made =
+        added + removed
+          ? `${changedText(added, removed)}, then stopped.`
+          : 'Stopped at the first change.'
+      plan.error = `${made} ${reason}${next}`
       pair.error = plan.error
       log(state, pair, plan.error, 'error')
       throw new Error(plan.error)

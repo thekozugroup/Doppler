@@ -159,6 +159,8 @@ export interface Plan {
   searchLimited?: number
   blocked?: string
   state: 'pending' | 'applying' | 'applied' | 'failed'
+  /** Set in the browser only: these were being applied when the web UI stopped answering. */
+  lost?: boolean
   error?: string
 }
 export interface Event {

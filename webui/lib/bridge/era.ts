@@ -48,9 +48,15 @@ const TITLE_RULES: Array<[RegExp, RuleId]> = [
     'arrangement',
   ],
   // On its own only: "(Piano Concerto No. 2)" is the name of a work.
-  [/^((solo )?piano( solo| (&|and) vocals?)?|orchestra)$/, 'arrangement'],
+  [
+    /^((solo )?piano( solo|\s*(&|and|\/)\s*vocals?)?|vocals?\s*(&|and|\/)\s*piano|orchestra|strings|string quartet( version)?)$/,
+    'arrangement',
+  ],
   // The same: Take 6 is a group.
-  [/^(alternate|take \d+(\s*[/,;].*)?)$/, 'demo'],
+  [
+    /^(alternate|take \d+(\s*[\s/,;:–-]\s*(mono|stereo|\d{4}|alternate|outtake|demo|mix|version))*)$/,
+    'demo',
+  ],
   [
     /\b(karaoke|tribute|cover(ed)?( by| version)?|made famous by|originally performed by|in the style of|as made popular by)\b/,
     'cover',

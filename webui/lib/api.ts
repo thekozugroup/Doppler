@@ -250,12 +250,13 @@ export const api = {
 
   deleteCookies: () => request<{ removed: string[] }>('/api/cookies', { method: 'DELETE' }),
 
-  logs: (lines: number) =>
+  /** The last lines of the log, or the last of all its lines that contain a text. */
+  logs: (lines: number, contains = '') =>
     request<{
       logs: string
       missing: boolean
       lines?: number
       message?: string
       updatedAt: string
-    }>(`/api/logs?lines=${lines}`),
+    }>(`/api/logs?lines=${lines}${contains ? `&contains=${encodeURIComponent(contains)}` : ''}`),
 }

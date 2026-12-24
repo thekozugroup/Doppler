@@ -30,6 +30,7 @@ _NOT_OFFERED = ("Media is not streamable", "Requested format is not", "Decryptio
 _NO_TOOL = "Required dependency not found"
 #: The title or link gamdl puts first. A song can be called "Cookies & Cream".
 _SUBJECT_RE = re.compile(r'\b(Error (?:downloading|processing)) ".*?"(?=:|$)', re.I)
+_NO_ERRORS = "Finished with 0 error(s)"
 _TRACEBACK = "Traceback (most recent call last):"
 #: How much of an exception is kept. One can hold a whole answer of Apple's.
 _CAUSE_LENGTH = 300
@@ -97,6 +98,9 @@ class RunReport:
                 self.not_offered.add(number)
             elif skipped[2].startswith(_NO_TOOL):
                 self.no_tool[number] = skipped[1]
+        elif text == _NO_ERRORS:
+            # Every good run ends with it. It would be found by a search for "error".
+            return []
         # On one line, so whoever searches the log finds the track with its reason.
         return [" | ".join([line, *causes[-1:]])]
 

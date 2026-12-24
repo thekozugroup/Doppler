@@ -44,6 +44,7 @@ import {
   RULES_CHANGED_LABEL,
   type Entry,
 } from '../entries.ts'
+import { linesWith, WHOLE_LOG } from '../log.ts'
 import { readTextTail } from '../fsx.ts'
 import { DOWNLOADER_LOG } from '../paths.ts'
 import { readSettings } from '../settings.ts'
@@ -89,8 +90,6 @@ const PLAN_ID = {
   type: 'string',
   description: 'From get_decisions. Use the latest: every decide and every search changes it.',
 }
-/** read_log looks for a text in the whole file. It is started anew at 4 MB, which is also the most that is read. */
-const WHOLE_LOG = Number.MAX_SAFE_INTEGER
 /** Words to search for. A service takes no more, so a longer one is refused, not cut. */
 const QUERY = { type: 'string', maxLength: 200 }
 const SOURCE_ID = {
@@ -1145,14 +1144,12 @@ export async function callTool(
       }
       case 'read_log': {
         const count = typeof args.lines === 'number' ? args.lines : 80
-        const contains = str(args.contains).toLowerCase()
+        const contains = str(args.contains)
         // Read more than asked for when filtering, so a filter still finds lines.
         const tail = await readTextTail(DOWNLOADER_LOG, contains ? WHOLE_LOG : count)
         if (tail === null) return text('The downloader has not written a log yet.')
         const lines = tail.split('\n').filter((line) => line.trim())
-        const kept = contains
-          ? lines.filter((line) => line.toLowerCase().includes(contains))
-          : lines
+        const kept = linesWith(lines, contains)
         return text(
           kept.slice(-count).join('\n') ||
             (contains && lines.length > 0

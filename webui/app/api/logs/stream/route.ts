@@ -3,9 +3,12 @@
 // since the last tick; log rotation (size shrink) restarts from the top.
 // Only whole lines are sent: a line still being written waits for its newline,
 // so the page never shows one line as two.
+//
+// With `?contains=` only lines with that text are sent: first those of the
+// whole log, in one `found` event that comes even when there are none.
 import fsp from 'fs/promises'
 import { readWholeTail, wholeLines } from '@/lib/fsx'
-import { LOG_HISTORY_LINES } from '@/lib/log'
+import { linesWith, LOG_HISTORY_LINES, LOG_MAX_LINES, WHOLE_LOG } from '@/lib/log'
 import { DOWNLOADER_LOG } from '@/lib/paths'
 
 export const runtime = 'nodejs'
@@ -27,6 +30,8 @@ function sseEvent(event: string, data: string): string {
 
 export async function GET(request: Request) {
   const encoder = new TextEncoder()
+  const contains = new URL(request.url).searchParams.get('contains') || ''
+  const search = (text: string) => linesWith(text.split('\n'), contains)
   let offset = 0
   let timer: ReturnType<typeof setTimeout> | null = null
   let lastBeat = Date.now()
@@ -37,8 +42,12 @@ export async function GET(request: Request) {
         controller.enqueue(encoder.encode(sseEvent(event, data)))
       }
 
-      const history = await readWholeTail(DOWNLOADER_LOG, LOG_HISTORY_LINES)
-      if (history === null) {
+      const history = await readWholeTail(DOWNLOADER_LOG, contains ? WHOLE_LOG : LOG_HISTORY_LINES)
+      if (contains) {
+        offset = history?.end ?? 0
+        const found = history?.text ? search(history.text) : []
+        send('found', found.slice(-LOG_MAX_LINES).join('\n'))
+      } else if (history === null) {
         send('info', `No log file at ${DOWNLOADER_LOG} yet. Waiting for the downloader to start.`)
       } else {
         // A line still being written lies after `end`; the first tick that
@@ -65,7 +74,8 @@ export async function GET(request: Request) {
                 const lines = wholeLines(buffer.subarray(0, bytesRead), MAX_CHUNK_BYTES)
                 if (lines) {
                   offset += lines.bytes
-                  send('log', lines.text)
+                  const text = contains ? search(lines.text).join('\n') : lines.text
+                  if (text || !contains) send('log', text)
                 }
               } finally {
                 await handle.close()
