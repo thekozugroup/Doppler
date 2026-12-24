@@ -1620,7 +1620,22 @@ export async function repairIssue(
         await saveMemory(pair.id, memory)
         plan.id = randomUUID()
       }
-      const message = `Could not replace “${name || 'the track'}”. ${reason}`
+      let message = `Could not replace “${name || 'the track'}”. ${reason}`
+      if (added) {
+        // Half done. The old entry counts as replaced from here on, as one the
+        // service cannot remove does: otherwise the next check would take the
+        // new recording for a track of its own and add it to the other playlist.
+        await rememberReplacement(pair, issue, position, old, target, true, existing?.at).catch(
+          () => {},
+        )
+        const next =
+          issue.side === 'source'
+            ? ` Remove the old track yourself in ${providerName(service)}.`
+            : reason.includes('Check now')
+              ? ''
+              : ' Select Check now to see the remaining changes.'
+        message = `The new recording ${existing ? 'is already in the playlist' : 'was added'}, but “${name || 'the old track'}” could not be removed. ${reason}${next}`
+      }
       log(state, pair, message, 'error')
       await saveState(state)
       throw new Error(message)

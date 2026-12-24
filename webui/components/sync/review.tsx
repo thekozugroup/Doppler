@@ -112,6 +112,7 @@ function RowSearch({
   pending,
   onSearch,
   onEdit,
+  onClose,
 }: {
   /** Missing for a track nobody can name. It can only be searched for by words. */
   title?: string
@@ -119,25 +120,19 @@ function RowSearch({
   busy: boolean
   pending: boolean
   onSearch(query?: string): void
-  /** The words changed or the field was closed: what the last search brought no longer applies. */
+  /** The words changed. */
   onEdit(): void
+  onClose(): void
 }) {
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState('')
   const [missing, setMissing] = React.useState(false)
   const field = React.useRef<HTMLInputElement>(null)
-  // Words sent while something else was running. They are searched for once it ends.
-  const [next, setNext] = React.useState<{ words: string }>()
-  const sent = React.useRef<string>(undefined)
-  const send = (words: string) => {
-    sent.current = words
-    onSearch(words || undefined)
-  }
+  // On a phone, the tab bar can cover the line that says what is missing.
+  const error = React.useRef<HTMLParagraphElement>(null)
   React.useEffect(() => {
-    if (busy || !next) return
-    setNext(undefined)
-    send(next.words)
-  }, [busy, next])
+    if (missing) error.current?.scrollIntoView({ block: 'nearest' })
+  }, [missing])
   const id = React.useId()
   // Closing the field removes what had focus, so focus goes back to the button that opened it.
   const opener = React.useRef<HTMLButtonElement>(null)
@@ -147,14 +142,11 @@ function RowSearch({
     closed.current = false
   }, [open])
   const close = () => {
-    onEdit()
+    onClose()
     setMissing(false)
-    setNext(undefined)
     closed.current = true
     setOpen(false)
   }
-  // Other words can be sent while a search runs, so the button is held only for the same ones.
-  const searching = Boolean(next) || (pending && query.trim() === sent.current)
   if (!open)
     return (
       <Button ref={opener} size="sm" variant="ghost" busy={busy} onClick={() => setOpen(true)}>
@@ -169,11 +161,9 @@ function RowSearch({
       onSubmit={(event) => {
         event.preventDefault()
         const words = query.trim()
-        if (!words && !title) {
-          setMissing(true)
-          field.current?.focus()
-        } else if (busy) setNext({ words })
-        else send(words)
+        if (words || title) return onSearch(words || undefined)
+        setMissing(true)
+        field.current?.focus()
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
@@ -195,7 +185,6 @@ function RowSearch({
         onChange={(event) => {
           onEdit()
           setMissing(false)
-          setNext(undefined)
           setQuery(event.target.value)
         }}
         placeholder="Song, artist or album"
@@ -205,8 +194,8 @@ function RowSearch({
         aria-describedby={missing ? `${id}-error ${id}-help` : `${id}-help`}
       />
       <div className="flex gap-2">
-        <Button type="submit" size="field" variant="secondary" pending={searching}>
-          {searching ? 'Searching…' : 'Search'}
+        <Button type="submit" size="field" variant="secondary" busy={busy} pending={pending}>
+          {pending ? 'Searching…' : 'Search'}
         </Button>
         <Button size="field" variant="ghost" onClick={close}>
           Cancel
@@ -216,7 +205,7 @@ function RowSearch({
       </div>
       {/* Below the buttons, so that the one just pressed stays where it is. */}
       {missing ? (
-        <p id={`${id}-error`} role="alert" className="form-error basis-full">
+        <p ref={error} id={`${id}-error`} role="alert" className="form-error basis-full">
           Enter a song, artist or album.
         </p>
       ) : null}
@@ -233,7 +222,7 @@ function useOutcome(busy: string) {
   const [text, setText] = React.useState('')
   // After the first search of a problem track the row itself shows what came of it.
   const [spokenOnly, setSpokenOnly] = React.useState(false)
-  const edits = React.useRef(0)
+  const dropped = React.useRef(0)
   const line = React.useRef<HTMLParagraphElement>(null)
   // On a small screen it can end up under the tab bar.
   React.useEffect(() => {
@@ -246,16 +235,18 @@ function useOutcome(busy: string) {
     if (busy) setText('')
   }, [busy])
   return {
-    clear: () => {
-      edits.current += 1
+    clear: () => setText(''),
+    /** The field was closed. That a search still running finds nothing is no longer of interest. */
+    drop: () => {
+      dropped.current += 1
       setText('')
     },
+    // It names the words that were searched for, as others may be in the field by now.
     show: async (search: Promise<SearchOutcome | undefined>, first = false) => {
-      const asked = edits.current
+      const asked = dropped.current
       setSpokenOnly(first)
       const outcome = await search
-      // The words were changed meanwhile: that the old ones found nothing no longer matters.
-      if (outcome && (outcome.changed || asked === edits.current)) setText(outcome.text)
+      if (outcome && (outcome.changed || asked === dropped.current)) setText(outcome.text)
     },
     line: (
       <p
@@ -398,6 +389,7 @@ function Addition({
             pending={busy === `search:${row}`}
             onSearch={(query) => void outcome.show(handlers.onSearch(match, index, query))}
             onEdit={outcome.clear}
+            onClose={outcome.drop}
           />
         </div>
         {outcome.line}
@@ -558,6 +550,7 @@ function Problem({
               pending={busy === `find:${issue.id}`}
               onSearch={(query) => void outcome.show(handlers.onFind(issue, query))}
               onEdit={outcome.clear}
+              onClose={outcome.drop}
             />
           ) : null}
         </div>
