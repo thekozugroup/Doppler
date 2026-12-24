@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowUpRight, LinkXmark } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -95,36 +96,41 @@ export function ConnectionPanel({
   }
   const connect = () => {
     if (provider === 'apple' && !developerToken.trim()) {
+      // Taken away first, so the same reason is announced again.
+      flushSync(() => setTokenError(''))
       setTokenError('Paste your MusicKit developer token first.')
       document.getElementById('developer-token')?.focus()
       return
     }
-    return run(async () => {
-      if (provider === 'youtube') {
-        const result = await action<{ url: string }>('connect-youtube')
-        leaving.current = true
-        window.location.assign(result.url)
-        return
-      }
-      await loadMusicKit()
-      if (!window.MusicKit)
-        throw new ShownError(
-          'Apple Music sign-in is unavailable in this browser. Try another browser.',
-        )
-      const music = await window.MusicKit.configure({
-        developerToken: developerToken.trim(),
-        app: { name: 'Gamdl', build: '2.0' },
-      })
-      // Closing Apple's window, or declining in it, rejects without a useful reason.
-      const userToken = await music.authorize().catch(() => {
-        throw new ShownError(
-          'Apple Music sign-in was cancelled or did not finish. Nothing was connected. Select Authorize with Apple to try again.',
-        )
-      })
-      await action('connect-apple', { developerToken: developerToken.trim(), userToken })
-      setDeveloperToken('')
-      onChanged(`${name} is connected.`)
-    }, `${name} was not connected.`)
+    return run(
+      async () => {
+        if (provider === 'youtube') {
+          const result = await action<{ url: string }>('connect-youtube')
+          leaving.current = true
+          window.location.assign(result.url)
+          return
+        }
+        await loadMusicKit()
+        if (!window.MusicKit)
+          throw new ShownError(
+            'Apple Music sign-in is unavailable in this browser. Try another browser.',
+          )
+        const music = await window.MusicKit.configure({
+          developerToken: developerToken.trim(),
+          app: { name: 'Gamdl', build: '2.0' },
+        })
+        // Closing Apple's window, or declining in it, rejects without a useful reason.
+        const userToken = await music.authorize().catch(() => {
+          throw new ShownError(
+            'Apple Music sign-in was cancelled or did not finish. Nothing was connected. Select Authorize with Apple to try again.',
+          )
+        })
+        await action('connect-apple', { developerToken: developerToken.trim(), userToken })
+        setDeveloperToken('')
+        onChanged(`${name} is connected.`)
+      },
+      provider === 'youtube' ? 'Connecting did not start.' : `${name} was not connected.`,
+    )
   }
   const needsSetup = provider === 'youtube' && !youtubeConfigured
   return (

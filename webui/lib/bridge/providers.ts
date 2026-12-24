@@ -360,6 +360,8 @@ type YouTubeItem = {
  *
  * It is the only place the Data API exposes an album or release date.
  */
+/** One line of a description. Anyone can write one, of any length. */
+const line = (words: string) => words.slice(0, 1000).replace(/\s+/g, ' ').trim().slice(0, 300)
 export function parseArtTrack(
   description: string,
 ): Pick<Track, 'title' | 'artist' | 'album' | 'releaseDate'> | null {
@@ -374,9 +376,9 @@ export function parseArtTrack(
   const published = description.match(/^℗ (\d{4})\b/m)?.[1]
   const album = blocks[2] && !/^(℗|Released on:)/.test(blocks[2]) ? blocks[2] : undefined
   return {
-    title: title.trim(),
-    artist: artists.map((name) => name.trim()).join(', '),
-    album,
+    title: line(title),
+    artist: line(artists.map((name) => name.trim()).join(', ')),
+    album: album && line(album),
     releaseDate: released || published,
   }
 }
@@ -405,8 +407,11 @@ function isoSeconds(value?: string): number | undefined {
 type YouTubePage = { items?: YouTubeItem[]; nextPageToken?: string }
 const youtubeArtwork = (item: YouTubeItem) =>
   artworkUrl((item.snippet?.thumbnails?.medium || item.snippet?.thumbnails?.default)?.url)
-/** The words of a search, cut to what the services take. Whole characters, as half an emoji cannot be sent. */
-const cut = (words: string) => words.slice(0, 200).replace(/[\uD800-\uDBFF]$/, '')
+/** The words of a search, cut to what the services take. Half an emoji cannot be sent. */
+const cut = (words: string) =>
+  words
+    .slice(0, 200)
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
 // What follows a dash when it describes the version and is not the song's
 // name: "Bohemian Rhapsody - Remastered 2011", "Song - Live", "Song - Official Video".
 // These are the pressing and video notes. The words that name another

@@ -1,14 +1,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { actionError, ApiError, outcomeUnknown, ShownError, whileRetrying } from '../lib/api.ts'
+import {
+  actionError,
+  ApiError,
+  notKnown,
+  outcomeUnknown,
+  request,
+  ShownError,
+  whileRetrying,
+} from '../lib/api.ts'
 
 test('actionError says what did not happen, then why', () => {
   const what = 'The playlist was not removed.'
   // No answer at all.
   assert.equal(
     actionError(new ApiError('The web UI cannot be reached.', 0), what),
-    'The playlist was not removed. The web UI cannot be reached.',
+    'It is not known whether the playlist was removed. The web UI cannot be reached.',
   )
   // An error answer without a reason of its own.
   assert.equal(
@@ -16,7 +24,7 @@ test('actionError says what did not happen, then why', () => {
       new ApiError('The server answered with an error (502). Try again.', 502, undefined, true),
       what,
     ),
-    'The playlist was not removed. Try again.',
+    'It is not known whether the playlist was removed. Try again.',
   )
   // The server's own reason is shown as it is.
   assert.equal(
@@ -30,7 +38,7 @@ test('actionError says what did not happen, then why', () => {
       new ApiError('Something other than the web UI answered.', 200, undefined, false, true),
       what,
     ),
-    'The playlist was not removed. Something other than the web UI answered.',
+    'It is not known whether the playlist was removed. Something other than the web UI answered.',
   )
   // Anything else that was thrown.
   assert.equal(
@@ -57,5 +65,47 @@ test('only an answer with a reason of its own says for certain that nothing was 
   assert.equal(outcomeUnknown(new ApiError('The web UI cannot be reached.', 0)), true)
   assert.equal(outcomeUnknown(new ApiError('An error (504).', 504, undefined, true)), true)
   assert.equal(outcomeUnknown(new ApiError('Something else.', 200, undefined, false, true)), true)
-  assert.equal(outcomeUnknown(new TypeError('x is undefined')), true)
+  // Thrown in the page itself: nothing says that the server did anything.
+  assert.equal(outcomeUnknown(new TypeError('x is undefined')), false)
+})
+
+test('notKnown turns what did not happen into what cannot be told', () => {
+  for (const [what, said] of [
+    ['Your choice was not saved.', 'It is not known whether your choice was saved.'],
+    ['Hourly checks were not paused.', 'It is not known whether hourly checks were paused.'],
+    ['Apple Music was not connected.', 'It is not known whether Apple Music was connected.'],
+    ['The sync was not set up.', 'It is not known whether the sync was set up.'],
+    ['Not saved.', 'It is not known whether this was saved.'],
+    // True either way.
+    ['The check did not finish.', 'The check did not finish.'],
+  ])
+    assert.equal(notKnown(what), said)
+})
+
+test('every request of the page carries the header that tells it from another site’s', async (t) => {
+  const sent: Array<Record<string, string>> = []
+  t.mock.method(globalThis, 'fetch', async (_path: string, init: RequestInit) => {
+    sent.push(init.headers as Record<string, string>)
+    return Response.json({})
+  })
+  await request('/api/bridge?playlists=youtube')
+  await request('/api/bridge', { headers: { 'Content-Type': 'application/json' } })
+  assert.deepEqual(sent, [
+    { 'X-Requested-With': 'gamdl' },
+    { 'X-Requested-With': 'gamdl', 'Content-Type': 'application/json' },
+  ])
+})
+
+test('an answer that breaks off is no answer', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    status: 200,
+    text: async () => {
+      throw new TypeError('terminated')
+    },
+  }))
+  await assert.rejects(request('/api/bridge'), (error: unknown) => {
+    assert.equal(outcomeUnknown(error), true)
+    return true
+  })
 })

@@ -67,7 +67,7 @@ export class ApiError extends ShownError {
 }
 
 /** Said whenever a request gets no answer at all. */
-export const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, then try again.'
+const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, then try again.'
 
 /** The session ended while the page was open: go back to sign-in, and return here after it. */
 function sessionEnded(): string {
@@ -82,27 +82,40 @@ export const errorMessage = (error: unknown, fallback: string) =>
   error instanceof ShownError ? error.message : fallback
 
 /**
- * Why an action failed, for showing next to it. A request that got no answer
- * has the same reason whatever was asked, so `what` says which action it was:
- * "The playlist was not removed. The web UI cannot be reached. …".
- */
-export function actionError(error: unknown, what: string): string {
-  // No answer, or not the web UI's: the reason is the same whatever was asked, so it follows what was.
-  if (error instanceof ApiError && (error.status === 0 || error.foreign))
-    return `${what} ${error.message}`
-  // An answer without a reason: what did not happen is all there is to say.
-  if (error instanceof ApiError && error.generic) return `${what} Try again.`
-  return errorMessage(error, `${what} Try again.`)
-}
-
-/**
  * Whether a failed request leaves open what the server did: no answer came, or
  * one that is not the web UI's or gives no reason, such as a proxy that stopped
  * waiting. The work may be done, or still be going on.
  */
-export const outcomeUnknown = (error: unknown) =>
-  !(error instanceof ShownError) ||
-  (error instanceof ApiError && (error.status === 0 || error.foreign || error.generic))
+export const outcomeUnknown = (error: unknown): error is ApiError =>
+  error instanceof ApiError && (error.status === 0 || error.foreign || error.generic)
+
+/**
+ * "The rules were not saved." as it is said when nobody can tell: "It is not
+ * known whether the rules were saved." Anything else, such as "The check did
+ * not finish.", is true either way and stays as it is.
+ */
+export function notKnown(what: string): string {
+  if (what === 'Not saved.') return 'It is not known whether this was saved.'
+  const [, first, rest, verb, done] = what.match(/^(\S+)(.*?) (was|were) not (.+)$/) ?? []
+  if (!first) return what
+  // The first word of the sentence, unless it is the name of a service.
+  const subject = /^(The|Your|Hourly)$/.test(first) ? first.toLowerCase() : first
+  return `It is not known whether ${subject}${rest} ${verb} ${done}`
+}
+
+/**
+ * Why an action failed, for showing next to it. `what` says what did not
+ * happen: "The playlist was not removed." It is said as unknown when the
+ * request got no answer that tells.
+ */
+export function actionError(error: unknown, what: string): string {
+  if (outcomeUnknown(error))
+    return `${notKnown(what)} ${
+      // An answer without a reason has nothing to add.
+      error.generic ? 'Try again.' : error.message
+    }`
+  return errorMessage(error, `${what} Try again.`)
+}
 
 /**
  * A failure reason for a page that reads again by itself. The reason's own
@@ -121,14 +134,26 @@ export async function request<T>(path: string, init?: RequestInit, fallback?: st
   try {
     // `no-cache` asks the server every time and lets it answer "unchanged",
     // which the polled routes do with an ETag.
-    response = await fetch(path, { cache: 'no-cache', ...init })
+    // The header tells the server that its own page asks: another site's
+    // page cannot set it. See `isCrossSiteWrite` in proxy.ts.
+    response = await fetch(path, {
+      cache: 'no-cache',
+      ...init,
+      headers: { 'X-Requested-With': 'gamdl', ...init?.headers },
+    })
   } catch {
     // A rejected fetch means the browser could not reach the server at all,
     // usually because the container is restarting.
     throw new ApiError(UNREACHABLE, 0)
   }
 
-  const text = await response.text()
+  let text: string
+  try {
+    text = await response.text()
+  } catch {
+    // The connection was lost in the middle of the answer.
+    throw new ApiError(UNREACHABLE, 0)
+  }
   let payload: unknown = null
   let foreign = false
   if (text) {

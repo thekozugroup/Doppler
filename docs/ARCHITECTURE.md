@@ -49,8 +49,10 @@ replace the containers with newer images.
 Two processes write these files. Every write is a temp file in the same
 directory, `fsync`, then `os.replace` — atomic on POSIX, so a reader sees either
 the old file or the new one and never a half-written one. Read-modify-write
-sequences additionally hold an advisory `flock` on a `<file>.lock` sidecar, and
-both sides use the same convention.
+sequences additionally hold a lock file, `<file>.lock`. It is created
+exclusively (`O_EXCL`), so only one writer can make it, and one older than 30
+seconds is taken over. Both sides use the same convention; `flock` does not work
+between the two.
 
 Reads are deliberately forgiving: a corrupt JSON file yields the default plus a
 warning. A daemon that refuses to start because one status file got truncated is
@@ -71,6 +73,9 @@ root by default, or `PUID`/`PGID` if set — because they all need write access.
 | `m3u.py` | Parsing and regenerating playlist files. |
 | `gamdl_runner.py` | Building gamdl's argv, running it, parsing its output. |
 | `state.py` | Atomic JSON I/O, locking, the status store and name cache. |
+| `tagcache.py` | A cache of the tags read from downloaded files. |
+| `navidrome.py` | Asks Navidrome to rescan after playlists changed. |
+| `logging_setup.py` | Log format and files. |
 | `control.py` | The control-file protocol. |
 | `playlists.py` | `playlists.txt`, URL canonicalization. |
 | `updater.py` | Self-update for gamdl and N_m3u8DL-RE, with rollback. |
@@ -185,7 +190,7 @@ Authentication is off by default and enabled by setting `WEBUI_AUTH_TOKEN` or
 | Check | When | Answer on failure |
 | --- | --- | --- |
 | A request that changes something comes from the UI's own origin: `Sec-Fetch-Site` is `same-origin` or `none`, or, without that header, the host of `Origin` equals `Host` or `Origin` is the origin in `WEBUI_BASE_URL` | Always | 403 |
-| A request for a service's playlists (`GET /api/bridge?playlists=`) passes the same test. With neither header it needs `X-Requested-With`, which the page sends, or `Authorization` | Always | 403 |
+| A request for a service's playlists (`GET /api/bridge?playlists=`) passes the same test. With neither header it needs `X-Requested-With`, which the page sends, or `Authorization: Bearer` | Always | 403 |
 | The `Host` is an IP address, a local name, the host of `WEBUI_BASE_URL`, or listed in `WEBUI_ALLOWED_HOSTS`. A trailing dot is accepted; a name with characters a browser cannot send is refused | No sign-in is set | 421 |
 | Every name in `X-Forwarded-Host`, and every `host=` in a `Forwarded` header, passes the same list (`hostsAllowed`) | No sign-in is set | 421 |
 | A valid session cookie. It is checked first and never waits | A sign-in is set | Continue to the next row |

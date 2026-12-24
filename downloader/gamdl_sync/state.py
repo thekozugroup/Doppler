@@ -108,8 +108,9 @@ def _lock_is_stale(lock_path: Path) -> bool:
     try:
         return (time.time() - lock_path.stat().st_mtime) > LOCK_STALE_SECONDS
     except OSError:
-        # It vanished between the failed create and the stat — treat it as free.
-        return True
+        # It vanished between the failed create and the stat. The caller tries
+        # again. Calling it stale would delete a lock another writer has made since.
+        return False
 
 
 def read_json(path: Path | str, default: Any = None) -> Any:

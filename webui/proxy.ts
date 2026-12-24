@@ -255,7 +255,8 @@ function isCrossSiteWrite(request: NextRequest): boolean {
     return (
       asksService(request.nextUrl) &&
       !request.headers.has('x-requested-with') &&
-      !request.headers.has('authorization')
+      // Not Basic: a browser adds a saved password to any site's request by itself.
+      !/^bearer /i.test(request.headers.get('authorization') || '')
     )
   try {
     const from = new URL(origin)

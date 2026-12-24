@@ -112,9 +112,13 @@ export const VERSION_WORD = `${LIVE_ABROAD}|live|remix(?:ed|es)?|rmx|rework(?:ed
 // kept, so the title stays different from the plain one and a person decides.
 // Calling two recordings the same by mistake is the worse error. Well-known
 // acts with such a name are listed in KNOWN_GUEST and are read as a name.
-// A year and what an uploader adds can follow: "(feat. Guest Live 1999)",
-// "(feat. Guest Live Video)". After a live note in another language anything can.
-const VERSION_TAIL = `(?:(?:${VERSION_WORD})\\.?(?:\\s*(?:[+&]\\s*)?(?:${VERSION_WORD})\\.?)*(?:\\s+(?:19|20)\\d{2})?(?:\\s+(?:${NOTE_WORD}))*|live\\s+(?:at|in|from|on)\\s[^()\\[\\]]*?|cover(?:ed)?\\s+by\\s[^()\\[\\]]*?|(?:${LIVE_ABROAD})\\s[^()\\[\\]]*?)`
+// What an uploader adds can follow: "(feat. Guest Live 1999)", "(feat. Guest
+// Live, '99)", "(feat. Guest Live HD Remastered)", "(feat. Guest Remix by
+// Someone)". After a live note in another language anything can.
+const YEAR = `(?:19|20)\\d{2}|['’]\\d{2}`
+// Where a live recording was made: "Live at …", "Live @ …", "Live en …".
+const LIVE_AT = `live(?:\\s+(?:at|in|from|on|en|em|à|au|aux|sur|dans|nel|dal)\\s|\\s*@)`
+const VERSION_TAIL = `(?:(?:${VERSION_WORD})\\.?(?:[\\s,+&]+(?:${VERSION_WORD}|${YEAR}|${NOTE_WORD}|performance|remaster(?:ed)?)(?!\\w)\\.?)*|(?:${VERSION_WORD}|covered)\\s+by\\s[^()\\[\\]]*?|${LIVE_AT}[^()\\[\\]]*?|(?:${LIVE_ABROAD})\\s[^()\\[\\]]*?)`
 // Well-known acts whose name ends in a version word. KNOWN_GUEST is the same
 // list in the form the credit patterns need: it matches where the version
 // word would start.
@@ -419,10 +423,12 @@ const FROM_FILM =
 // "En Vivo en Madrid", "Ao Vivo do Rio", "Dal Vivo all'Arena di Verona", "En
 // Vivo 2019". Not "Ao Vivo e a Cores", which is the name of a song.
 const LIVE_ABROAD_IN = new RegExp(
-  `^(?:${LIVE_ABROAD})\\s+(?:(?:19|20)\\d{2}\\b|(?:en|em|n[oa]s?|a|ai|al|all[aoe]|agli|aux?|d[aoei]s?|del|della|dal|dalla|desde|du|dans|sur|nel|nella|from|at|in)\\s+\\S|(?:all|nell|dall|dell|a|d|l)['’]\\S)`,
+  `^(?:${LIVE_ABROAD})\\s+(?:(?:en|em|n[oa]s?|a|ai|al|all[aoe]|agli|aux?|d[aoei]s?|del|della|dal|dalla|desde|du|dans|sur|nel|nella|from|at|in)\\s+\\S|(?:all|nell|dall|dell|a|d|l)['’]\\S)`,
   'i',
 )
-const NOTE_QUALIFIER = /\b(radio|single|album|club|original|bonus|track)\b/gi
+const LIVE_AT_NOTE = new RegExp(`^${LIVE_AT}\\s*\\S`, 'i')
+const NOTE_QUALIFIER = /\b(radio|single|album|club|original|bonus|track|performance)\b/gi
+const NOTE_YEAR = new RegExp(`(?<!\\w)(?:${YEAR})(?!\\w)`, 'g')
 /**
  * Whether the text after a dash describes the version and is not a name:
  * "Sped Up", "Unplugged", "Acoustic Session", "Live in Paris", 'From
@@ -431,7 +437,7 @@ const NOTE_QUALIFIER = /\b(radio|single|album|club|original|bonus|track)\b/gi
  */
 export function isVersionNote(text: string): boolean {
   const note = text.normalize('NFKD').replace(/\p{M}/gu, '').trim()
-  if (/^live\s+(?:at|in|from|on)\s+\S/i.test(note) || FROM_FILM.test(note)) return true
+  if (LIVE_AT_NOTE.test(note) || FROM_FILM.test(note)) return true
   if (LIVE_ABROAD_IN.test(note)) return true
   if (/^bonus\s+track$/i.test(note)) return true
   if (!HAS_VERSION.test(note)) return false
@@ -440,7 +446,7 @@ export function isVersionNote(text: string): boolean {
       .replace(new RegExp(`\\b(?:${VERSION_WORD})(?![\\p{L}\\p{N}])`, 'giu'), ' ')
       .replace(NOTE_WORDS, ' ')
       .replace(NOTE_QUALIFIER, ' ')
-      .replace(/\b(?:19|20)\d{2}\b/g, ' '),
+      .replace(NOTE_YEAR, ' '),
   )
 }
 const LATIN = /\p{Script=Latin}/u
@@ -457,6 +463,8 @@ const SPELLED_S = /\$(?=\p{L})|(?<=[\p{L}$])\$/gu
  */
 const credit = (artist: string) =>
   artist
+    // One space for each run: the patterns below take far too long on a long one.
+    .replace(/\s+/g, ' ')
     .trim()
     .replace(CHANNEL_SUFFIX, '')
     // "BTS (방탄소년단)" gives the name a second time in its own script. Only a

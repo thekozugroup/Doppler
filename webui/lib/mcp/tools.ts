@@ -87,6 +87,8 @@ const PLAN_ID = {
   type: 'string',
   description: 'From get_decisions. Use the latest: every decide and every search changes it.',
 }
+/** Words to search for. A service takes no more, so a longer one is refused, not cut. */
+const QUERY = { type: 'string', maxLength: 200 }
 const SOURCE_ID = {
   type: 'string',
   description: 'A track to add: additions[].source_id from get_decisions.',
@@ -484,9 +486,9 @@ export const TOOLS: ToolDefinition[] = [
         plan_id: PLAN_ID,
         issue_id: ISSUE_ID,
         query: {
-          type: 'string',
+          ...QUERY,
           description:
-            'Words to search the service for, such as the title with the original album. Without it the search uses the track’s own title and artist.',
+            'Such as the title with the original album. Without it the search uses the track’s own title and artist.',
         },
       },
       ['plan_id', 'issue_id'],
@@ -503,9 +505,8 @@ export const TOOLS: ToolDefinition[] = [
         plan_id: PLAN_ID,
         source_id: SOURCE_ID,
         query: {
-          type: 'string',
-          description:
-            'Words to search the service for, such as the title with the original album.',
+          ...QUERY,
+          description: 'Such as the title with the original album.',
         },
       },
       ['plan_id', 'source_id'],
@@ -521,9 +522,8 @@ export const TOOLS: ToolDefinition[] = [
       {
         service: { type: 'string', enum: ['apple_music', 'youtube_music'] },
         query: {
-          type: 'string',
-          description:
-            'Words to search for, such as a title and an artist. At most 200 characters.',
+          ...QUERY,
+          description: 'Such as a title and an artist.',
         },
       },
       ['service', 'query'],

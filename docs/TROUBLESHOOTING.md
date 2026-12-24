@@ -162,11 +162,13 @@ matter here.
 
 **"This request came from another site, so it was refused" (HTTP 403) on
 another action.** A request that changes something, or that lists a music
-service's playlists, must come from the UI's own address. When the browser sends `Sec-Fetch-Site`, that header decides.
-Otherwise the host of `Origin` must equal `Host`, or `Origin` must be the
-address in `WEBUI_BASE_URL`; `X-Forwarded-Host` is not read here. Behind a
-reverse proxy that rewrites `Host`, set `WEBUI_BASE_URL` to the public
-address.
+service's playlists, must come from the UI's own address. When the browser
+sends `Sec-Fetch-Site`, that header decides. Otherwise the host of `Origin`
+must equal `Host`, or `Origin` must be the address in `WEBUI_BASE_URL`;
+`X-Forwarded-Host` is not read here. Behind a reverse proxy that rewrites
+`Host`, set `WEBUI_BASE_URL` to the public address. A script that lists
+playlists with `GET /api/bridge?playlists=` must send an `X-Requested-With`
+header or `Authorization: Bearer`.
 
 ### Builds behind a restricted network
 

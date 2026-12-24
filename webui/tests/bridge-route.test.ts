@@ -456,5 +456,8 @@ test('a download uses the address the playlist is already listed under', async (
   assert.equal(answer.status, 201)
   assert.equal((await saved()).pair.downloadUrl, listed)
   assert.equal((await fsp.readFile(list, 'utf-8')).trim(), listed)
+  // Its name is saved under the same address.
+  const { readNameCache } = await import('../lib/store.ts')
+  assert.deepEqual(await readNameCache(), { [listed]: { name: 'From' } })
   await fsp.rm(list)
 })
