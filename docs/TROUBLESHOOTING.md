@@ -161,8 +161,8 @@ you open. The form makes no host check, so `WEBUI_ALLOWED_HOSTS` does not
 matter here.
 
 **"This request came from another site, so it was refused" (HTTP 403) on
-another action.** A request that changes something must come from the UI's own
-address. When the browser sends `Sec-Fetch-Site`, that header decides.
+another action.** A request that changes something, or that lists a music
+service's playlists, must come from the UI's own address. When the browser sends `Sec-Fetch-Site`, that header decides.
 Otherwise the host of `Origin` must equal `Host`, or `Origin` must be the
 address in `WEBUI_BASE_URL`; `X-Forwarded-Host` is not read here. Behind a
 reverse proxy that rewrites `Host`, set `WEBUI_BASE_URL` to the public
@@ -208,6 +208,7 @@ disabling verification.
 | "…daily request limit was reached" | The Google project's daily YouTube Data API allowance is used up | Wait for it to reset at midnight Pacific time, then select **Check now**. Reconnecting does not help |
 | "The YouTube Music session expired" | Google no longer accepts the saved sign-in | **Settings → Sync services**: select **Disconnect** for YouTube Music, then **Connect** |
 | "…refused access. Disconnect and reconnect it in Settings" | The service rejected the saved sign-in or its permissions | **Settings → Sync services**: **Disconnect**, then **Connect**, and allow the playlist permissions |
+| The changes listed for a sync are gone, and its status is "Last check failed" | A check that fails clears the list, because it may no longer be right. Remembered decisions are kept | Read the reason under the playlist's name, then select **Check now** |
 | "Another check or change is still running" | A check or an apply holds the lock | Try again in a moment. A lock left by a stopped process is taken over at once when that process is gone, otherwise after 10 minutes. If the message persists longer, stop the web UI and watcher, remove `config/bridge/.operation-lock`, and restart |
 | Removals are listed under "Remove these yourself in Apple Music" | Apple's API cannot remove playlist tracks | Remove those tracks in Apple Music, then select **Check now**. **Apply** still adds the tracks to add. To stop listing removals, choose **Additions only** in **Sync options**. The old track of a replacement stays listed until you remove it |
 | "Applying these changes was interrupted before it finished, so some of them may have been made. Select Check now to see what is left." | The web UI or the watcher stopped while it was applying changes | Select **Check now**. The new check lists what is still to add or remove |

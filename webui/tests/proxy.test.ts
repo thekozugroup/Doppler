@@ -370,6 +370,18 @@ test('another site cannot have the services asked for their playlists', async ()
   const list = 'http://localhost/api/bridge?playlists=youtube'
   assert.equal(await from(list, 'cross-site'), 403)
   assert.equal(await from(list, 'same-origin'), 200)
+  // Over http to a LAN address a browser sends no Sec-Fetch-Site, and no Origin
+  // for a plain read, so only the page's own header tells it apart.
+  const bare = async (extra: Record<string, string>) =>
+    (
+      await middleware({
+        ...requestFor('http://192.168.1.20:3000/api/bridge?playlists=youtube'),
+        headers: new Headers({ host: '192.168.1.20:3000', ...extra }),
+      })
+    ).status
+  assert.equal(await bare({ referer: 'http://elsewhere.example/' }), 403)
+  assert.equal(await bare({ 'x-requested-with': 'gamdl' }), 200)
+  assert.equal(await bare({ authorization: 'Bearer x' }), 200)
   // Reading what is saved asks no service, and the other page cannot read the answer.
   assert.equal(await from('http://localhost/api/bridge', 'cross-site'), 200)
 })

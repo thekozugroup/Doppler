@@ -43,10 +43,11 @@ test('soonestExpiry skips session cookies, comments and malformed lines', () => 
 })
 
 test('an expiry that is no date is read as none', async () => {
-  // Microseconds, as a browser stores them, and a number past the last date.
+  // Microseconds, as a browser stores them, a number past the last date, and milliseconds.
   const odd = [
     cookieLine('.apple.com', 'a', 13376000000000000),
     cookieLine('.apple.com', 'b', 1e13),
+    cookieLine('.apple.com', 'd', 1930000000000),
   ]
   assert.equal(soonestExpiry(jar(odd)), null)
   assert.equal(soonestExpiry(jar([...odd, cookieLine('.apple.com', 'c', 1900000000)])), 1900000000)

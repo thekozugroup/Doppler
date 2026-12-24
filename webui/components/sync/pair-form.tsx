@@ -16,6 +16,7 @@ import {
 import {
   Dialog,
   DialogBody,
+  DialogError,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -526,10 +527,10 @@ export function PairForm({
               </details>
             )}
             {error ? (
-              <div role="alert" className="space-y-3">
+              <DialogError className="space-y-3">
                 <p className="form-error">{error}</p>
                 {mentionsReconnect(error) ? <ServicesLink /> : null}
-              </div>
+              </DialogError>
             ) : null}
           </DialogBody>
           <DialogFooter>

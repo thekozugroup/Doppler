@@ -1246,7 +1246,7 @@ test('every plus of a run is part of the title', () => {
   assert.equal(titleKey('Me + You'), titleKey('Me You'))
 })
 
-test('a live note in Spanish, Portuguese, Italian or French is a version like "Live"', async () => {
+test('a live note in another language, or with a year or a place, is a version like "Live"', async () => {
   const { sameTrack } = await import('../lib/bridge/matching.ts')
   const { youtubeTrack } = await import('../lib/bridge/providers.ts')
   const song = (title: string) => ({ id: title, title, artist: 'Ana', duration: 200 })
@@ -1260,6 +1260,13 @@ test('a live note in Spanish, Portuguese, Italian or French is a version like "L
     'En Concert',
     'En Vivo en Madrid',
     'Ao Vivo em São Paulo',
+    'Ao Vivo do Rio',
+    'Dal Vivo all’Arena di Verona',
+    'Dal Vivo alla Scala',
+    'En Concert aux Francofolies',
+    'En Direct du Zénith',
+    'Live 1999',
+    'En Vivo 2019',
   ]) {
     for (const title of [
       `Canción (${note})`,
@@ -1276,4 +1283,17 @@ test('a live note in Spanish, Portuguese, Italian or French is a version like "L
     assert.deepEqual([video.artist, video.title], ['Ana', `Canción - ${note}`])
   }
   assert.equal(sameTrack(song('Canción (En Vivo)'), song('Canción - En Vivo')), true)
+  for (const title of [
+    'Canción (feat. Luis Live Video)',
+    'Canción (feat. Luis Live HD)',
+    'Canción (feat. Luis Remix 2019)',
+    'Canción (feat. Luis cover by Bob)',
+  ])
+    assert.equal(sameTrack(song('Canción'), song(title)), false, title)
+  // The name of a song that starts with the phrase is a name.
+  const named = youtubeTrack({
+    id: 'v',
+    snippet: { title: 'Matheus & Kauan - Ao Vivo e a Cores', channelTitle: 'Uploader' },
+  })
+  assert.deepEqual([named.artist, named.title], ['Matheus & Kauan', 'Ao Vivo e a Cores'])
 })

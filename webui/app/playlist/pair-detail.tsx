@@ -29,7 +29,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNow } from '@/components/use-now'
 import { refreshBridge } from '@/hooks/use-bridge'
-import { actionError, errorMessage, outcomeUnknown } from '@/lib/api'
+import { actionError, errorMessage, outcomeUnknown, UNREACHABLE } from '@/lib/api'
 import { releaseLine } from '@/lib/bridge/era'
 import { applyFailed } from '@/lib/bridge/outcome'
 import {
@@ -48,7 +48,7 @@ import {
   type Entry,
   reviewShown,
 } from '@/lib/entries'
-import { restoreLostFocus } from '@/lib/focus'
+import { restoreLostFocus, showCheckFailure } from '@/lib/focus'
 import { formatCount, formatRelativeInline } from '@/lib/format'
 import { songRows, type SongRow } from '@/lib/lines'
 import { notifySuccess } from '@/lib/notify'
@@ -273,7 +273,7 @@ export function PairDetail({
   // Changes with every check, apply and decision. A request that was cut off
   // may still have done its work: once the sync has moved on, what is shown
   // of it says more than "was not applied", which would then be false.
-  const mark = [plan?.id, plan?.state, pair.checkedAt].join('|')
+  const mark = [plan?.id, plan?.state, pair.checkedAt, pair.enabled].join('|')
   const failure =
     lastFailure?.unsure !== undefined && lastFailure.unsure !== mark ? null : lastFailure
 
@@ -325,6 +325,11 @@ export function PairDetail({
       unsure = outcomeUnknown(err)
     } finally {
       const latest = await refreshBridge()
+      // Whether the server did it cannot be told yet. A check or a search changes no playlist and no decision.
+      if (unsure && !/^(check|find|search)/.test(key))
+        failed = `No answer came, so it is not known whether ${
+          key === 'apply' ? 'the changes were applied' : 'this was done'
+        }. ${latest ? 'If so, this page shows it in a moment. If not, try again.' : UNREACHABLE}`
       const now = latest?.pairs.find((item) => item.id === pair.id)
       // What is stored with the sync is shown under its name, next to the
       // button up there. It is said again only where the action was taken
@@ -458,6 +463,23 @@ export function PairDetail({
     applied.current = false
     document.getElementById(reviewing ? 'decisions-title' : 'tracks-title')?.focus()
   }, [busy, reviewing])
+  // Changes that were applied without this page getting the answer: the
+  // request was cut off, or an hourly check applies them. How it ended is said
+  // here, as the list only leaves. A failure is said by its own reason.
+  const applying = React.useRef<{ syncedAt?: string } | null>(null)
+  const cutOff = lastFailure?.key === 'apply' ? lastFailure.unsure : undefined
+  React.useEffect(() => {
+    if (busy === 'apply') return
+    if (plan?.state === 'applying' || cutOff === mark) {
+      applying.current ??= { syncedAt: pair.syncedAt }
+      return
+    }
+    const before = applying.current ?? (cutOff !== undefined ? {} : null)
+    applying.current = null
+    if (cutOff !== undefined) setFailure(null)
+    if (before && plan?.state !== 'failed' && pair.syncedAt !== before.syncedAt)
+      notifySuccess('The changes were applied.')
+  }, [busy, plan?.state, mark, cutOff, pair.syncedAt])
   // A report appears above the list of changes, or leaves. The page is
   // scrolled by as much as that moved the list, so the rows stay where they
   // were. Nothing is done when the browser has already kept them there. The
@@ -678,8 +700,7 @@ export function PairDetail({
           reconnect={missing}
           busy={busy}
           handlers={{
-            // The button that starts it can be gone once the check has finished.
-            onCheck: () => void check('review').then(restoreLostFocus),
+            onCheck: () => void check('review').then(showCheckFailure),
             onApply: () =>
               void run(
                 'apply',

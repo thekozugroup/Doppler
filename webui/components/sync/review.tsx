@@ -509,6 +509,25 @@ export function barFailure(plan: Plan | undefined, error: Failure | null, busy: 
   return error?.key === 'apply' ? error.text : ''
 }
 
+/** In the bar: when it leaves the list with focus inside it, focus goes to the list's heading. */
+function WhenGone({ focus }: { focus: React.RefObject<HTMLElement | null> }) {
+  const mark = React.useRef<HTMLSpanElement>(null)
+  React.useLayoutEffect(() => {
+    const bar = mark.current?.parentElement
+    return () => {
+      if (!bar?.contains(document.activeElement)) return
+      requestAnimationFrame(() => {
+        const heading = focus.current
+        if (!heading?.isConnected) return
+        if (document.activeElement && document.activeElement !== document.body) return
+        heading.focus({ preventScroll: true })
+        heading.scrollIntoView({ block: 'nearest' })
+      })
+    }
+  }, [focus])
+  return <span ref={mark} hidden />
+}
+
 export function Review({
   plan,
   pair,
@@ -587,7 +606,10 @@ export function Review({
     ? 'These changes are being applied now. The list updates when it is done.'
     : stale
       ? barError && error?.key !== 'check'
-        ? 'Not every change was applied.'
+        ? // Said by the server before it writes anything.
+          plan.error?.startsWith('A playlist has changed')
+          ? 'The changes were not applied.'
+          : 'Not every change was applied.'
         : 'These changes are out of date. Select Check now to see what is left.'
       : aged
         ? 'These changes are more than 30 minutes old. Select Check now before applying.'
@@ -932,6 +954,7 @@ export function Review({
           className="apply-bar"
           aria-busy={barError && (busy === 'apply' || busy === 'check') ? true : undefined}
         >
+          <WhenGone focus={heading} />
           {/* The reason Apply is unavailable, next to the button it explains. */}
           <p id="apply-note" role="status" className="track-meta tnum">
             {!ready

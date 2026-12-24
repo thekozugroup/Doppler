@@ -153,6 +153,10 @@ def _check_cookies(primary: Path, paths: Paths) -> Check:
     return Check("cookies", OK, f"{found.name} valid for another {int(days)} day(s)")
 
 
+# The year 5138. A date in milliseconds or microseconds is beyond it.
+_MAX_EPOCH_SECONDS = 1e11
+
+
 def _soonest_expiry(netscape_text: str) -> float | None:
     """Earliest non-session expiry in a Netscape cookie jar."""
     soonest: float | None = None
@@ -166,7 +170,9 @@ def _soonest_expiry(netscape_text: str) -> float | None:
             expiry = float(fields[4])
         except ValueError:
             continue
-        if expiry <= 0:  # session cookie
+        # A session cookie, or an export in other units than seconds. The
+        # comparison is also false for "nan".
+        if not 0 < expiry <= _MAX_EPOCH_SECONDS:
             continue
         soonest = expiry if soonest is None else min(soonest, expiry)
     return soonest

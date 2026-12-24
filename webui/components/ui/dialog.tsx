@@ -243,6 +243,21 @@ function DialogDescription({
   return narrow && lede?.slot ? createPortal(description, lede.slot) : description
 }
 
+/**
+ * What a form in a dialog failed with. It can be below the part that is in
+ * view, so it is scrolled to when it appears: a button that was pressed is
+ * seen to have done something. Give it a `key` that changes when it should be
+ * shown again, or remove it while the form is sent.
+ */
+function DialogError({ className, ...props }: React.ComponentProps<'div'>) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  // In braces: some browsers return a promise here, which React would take for a clean-up function.
+  React.useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [])
+  return <div ref={ref} role="alert" className={cn('scroll-mb-5', className)} {...props} />
+}
+
 export {
   Dialog,
   DialogTrigger,
@@ -250,6 +265,7 @@ export {
   DialogContent,
   DialogHeader,
   DialogBody,
+  DialogError,
   DialogFooter,
   DialogTitle,
   DialogDescription,

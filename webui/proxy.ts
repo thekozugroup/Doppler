@@ -28,7 +28,10 @@ export const SESSION_COOKIE = 'gamdl_session'
 const STREAM_PATH = '/api/logs/stream'
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
-/** Listing a service's playlists changes nothing, but it takes the lock and spends the YouTube allowance. */
+/**
+ * Listing a service's playlists changes nothing, but it takes the lock and
+ * spends the YouTube allowance, so it is refused like a change.
+ */
 const asksService = (url: URL) =>
   url.pathname === '/api/bridge' && url.searchParams.has('playlists')
 
@@ -245,7 +248,15 @@ function isCrossSiteWrite(request: NextRequest): boolean {
   if (fetchSite) return fetchSite !== 'same-origin' && fetchSite !== 'none'
 
   const origin = request.headers.get('origin')
-  if (!origin) return false // curl and other non-browser clients send neither
+  // curl and other non-browser clients send neither. For a plain read over
+  // http to a LAN address a browser sends neither too, so the page adds a
+  // header that another site's page cannot.
+  if (!origin)
+    return (
+      asksService(request.nextUrl) &&
+      !request.headers.has('x-requested-with') &&
+      !request.headers.has('authorization')
+    )
   try {
     const from = new URL(origin)
     if (from.host === request.headers.get('host')) return false
@@ -313,7 +324,8 @@ export async function proxy(request: NextRequest) {
       {
         error:
           'This request came from another site, so it was refused. Open the web UI directly, then try again.',
-        detail: 'Requests that change something must come from the web UI’s own address.',
+        detail:
+          'Requests that change something, or ask a music service, must come from the web UI’s own address.',
       },
       { status: 403 },
     )

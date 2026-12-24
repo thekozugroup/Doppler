@@ -67,7 +67,7 @@ export class ApiError extends ShownError {
 }
 
 /** Said whenever a request gets no answer at all. */
-const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, then try again.'
+export const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, then try again.'
 
 /** The session ended while the page was open: go back to sign-in, and return here after it. */
 function sessionEnded(): string {

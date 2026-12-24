@@ -449,7 +449,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'check_sync',
     title: 'Check a synced playlist now',
-    description: `Reads both playlists of a synced playlist again and works out what a sync would change. It writes nothing to either service. Use it to retry a failed check or refresh changes older than 30 minutes. It replaces the previous plan and returns the new one. ${PLAN_SHAPE}`,
+    description: `Reads both playlists of a sync again and works out what it would change. It writes nothing to either service. Use it after a failed check or for changes older than 30 minutes. It replaces the previous plan and returns the new one; a check that fails discards it too. ${PLAN_SHAPE}`,
     inputSchema: obj({ pair_id: PAIR_ID }, ['pair_id']),
     // It reads both music services, and each call can bring a different plan.
     outputSchema: PLAN_OUT,

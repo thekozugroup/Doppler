@@ -185,6 +185,7 @@ Authentication is off by default and enabled by setting `WEBUI_AUTH_TOKEN` or
 | Check | When | Answer on failure |
 | --- | --- | --- |
 | A request that changes something comes from the UI's own origin: `Sec-Fetch-Site` is `same-origin` or `none`, or, without that header, the host of `Origin` equals `Host` or `Origin` is the origin in `WEBUI_BASE_URL` | Always | 403 |
+| A request for a service's playlists (`GET /api/bridge?playlists=`) passes the same test. With neither header it needs `X-Requested-With`, which the page sends, or `Authorization` | Always | 403 |
 | The `Host` is an IP address, a local name, the host of `WEBUI_BASE_URL`, or listed in `WEBUI_ALLOWED_HOSTS`. A trailing dot is accepted; a name with characters a browser cannot send is refused | No sign-in is set | 421 |
 | Every name in `X-Forwarded-Host`, and every `host=` in a `Forwarded` header, passes the same list (`hostsAllowed`) | No sign-in is set | 421 |
 | A valid session cookie. It is checked first and never waits | A sign-in is set | Continue to the next row |

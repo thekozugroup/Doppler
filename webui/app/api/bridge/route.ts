@@ -57,10 +57,12 @@ async function linkDownload(pair: Pair, url: string | undefined): Promise<string
     throw new Error(
       'Apple Music did not give this playlist an address the downloader can use. Share the playlist in Apple Music, then add its link with Add playlist.',
     )
-  await addPlaylistUrl(url)
+  // The same playlist can be listed under another storefront's address. The
+  // downloader finds a playlist by the address in its list, so that one is kept.
+  const listed = (await addPlaylistUrl(url)).duplicate ?? url
   const name = pair.source === 'apple' ? pair.sourceName : pair.destinationName
-  await writeNameCacheEntry(url, { name })
-  return url
+  await writeNameCacheEntry(listed, { name })
+  return listed
 }
 const json = (value: unknown, status = 200) =>
   NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } })

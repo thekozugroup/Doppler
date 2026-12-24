@@ -16,6 +16,7 @@ import {
 import {
   Dialog,
   DialogBody,
+  DialogError,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -59,6 +60,7 @@ export function RulesPanel({
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState('')
   const [yearError, setYearError] = React.useState('')
+  const [yearTries, setYearTries] = React.useState(0)
   // Which of the two years the error is about: one of them, or both when they are in the wrong order.
   const [yearBad, setYearBad] = React.useState({ from: false, to: false })
   const preset = presetOf({ ...rules, flag })
@@ -97,6 +99,7 @@ export function RulesPanel({
           ? 'The first year must not be after the last year.'
           : ''
     setYearError(message)
+    setYearTries((tries) => tries + 1)
     // Only a year that is wrong is marked. The order is about both.
     setYearBad(reversed ? { from: true, to: true } : badYear)
     if (message) {
@@ -235,9 +238,10 @@ export function RulesPanel({
                 />
               </div>
               {yearError ? (
-                <p id="rules-years-error" role="alert" className="form-error mt-2">
+                // A new element for each try, which is scrolled to after the field that takes focus.
+                <DialogError key={yearTries} id="rules-years-error" className="form-error mt-2">
                   {yearError}
-                </p>
+                </DialogError>
               ) : null}
               <p id="rules-years-help" className="form-help mt-2">
                 Leave both empty for no limit. The date is the one the service gives, which for a
@@ -315,11 +319,7 @@ export function RulesPanel({
                 </Button>
               ) : null}
             </fieldset>
-            {error ? (
-              <p role="alert" className="form-error">
-                {error}
-              </p>
-            ) : null}
+            {error ? <DialogError className="form-error">{error}</DialogError> : null}
           </DialogBody>
           <DialogFooter>
             <Button variant="secondary" busy={busy} onClick={onClose}>

@@ -879,9 +879,16 @@ test('a running owner keeps the lock past ten minutes while it refreshes it', as
       // A refresh that comes too late does not put the lock back.
       await refresh()
       await assert.rejects(fs.stat(lock), /ENOENT/)
+      // Nor does it write into a lock that is another's by now.
+      await locked(async () => {
+        const taken = await fs.readFile(path.join(lock, 'owner.json'), 'utf8')
+        now += 60_000
+        await refresh()
+        assert.equal(await fs.readFile(path.join(lock, 'owner.json'), 'utf8'), taken)
+      })
     })
-    // Each of the two holders stopped its timer.
-    assert.equal(stopped, 2)
+    // Each of the three holders stopped its timer.
+    assert.equal(stopped, 3)
   } finally {
     Object.assign(timing, real)
   }
@@ -1007,6 +1014,61 @@ const status =
   () =>
     Response.json(body, { status: code, headers })
 const googleError = (reason: string) => status(403, { error: { errors: [{ reason }] } })
+
+test('an Apple entry without a name is unavailable, and is not searched for', async () => {
+  const log = answers(
+    status(200, {
+      data: [
+        { id: 'i.1', attributes: {} },
+        { id: 'i.2', attributes: { name: 'Song', artistName: 'Artist' } },
+      ],
+    }),
+  )
+  const tracks = await apple().tracks('p.a')
+  assert.deepEqual(
+    tracks.map((item) => [item.title, item.unavailable]),
+    [
+      ['Unavailable track', true],
+      ['Song', undefined],
+    ],
+  )
+  assert.equal(log.calls.length, 1)
+  await fs.rm(bridge, { recursive: true, force: true })
+  await saveState({ pairs: [pair], plans: [], events: [] })
+  const destination = new Fake([])
+  const asked: string[] = []
+  const search = destination.search.bind(destination)
+  destination.search = async (wanted: Track, ...rest: unknown[]) => {
+    asked.push(wanted.title)
+    return (search as (...all: unknown[]) => Promise<Track[]>)(wanted, ...rest)
+  }
+  await engine.previewPair(pair.id, factoryFor(new Fake(tracks), destination))
+  assert.deepEqual([...new Set(asked)], ['Song'])
+})
+
+test('YouTube sending the same page again ends the read instead of repeating it', async () => {
+  await fs.rm(bridge, { recursive: true, force: true })
+  const log = answers(status(200, { items: [], nextPageToken: 'again' }))
+  await assert.rejects(
+    new YoutubeProvider('token').listPlaylists(),
+    /the same page of results twice/,
+  )
+  assert.equal(log.calls.length, 2)
+})
+
+test('a long search that is cut inside an emoji is still sent', async () => {
+  await fs.rm(bridge, { recursive: true, force: true })
+  const words = `${'a'.repeat(199)}🎵 b`
+  for (const search of [
+    () => apple().searchText(words),
+    () => new YoutubeProvider('token').searchText(words),
+  ]) {
+    const log = answers(status(200, { items: [], results: {} }))
+    assert.deepEqual(await search(), [])
+    const sent = new URL(log.calls[0].url).searchParams
+    assert.equal(sent.get('term') ?? sent.get('q'), 'a'.repeat(199))
+  }
+})
 
 test('a read is tried once more after a server error, a write never', async () => {
   let log = answers(status(503), status(200, { data: [] }))

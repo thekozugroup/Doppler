@@ -112,7 +112,9 @@ export const VERSION_WORD = `${LIVE_ABROAD}|live|remix(?:ed|es)?|rmx|rework(?:ed
 // kept, so the title stays different from the plain one and a person decides.
 // Calling two recordings the same by mistake is the worse error. Well-known
 // acts with such a name are listed in KNOWN_GUEST and are read as a name.
-const VERSION_TAIL = `(?:(?:${VERSION_WORD})\\.?(?:\\s*(?:[+&]\\s*)?(?:${VERSION_WORD})\\.?)*|live\\s+(?:at|in|from|on)\\s[^()\\[\\]]*?|(?:${LIVE_ABROAD})\\s+(?:en|em|no|na|a|al|au|desde|from|at|in)\\s[^()\\[\\]]*?)`
+// A year and what an uploader adds can follow: "(feat. Guest Live 1999)",
+// "(feat. Guest Live Video)". After a live note in another language anything can.
+const VERSION_TAIL = `(?:(?:${VERSION_WORD})\\.?(?:\\s*(?:[+&]\\s*)?(?:${VERSION_WORD})\\.?)*(?:\\s+(?:19|20)\\d{2})?(?:\\s+(?:${NOTE_WORD}))*|live\\s+(?:at|in|from|on)\\s[^()\\[\\]]*?|cover(?:ed)?\\s+by\\s[^()\\[\\]]*?|(?:${LIVE_ABROAD})\\s[^()\\[\\]]*?)`
 // Well-known acts whose name ends in a version word. KNOWN_GUEST is the same
 // list in the form the credit patterns need: it matches where the version
 // word would start.
@@ -414,9 +416,10 @@ export function titleKey(title: string, artists: readonly string[] = []): string
 }
 const FROM_FILM =
   /^from\s+(?:["“”'‘’«]|the\s+(?:original\s+)?(?:motion\s+picture|film|movie|soundtrack|series|musical)\b)/i
-// "En Vivo en Madrid", "Ao Vivo em São Paulo", "Dal Vivo a Roma".
+// "En Vivo en Madrid", "Ao Vivo do Rio", "Dal Vivo all'Arena di Verona", "En
+// Vivo 2019". Not "Ao Vivo e a Cores", which is the name of a song.
 const LIVE_ABROAD_IN = new RegExp(
-  `^(?:${LIVE_ABROAD})\\s+(?:en|em|no|na|a|al|au|desde|from|at|in)\\s+\\S`,
+  `^(?:${LIVE_ABROAD})\\s+(?:(?:19|20)\\d{2}\\b|(?:en|em|n[oa]s?|a|ai|al|all[aoe]|agli|aux?|d[aoei]s?|del|della|dal|dalla|desde|du|dans|sur|nel|nella|from|at|in)\\s+\\S|(?:all|nell|dall|dell|a|d|l)['’]\\S)`,
   'i',
 )
 const NOTE_QUALIFIER = /\b(radio|single|album|club|original|bonus|track)\b/gi
@@ -436,7 +439,8 @@ export function isVersionNote(text: string): boolean {
     note
       .replace(new RegExp(`\\b(?:${VERSION_WORD})(?![\\p{L}\\p{N}])`, 'giu'), ' ')
       .replace(NOTE_WORDS, ' ')
-      .replace(NOTE_QUALIFIER, ' '),
+      .replace(NOTE_QUALIFIER, ' ')
+      .replace(/\b(?:19|20)\d{2}\b/g, ' '),
   )
 }
 const LATIN = /\p{Script=Latin}/u

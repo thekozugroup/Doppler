@@ -33,7 +33,9 @@ remembered decisions, its page shows how many under the playlist's name, for
 example "2 remembered decisions"; selecting that opens **Sync options**.
 
 **Apply** reads both playlists again before writing. If either changed, the
-preview must be refreshed. A preview expires after 30 minutes.
+preview must be refreshed. A preview expires after 30 minutes. A check that
+fails clears the listed changes; what you decided before is remembered, and the
+next check that works lists them again.
 
 The track list on a synced playlist's page shows both playlists as of the last
 check: tracks missing from the playlist that is copied to, tracks only on it,
@@ -357,7 +359,8 @@ Credits in a title:
   Unplugged, Stripped, Instrumental, Demo, Version, Ver., Mix, Extended,
   Reprise, Sped Up, Slowed, Reverb, Reimagined, Redux, Flip, VIP, Re-Recorded,
   Bass Boosted, 8D Audio, Interlude, Piano, Alternate, and "Pt.", "Part" or
-  "Take" with a number ("Pt. 2", "Part II", "Take 2").
+  "Take" with a number ("Pt. 2", "Part II", "Take 2"). A year or a video
+  note can follow them: "Song (feat. Guest Live 1999)" is not "Song".
 - A featured artist whose name contains a version word, such as Mix Master
   Mike or Cover Drive, is read as a guest. A guest name that ends in such a
   word, such as (feat. DJ Mix), cannot be told from a version note, so the
