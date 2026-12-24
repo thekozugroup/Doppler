@@ -215,6 +215,13 @@ test('titles with "with" are compared by the artists of both tracks', () => {
       true,
     )
     assert.equal(same(['Canción', 'Main'], ['Cancion', 'Main']), true)
+    // What a note leaves of a word is still compared.
+    for (const title of ['夢 (Remaster版)', '夢 (2012年Remaster)', "Song - L'Original Remastered"])
+      assert.equal(
+        same([title.replace(/^\S+/, '$& (with Guest)'), 'Main, Guest'], [title, 'Main, Guest']),
+        true,
+        title,
+      )
   }
 })
 

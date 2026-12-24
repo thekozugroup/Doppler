@@ -587,13 +587,13 @@ function sameCredit(a: Track, b: Track): boolean {
     .map(compact)
     .some((name) => right.includes(name))
 }
-type TitleRead = { key: string } | { key: null; words: Set<string> }
+type TitleRead = { key: string } | { key: null; words: string }
 const KEPT_TITLES = 20_000
 const titlesRead = new Map<string, TitleRead>()
 /**
  * The key of a title that reads the same whoever the artists are. A title with
- * "with" or "w/" in it, where they matter (see `titleKey`), has none, and every
- * word its key can have instead. Kept, because a check compares every waiting
+ * "with" or "w/" in it, where they matter (see `titleKey`), has none, and the
+ * words its key can be made of instead. Kept, because a check compares every waiting
  * track with every free entry.
  */
 function readTitle(title: string): TitleRead {
@@ -601,7 +601,7 @@ function readTitle(title: string): TitleRead {
   if (!read) {
     const letters = plainLetters(title)
     read = /with|w\//i.test(letters)
-      ? { key: null, words: new Set(['and', 'with', ...fold(letters).split(' ')]) }
+      ? { key: null, words: `and with ${fold(letters)}` }
       : { key: titleKey(title) }
     if (titlesRead.size >= KEPT_TITLES) titlesRead.clear()
     titlesRead.set(title, read)
@@ -616,12 +616,13 @@ function readTitle(title: string): TitleRead {
 function sameTitle(a: Track, b: Track): boolean {
   const [left, right] = [readTitle(a.title), readTitle(b.title)]
   if (left.key !== null && right.key !== null) return Boolean(left.key) && left.key === right.key
-  // A credit only takes words out of a title.
+  // A credit or a note only takes text out of a title. What is left of a word
+  // is still a part of it: "2012年Remaster" becomes "年".
   const [plain, named] = left.key === null ? [right.key, left] : [left.key, right]
   if (
     plain !== null &&
     named.key === null &&
-    plain.split(' ').some((word) => !named.words.has(word))
+    plain.split(' ').some((word) => !named.words.includes(word))
   )
     return false
   const artists = creditNames(a.artist, b.artist)
