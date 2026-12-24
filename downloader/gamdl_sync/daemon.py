@@ -18,7 +18,9 @@ Design commitments worth stating out loud:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
+import re
 import shutil
 import signal
 import threading
@@ -40,7 +42,7 @@ from .naming import (
     resolve_playlist_title,
     uniquify,
 )
-from .playlists import load_playlist_urls
+from .playlists import canonical_key, load_playlist_urls
 from .state import (
     NameCache,
     StatusStore,
@@ -146,7 +148,8 @@ class Daemon:
         self._last_heartbeat = 0.0
         self._state = "starting"
         self._detail = ""
-        self._state_since = time.monotonic()
+        #: When the loop last did anything. See _heartbeat_loop.
+        self._active_at = time.monotonic()
         #: Lowercased filenames claimed by the current plan. Read by
         #: _drop_previous_file so cleanup cannot delete a sibling's file.
         self._claimed_names: set[str] = set()
@@ -175,8 +178,9 @@ class Daemon:
         Tying the heartbeat *write* to the loop's own progress meant an hour-long
         download looked identical to a wedged process. But a thread that only
         republishes a timestamp would report health forever while the sync thread
-        is stuck, so the record also carries when the daemon last actually
-        changed what it was doing. The healthcheck reads that, not the write time.
+        is stuck, so the record also carries how long ago the loop last did
+        something: a step, a line from gamdl, a second of waiting. The healthcheck
+        reads that, so neither a long wait nor a long download looks stuck.
         """
         while not self.stop_event.wait(HEARTBEAT_INTERVAL):
             write_heartbeat(
@@ -184,7 +188,7 @@ class Daemon:
                 state=self._state,
                 cycle=self.cycle,
                 detail=self._detail,
-                stalled_for=time.monotonic() - self._state_since,
+                stalled_for=time.monotonic() - self._active_at,
             )
 
     def run(self) -> int:
@@ -198,9 +202,11 @@ class Daemon:
         apply_compat_patches()
 
         self.caps = probe_capabilities()
-        if not self.caps.flags:
-            log.error("gamdl is not installed or not runnable — cannot sync")
-            return 1
+        if not self.caps.usable:
+            # Not a reason to end: the container would only start again, and the
+            # web UI would show nothing. The update below may put it right, and
+            # until then every playlist says why it is not downloaded.
+            log.error("gamdl cannot be used: %s", self.caps.problem)
 
         while not self.stop_event.is_set():
             self.cycle += 1
@@ -222,9 +228,10 @@ class Daemon:
             configured = load_playlist_urls(self.paths.playlists)
             targets = configured
             if self._requested_urls and not self._requested_all:
-                scoped = [u for u in configured if u in self._requested_urls]
-                if scoped:
-                    targets = scoped
+                # The same playlist can be written in more than one way. One that
+                # is not listed, or no longer, is no reason to check the others.
+                asked = {canonical_key(url) for url in self._requested_urls}
+                targets = [u for u in configured if canonical_key(u) in asked]
             self._requested_urls = set()
             self._requested_all = False
 
@@ -234,23 +241,9 @@ class Daemon:
                 self._sleep(EMPTY_RETRY_SECONDS)
                 continue
 
-            self.cancel_event.clear()
-            before = navidrome.library_signature(Path(settings.playlist_m3u_dir))
-            try:
-                self._run_cycle(settings, configured, targets)
-            except Exception:
-                # Housekeeping runs outside any per-playlist guard, so an ENOSPC
-                # on /config or a transient volume error used to propagate out of
-                # run() and end the daemon. Log it and try again next cycle.
-                log.exception("cycle %d failed; retrying at the next interval", self.cycle)
-
-            # Only when a playlist file actually changed: an idle hourly cycle
-            # should not make the media server walk the whole library.
-            if (
-                navidrome.configured()
-                and navidrome.library_signature(Path(settings.playlist_m3u_dir)) != before
-            ):
-                navidrome.trigger_scan()
+            if targets:
+                self.cancel_event.clear()
+                self._cycle_and_rescan(settings, configured, targets)
 
             if self.stop_event.is_set():
                 break
@@ -272,6 +265,29 @@ class Daemon:
     # A cycle
     # ------------------------------------------------------------------ #
 
+    def _cycle_and_rescan(
+        self, settings: Settings, configured: list[str], targets: list[str]
+    ) -> None:
+        """One cycle, then a word to Navidrome. Never raises."""
+        folder = Path(settings.playlist_m3u_dir)
+        before = navidrome.library_signature(folder)
+        try:
+            self._run_cycle(settings, configured, targets)
+        except Exception:
+            # Housekeeping runs outside any per-playlist guard, so an ENOSPC
+            # on /config or a transient volume error used to propagate out of
+            # run() and end the daemon. Log it and try again next cycle.
+            log.exception("cycle %d failed; retrying at the next interval", self.cycle)
+
+        # Only when a playlist file actually changed: an idle hourly cycle
+        # should not make the media server walk the whole library.
+        try:
+            if navidrome.configured() and navidrome.library_signature(folder) != before:
+                navidrome.trigger_scan()
+        except Exception as exc:
+            # Only the kind: the text can hold the address, with its sign-in.
+            log.warning("the Navidrome rescan failed: %s", type(exc).__name__)
+
     def _run_cycle(
         self, settings: Settings, configured: list[str], targets: list[str] | None = None
     ) -> None:
@@ -290,7 +306,9 @@ class Daemon:
         Path(settings.output_location).mkdir(parents=True, exist_ok=True)
         Path(settings.temp_path).mkdir(parents=True, exist_ok=True)
 
-        self.status.reset_to_idle(configured)
+        # What a run that was cut short left behind.
+        shutil.rmtree(Path(settings.output_location) / STAGING_DIRNAME, ignore_errors=True)
+        self.status.begin_cycle(configured)
         self.names.prune(configured)
 
         overrides = self._read_overrides()
@@ -410,8 +428,11 @@ class Daemon:
     # ------------------------------------------------------------------ #
 
     def sync_one(self, settings: Settings, url: str, name: str, title: str = "") -> SyncOutcome:
+        if not self.caps.usable:
+            log.error("%s was not downloaded. gamdl cannot be used: %s", name, self.caps.problem)
+            return SyncOutcome(status="failed", name=name, error=UNUSABLE_GAMDL)
+
         output_root = Path(settings.output_location)
-        m3u_dir = Path(settings.playlist_m3u_dir)
 
         # gamdl always writes into a staging folder, never into the published
         # playlist directory.
@@ -425,36 +446,57 @@ class Daemon:
         #
         # gamdl can only write beneath its own --output-path, so staging lives
         # there, hidden, and is emptied as we go.
-        staging_dir = output_root / STAGING_DIRNAME
+        #
+        # Each playlist has a folder of its own. With a limit on the length of
+        # names, two playlists downloaded at the same time can end up with the
+        # same file name.
+        folder = hashlib.sha256(url.encode()).hexdigest()[:12]
+        staging_dir = output_root / STAGING_DIRNAME / folder
+        shutil.rmtree(staging_dir, ignore_errors=True)
         staging_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            return self._sync_staged(settings, url, name, title, staging_dir)
+        finally:
+            shutil.rmtree(staging_dir, ignore_errors=True)
 
+    def _sync_staged(
+        self, settings: Settings, url: str, name: str, title: str, staging_dir: Path
+    ) -> SyncOutcome:
+        """Download one playlist, with ``staging_dir`` for gamdl's playlist file."""
+        output_root = Path(settings.output_location)
+        m3u_dir = Path(settings.playlist_m3u_dir)
         # gamdl replaces its own illegal characters, so the file it writes may
         # not carry the name we asked for.
-        gamdl_stem = predict_gamdl_name(name, settings.truncate)
-        staged = staging_dir / f"{gamdl_stem}.m3u"
+        staged = staging_dir / f"{predict_gamdl_name(name, settings.truncate)}.m3u"
         target = m3u_dir / f"{name}.m3u8"
 
-        for stale in (staged, staged.with_suffix(".m3u8"), staging_dir / f"{name}.m3u"):
-            stale.unlink(missing_ok=True)
-
-        folder_template = STAGING_DIRNAME
+        def on_line(line: str) -> None:
+            self._active_at = time.monotonic()
+            # The playlist name is on every line, so the log can be filtered by it.
+            log.info("gamdl | %s | %s", name, line)
 
         args = build_args(
             settings,
             url,
-            playlist_folder_template=folder_template,
+            playlist_folder_template=f"{STAGING_DIRNAME}/{staging_dir.name}",
             playlist_file_template=name,
             caps=self.caps,
         )
         result = run_gamdl(
             args,
-            # The playlist name is on every line, so the log can be filtered by it.
-            on_line=lambda line: log.info("gamdl | %s | %s", name, line),
+            on_line=on_line,
             on_progress=lambda current, total: self.status.set_progress(url, current, total),
             stop_event=self.stop_event,
         )
 
-        produced = _first_existing(staged, staged.with_suffix(".m3u8"), staging_dir / f"{name}.m3u")
+        # gamdl also ends with exit code 0 after it gave up on the playlist.
+        finished = result.ok and not _gave_up(result.lines)
+
+        # The folder holds this playlist only, so any playlist file in it is the
+        # one, whatever gamdl made of the name.
+        produced = _first_existing(
+            staged, staged.with_suffix(".m3u8"), *sorted(staging_dir.glob("*.m3u*"))
+        )
 
         if produced is None:
             # No playlist file this cycle. Keep whatever is already published so
@@ -462,20 +504,20 @@ class Daemon:
             existing = _first_existing(target, m3u_dir / f"{name}.m3u")
             if existing is not None:
                 counts = _count_entries(existing)
-                status = "complete" if result.ok else "failed"
+                status = "complete" if finished else "failed"
                 return SyncOutcome(
                     status=status,
                     name=name,
                     playlist_file=str(existing),
                     total=counts,
                     available=counts,
-                    error="" if result.ok else _explain(result.lines),
+                    error="" if finished else _explain(result.lines),
                 )
             return SyncOutcome(
-                status="failed" if not result.ok else "complete",
+                status="failed" if not finished else "complete",
                 name=name,
                 error=_explain(result.lines)
-                if not result.ok
+                if not finished
                 else "The download finished, but no playlist file was written. Check this playlist again.",
             )
 
@@ -492,10 +534,9 @@ class Daemon:
         # A run that died partway leaves a partial file. Publishing it would
         # replace a complete playlist with a truncated one, so an incomplete
         # result is only accepted when it is not a regression.
-        if not result.ok:
+        if not finished:
             existing_count = _count_entries(target) if target.is_file() else 0
             if existing_count > repaired.total:
-                produced.unlink(missing_ok=True)
                 log.warning(
                     "%s: gamdl failed and produced only %d of %d known track(s) — "
                     "keeping the previous playlist file",
@@ -514,7 +555,6 @@ class Daemon:
 
         m3u_dir.mkdir(parents=True, exist_ok=True)
         atomic_write_text(target, repaired.text)
-        produced.unlink(missing_ok=True)
         # An older run may have left a .m3u beside the .m3u8 we now write.
         legacy = m3u_dir / f"{name}.m3u"
         if legacy != target:
@@ -524,12 +564,15 @@ class Daemon:
 
         status = "complete"
         error = ""
-        if not result.ok:
+        if not finished:
             status = "partial" if repaired.available else "failed"
             error = _explain(result.lines)
         elif repaired.missing:
             status = "partial"
-            error = ""
+            if any(_NO_TOOL_RE.search(line) for line in result.lines):
+                # Every track was skipped for one reason, and Apple is not it.
+                status = "partial" if repaired.available else "failed"
+                error = NO_TOOL
 
         log.info(
             "%s: %d track(s), %d available%s",
@@ -613,17 +656,20 @@ class Daemon:
             return
         from .updater import Updater  # imported lazily; only needed on update cycles
 
+        repair = settings.auto_update_gamdl and not self.caps.usable
         updater = Updater(
             nm3u8dlre_path=settings.nm3u8dlre_path,
             state_path=self.paths.update_state,
             interval=settings.auto_update_interval,
         )
-        if not updater.due():
+        if not updater.due() and not repair:
             return
         self._beat("updating-tools")
         outcome = updater.run(update_gamdl=settings.auto_update_gamdl)
-        if outcome.gamdl_changed or outcome.gamdl_rolled_back:
-            # Options may have been added or removed by the new build.
+        if outcome.gamdl_changed or outcome.gamdl_rolled_back or repair:
+            # The new build came without our guards, and options may have been
+            # added or removed.
+            apply_compat_patches()
             self.caps = probe_capabilities()
 
     def _beat(self, state: str, *, detail: str = "", force: bool = False) -> None:
@@ -632,11 +678,9 @@ class Daemon:
         The background thread republishes this on a fixed cadence, so callers
         only need to say what changed rather than remembering to tick.
         """
-        if state != self._state or detail != self._detail:
-            self._state_since = time.monotonic()
         self._state = state
         self._detail = detail
-        now = time.monotonic()
+        self._active_at = now = time.monotonic()
         if not force and (now - self._last_heartbeat) < HEARTBEAT_INTERVAL:
             return
         self._last_heartbeat = now
@@ -698,32 +742,75 @@ def _count_entries(path: Path) -> int:
         return 0
 
 
+UNUSABLE_GAMDL = (
+    "The installed gamdl cannot be used with this version. Turn on Update gamdl automatically "
+    "in Settings, or rebuild the downloader image."
+)
+
+_LEVEL_RE = re.compile(r"^\[(\w+)\s+[\d:]+\]\s*(?:\[([^\]]*)\]\s*)?")
+_QUIET_LEVELS = {"DEBUG", "INFO", "WARNING"}
+#: The code of an answer, never a number that happens to be in a name or an id.
+_STATUS_RE = re.compile(r"(?:status code:?|http(?: error)?|client error '?)\s*(\d{3})\b", re.I)
+#: The title or link gamdl puts first. A song can be called "Cookies & Cream".
+_SUBJECT_RE = re.compile(r'\b(Error (?:downloading|processing)) ".*?"(?=:|$)', re.I)
+
+_NO_TOOL_RE = re.compile(r"required dependency not found: n_m3u8dl-re", re.I)
+
+NO_TOOL = "N_m3u8DL-RE failed. In Settings, set Download engine to yt-dlp."
+_COOKIES = "The Apple Music cookies are missing or expired. Upload a fresh cookies.txt."
+_BY_STATUS = {
+    "401": "Apple rejected the sign-in (401). The cookies have probably expired.",
+    "403": "Apple refused the request (403). Upload fresh cookies, and check the account can play this playlist.",
+    "404": "Apple could not find that playlist. Check that its link still opens in Apple Music.",
+    "429": "Apple is limiting requests (429). Wait an hour, then check this playlist again.",
+}
 _KNOWN_FAILURES = (
-    ("cookies", "The Apple Music cookies are missing or expired. Upload a fresh cookies.txt."),
-    ("401", "Apple rejected the sign-in (401). The cookies have probably expired."),
+    (r"media-user-token|netscape format|cookies?\S* does not exist|cookies\.txt", _COOKIES),
     (
-        "403",
-        "Apple refused the request (403). Upload fresh cookies, and check the account can play this playlist.",
+        r"no active apple music subscription",
+        "This Apple Music account does not have an active subscription.",
     ),
-    ("subscription", "This Apple Music account does not have an active subscription."),
+    (r"url is not valid or supported", _BY_STATUS["404"]),
     (
-        "not found",
-        "Apple could not find that playlist. Check that its link still opens in Apple Music.",
-    ),
-    (
-        "wvd",
+        r"\.wvd\b|widevine cdm",
         "This audio quality needs a .wvd device file. Add one at /config/device.wvd, or choose AAC in Settings.",
     ),
-    ("n_m3u8dl-re", "N_m3u8DL-RE failed. In Settings, set Download engine to yt-dlp."),
+    (r"n_m3u8dl-re", NO_TOOL),
 )
+
+
+def _gave_up(lines: list[str]) -> bool:
+    """Whether gamdl stopped working on the playlist itself, not on one track."""
+    for line in lines:
+        said = _LEVEL_RE.match(line)
+        if said and (
+            said[1] == "CRITICAL" or (said[1] == "ERROR" and (said[2] or "").startswith("URL"))
+        ):
+            return True
+    return False
+
+
+def _error_lines(lines: list[str]) -> list[str]:
+    """What gamdl said about errors, without its progress and without names."""
+    errors = []
+    for line in lines:
+        said = _LEVEL_RE.match(line)
+        if said and said[1] in _QUIET_LEVELS:
+            continue
+        errors.append(_SUBJECT_RE.sub(r"\1", line[said.end() :] if said else line))
+    return errors
 
 
 def _explain(lines: list[str]) -> str:
     """Turn gamdl's output into one sentence a user can act on."""
-    haystack = "\n".join(lines[-60:]).lower()
-    for needle, message in _KNOWN_FAILURES:
-        if needle in haystack:
-            return message
+    # The last error is the one that ended the run.
+    for line in reversed(_error_lines(lines[-200:])):
+        code = _STATUS_RE.search(line)
+        if code and code[1] in _BY_STATUS:
+            return _BY_STATUS[code[1]]
+        for pattern, message in _KNOWN_FAILURES:
+            if re.search(pattern, line, re.I):
+                return message
     # The tool's own wording is written for its developers; it stays in the log.
     return "The download stopped with an error. The activity log has the details."
 

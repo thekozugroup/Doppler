@@ -12,8 +12,12 @@
 # --------------------------------------------------------------------------- #
 FROM python:3.12-slim AS builder
 
-# Empty means "whatever is current at build time". Pin it (e.g. 3.8.5) for a
+# Empty means the newest release this project can use. Pin it (e.g. 3.9.1) for a
 # reproducible image; the runtime auto-update can still move forward from there.
+#
+# gamdl 4 replaced its command line and no longer signs in with cookies.txt, so
+# releases from 4 on are held back. The same range is in downloader/pyproject.toml
+# and downloader/gamdl_sync/gamdl_runner.py.
 ARG GAMDL_VERSION=""
 
 RUN apt-get update \
@@ -31,7 +35,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 RUN if [ -n "$GAMDL_VERSION" ]; then \
         pip install --no-cache-dir "gamdl==${GAMDL_VERSION}"; \
     else \
-        pip install --no-cache-dir gamdl; \
+        pip install --no-cache-dir "gamdl>=3.8,<4"; \
     fi \
     && pip install --no-cache-dir mutagen \
     && gamdl --version
@@ -52,7 +56,14 @@ ARG NM3U8DLRE_VERSION=pinned
 # For networks where github.com is unreachable entirely: point this at any
 # mirror serving the release tarball and the version logic is bypassed.
 ARG NM3U8DLRE_URL=""
+# "none" leaves the tool out, for a build that cannot reach any mirror and uses
+# yt-dlp. The empty file is not executable, so `gamdl-sync doctor` names it as
+# missing when the download engine still needs it.
 RUN set -eu; \
+    if [ "$NM3U8DLRE_VERSION" = "none" ] && [ -z "$NM3U8DLRE_URL" ]; then \
+        echo "building without N_m3u8DL-RE"; \
+        : > /opt/N_m3u8DL-RE; chmod 0644 /opt/N_m3u8DL-RE; exit 0; \
+    fi; \
     arch="$(uname -m)"; \
     case "$arch" in \
         x86_64|amd64) \
@@ -93,6 +104,9 @@ RUN set -eu; \
 COPY downloader/pyproject.toml /src/downloader/
 COPY downloader/gamdl_sync /src/downloader/gamdl_sync
 RUN pip install --no-cache-dir --no-deps /src/downloader
+
+# A gamdl that starts is not enough: without these options nothing is downloaded.
+RUN gamdl-sync check-gamdl
 
 # Record what shipped, so the runtime updater knows what to roll back to.
 RUN gamdl --version > /opt/gamdl-baseline 2>&1 || echo "unknown" > /opt/gamdl-baseline

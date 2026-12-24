@@ -82,7 +82,7 @@ services:
     build:
       context: .
       args:
-        # Empty means "current at build time". Pin to a version string for a
+        # Empty means "the newest 3.x at build time". Pin to a version string for a
         # reproducible image; the runtime updater can still move past it.
         GAMDL_VERSION: ${GAMDL_VERSION:-}
         # "pinned" uses a known-good release without contacting the GitHub API.
@@ -133,17 +133,18 @@ services:
       start_period: 30s
     logging: *logging
 
-  # Optional: keeps the container images themselves current.
+  # Optional, and only of use with images from a registry:
   #   docker compose --profile updates up -d
-  # The downloader already updates gamdl and N_m3u8DL-RE inside the container,
-  # so this is only needed to pick up new releases of this project.
+  # The images above are built on this machine, and Watchtower finds no newer
+  # version of those. Update them with: git pull && docker compose up -d --build
+  # The downloader updates gamdl and N_m3u8DL-RE by itself.
   auto-updater:
     image: containrrr/watchtower:latest
     container_name: gamdl-watchtower
     restart: unless-stopped
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-    command: --interval 21600 --cleanup gamdl-downloader gamdl-webui
+    command: --interval 21600 --cleanup gamdl-downloader gamdl-webui gamdl-playlist-sync
     profiles:
       - updates
     logging: *logging

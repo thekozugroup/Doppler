@@ -6,6 +6,7 @@ import { WarningCircle, WarningTriangle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import type { StatusSnapshot } from '@/lib/api'
 import { COOKIES_EXPIRING_DAYS, formatCount, formatRelativeInline } from '@/lib/format'
+import { downloadsMatter } from '@/lib/readiness'
 
 /*
  * The "why is it not downloading?" notice.
@@ -16,8 +17,8 @@ import { COOKIES_EXPIRING_DAYS, formatCount, formatRelativeInline } from '@/lib/
  * fix one click away. A single playlist failing is reported on its own row,
  * not here. Nothing renders when there is nothing wrong.
  */
-export function SetupNotice({ snapshot }: { snapshot: StatusSnapshot }) {
-  const issue = firstIssue(snapshot)
+export function SetupNotice({ snapshot, syncs }: { snapshot: StatusSnapshot; syncs: number }) {
+  const issue = firstIssue(snapshot, syncs)
 
   // The wrapper is always present, because a live region added together with
   // its content is not announced. It has no box of its own, so an empty one
@@ -57,7 +58,7 @@ interface Issue {
   action?: string
 }
 
-function firstIssue(snapshot: StatusSnapshot): Issue | null {
+function firstIssue(snapshot: StatusSnapshot, syncs: number): Issue | null {
   const { downloader, cookies } = snapshot
 
   if (!downloader.alive) {
@@ -80,10 +81,13 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
     }
   }
 
+  if (!downloadsMatter(snapshot.playlists.length, syncs)) return null
+
   if (!cookies.exists) {
     return {
-      title: 'Apple Music sign-in required',
-      detail: 'Downloads cannot start until you upload a cookies.txt export from your browser.',
+      title: 'Sign-in for downloads required',
+      detail:
+        'Downloads from Apple Music cannot start until you upload a cookies.txt export from your browser.',
       severity: 'blocking',
       href: '/account',
       action: 'Upload cookies.txt',
@@ -92,7 +96,7 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
 
   if (cookies.expired) {
     return {
-      title: 'Apple Music sign-in expired',
+      title: 'Sign-in for downloads expired',
       detail: `The cookies expired ${formatRelativeInline(cookies.soonestExpiry)}. Export a fresh cookies.txt to resume downloads.`,
       severity: 'blocking',
       href: '/account',
@@ -105,7 +109,7 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
     cookies.daysUntilExpiry < COOKIES_EXPIRING_DAYS
   ) {
     return {
-      title: 'Apple Music sign-in expires soon',
+      title: 'Sign-in for downloads expires soon',
       detail: `${cookies.daysUntilExpiry <= 0 ? 'The cookies expire today.' : `The cookies expire in about ${formatCount(cookies.daysUntilExpiry, 'day')}.`} Replacing them now avoids a gap in downloads.`,
       severity: 'warning',
       href: '/account',

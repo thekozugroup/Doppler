@@ -252,8 +252,9 @@ same origin. Neither token appears in the status API or activity log.
    For local development, `http://localhost:3000/api/bridge/oauth/callback` works.
 4. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `WEBUI_BASE_URL` in the
    server's secure environment settings or local, untracked `.env` file.
-   `WEBUI_BASE_URL` must be the same origin used in the browser. Restart the web
-   UI and watcher after changing these values. For native Next.js development,
+   `WEBUI_BASE_URL` must be the same origin used in the browser. After changing
+   `.env`, run `docker compose up -d`: it gives the new values to the web UI and
+   to the watcher, which needs them too. For native Next.js development,
    put these variables in `webui/.env.local` and also export them when starting
    the watcher, which does not load Next.js dotenv files.
 5. Under **Settings → Sync services**, select **Connect** for YouTube Music and

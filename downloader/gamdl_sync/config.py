@@ -363,9 +363,9 @@ def _from_json(base: Settings, data: dict[str, Any]) -> Settings:
             data["coverSize"], base.cover_size, minimum=64, maximum=10000, label="coverSize"
         )
     if has("truncate"):
-        values["truncate"] = _as_int(
-            data["truncate"], base.truncate or 0, minimum=20, maximum=255, label="truncate"
-        )
+        # 0 is another way to say "no limit", not a very short name.
+        limit = _as_int(data["truncate"], base.truncate or 0, maximum=255, label="truncate")
+        values["truncate"] = max(limit, 20) if limit > 0 else None
     if has("concurrency"):
         values["concurrency"] = _as_int(
             data["concurrency"], base.concurrency, minimum=1, maximum=8, label="concurrency"

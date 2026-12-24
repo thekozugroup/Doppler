@@ -24,7 +24,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from .gamdl_runner import gamdl_version, probe_capabilities
+from .gamdl_runner import GAMDL_REQUIREMENT, gamdl_version, probe_capabilities
 
 log = logging.getLogger(__name__)
 
@@ -161,12 +161,14 @@ class Updater:
             outcome.errors.append(
                 f"cannot update gamdl: {sys.prefix} is not writable by uid {os.getuid()}. "
                 "If you set PUID/PGID, recreate the container so the entrypoint can "
-                "adjust ownership, or set AUTO_UPDATE_GAMDL=false to stop trying."
+                "adjust ownership, or turn off Update gamdl automatically in Settings."
             )
             outcome.gamdl_after = previous
             return
         try:
-            result = self._pip("--upgrade", "gamdl")
+            # Held to the releases this project can drive. This also brings an
+            # image that was built with a newer one back.
+            result = self._pip("--upgrade", GAMDL_REQUIREMENT)
         except subprocess.TimeoutExpired:
             outcome.errors.append("gamdl upgrade timed out; keeping the installed version")
             outcome.gamdl_after = previous
@@ -183,21 +185,22 @@ class Updater:
             return
 
         # Verify the new build before trusting it. A gamdl that cannot report its
-        # own version or list its options will not download anything either.
-        current = gamdl_version()
+        # own version or lacks an option we need will not download anything.
         caps = probe_capabilities()
-        healthy = bool(current) and caps.has("--save-playlist")
-
-        if healthy:
-            outcome.gamdl_after = current
+        if caps.usable and caps.version:
+            outcome.gamdl_after = caps.version
             return
 
         outcome.errors.append(
-            f"gamdl {current or 'unknown'} failed its post-upgrade check; rolling back to {previous or 'previous'}"
+            f"the new gamdl cannot be used ({caps.problem or 'it does not tell its version'}); "
+            f"rolling back to {previous or 'the previous version'}"
         )
         if previous:
-            rollback = self._pip(f"gamdl=={previous}", "--force-reinstall")
-            outcome.gamdl_rolled_back = rollback.returncode == 0
+            try:
+                rollback = self._pip(f"gamdl=={previous}", "--force-reinstall")
+                outcome.gamdl_rolled_back = rollback.returncode == 0
+            except (OSError, subprocess.SubprocessError) as exc:
+                log.warning("the rollback did not finish: %s", exc)
             if not outcome.gamdl_rolled_back:
                 outcome.errors.append("rollback failed — the container may need rebuilding")
         outcome.gamdl_after = gamdl_version() or previous
@@ -318,6 +321,7 @@ def _binary_runs(path: Path) -> bool:
             )
         except (OSError, subprocess.SubprocessError):
             continue
-        if result.returncode == 0 or result.stdout or result.stderr:
+        # A binary for another system can print its complaint and exit with 127.
+        if result.returncode == 0:
             return True
     return False

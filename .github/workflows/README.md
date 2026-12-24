@@ -15,8 +15,8 @@ with the version, its `major.minor`, and `latest`, with build provenance and
 an SBOM attached to each image.
 
 **`gamdl-watch.yml`** — runs weekly (Monday 06:00 UTC) or on demand. Checks
-PyPI for the newest `gamdl` release against the version last recorded in
+PyPI for the newest `gamdl` release from 3.8 up to 4 against the version last recorded in
 `.github/gamdl-version.txt`; if it's newer, rebuilds the downloader image with
-that version as a smoke test and opens (or comments on) a single reused
+that version, checks that gamdl has every option a download needs, and opens (or comments on) a single reused
 tracking issue titled "gamdl update watch" — it never edits the Dockerfile's
 pinned version itself, that's a deliberate human step.

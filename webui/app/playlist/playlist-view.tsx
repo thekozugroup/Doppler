@@ -52,7 +52,14 @@ export function PlaylistHead({
     const before = document.title
     const mine = `${name} · Gamdl`
     document.title = mine
+    // The framework can write the general title of this page again after this,
+    // when the page is still arriving. Only that one is replaced.
+    const keep = new MutationObserver(() => {
+      if (document.title === 'Playlist · Gamdl') document.title = mine
+    })
+    keep.observe(document.head, { childList: true, subtree: true, characterData: true })
     return () => {
+      keep.disconnect()
       // Left alone if the next page has already set its own.
       if (document.title === mine) document.title = before
     }

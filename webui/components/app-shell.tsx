@@ -10,6 +10,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { playlistsWaiting, useBridge } from '@/hooks/use-bridge'
 import { useStatus } from '@/hooks/use-status'
 import { formatCount } from '@/lib/format'
+import { downloadsMatter } from '@/lib/readiness'
 import { cn } from '@/lib/utils'
 
 /*
@@ -95,7 +96,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
             </nav>
 
             <div className="ml-auto flex min-w-0 items-center gap-2">
-              <DownloaderStatus />
+              <DownloaderStatus syncs={bridge.snapshot?.pairs.length ?? 0} />
               <ThemeToggle />
             </div>
           </div>
@@ -182,7 +183,7 @@ function ReviewMark({ count, known }: { count: number; known: boolean }) {
  * "Is it working?" answered in the top bar on every screen, as a dot and a
  * word. It links to the page where the next question gets answered.
  */
-function DownloaderStatus() {
+function DownloaderStatus({ syncs }: { syncs: number }) {
   const { data, error, unreachable } = useStatus()
 
   let tone = ''
@@ -204,6 +205,9 @@ function DownloaderStatus() {
       tone = 'status-bad'
       label = 'Downloader offline'
       short = 'Offline'
+    } else if (!downloadsMatter(data.playlists.length, syncs)) {
+      label = 'No downloads'
+      short = 'No downloads'
     } else if (!data.cookies.exists || data.cookies.expired) {
       // Running, but nothing can be downloaded until the sign-in is replaced.
       tone = 'status-bad'

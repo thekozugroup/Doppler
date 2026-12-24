@@ -40,6 +40,7 @@ import {
   type Plan,
 } from '@/lib/bridge/types'
 import {
+  additionRows,
   entryStatus,
   mentionsReconnect,
   removalsByHand,
@@ -96,6 +97,26 @@ function trackItem(row: SongRow, index: number, pair: Pair, byHand: boolean): Tr
 const REMEMBERED = {
   listed: 'Your decision is remembered.',
   gone: 'Your decision is remembered, so the track is not listed again.',
+}
+
+/** The number of changes, as a link to them. It leaves with the last change, so it hands its focus to the status that takes its place. */
+function WaitingLink({ children }: { children: React.ReactNode }) {
+  const link = React.useRef<HTMLAnchorElement>(null)
+  React.useLayoutEffect(() => {
+    const mine = link.current
+    return () => {
+      if (!mine || document.activeElement !== mine) return
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return
+        document.getElementById('sync-status')?.focus({ preventScroll: true })
+      })
+    }
+  }, [])
+  return (
+    <a ref={link} href="#decisions" className="text-link">
+      {children}
+    </a>
+  )
 }
 
 const readComparison = (pairId: string) =>
@@ -261,6 +282,7 @@ export function PairDetail({
   const [removing, setRemoving] = React.useState(false)
   const [removeError, setRemoveError] = React.useState('')
 
+  const rowNames = additionRows(plan?.additions ?? [])
   const source = providerName(pair.source)
   const destination = providerName(otherProvider(pair.source))
   const missing = (['apple', 'youtube'] as const)
@@ -270,8 +292,11 @@ export function PairDetail({
   const ready = !missing
   const waiting = toReview(plan)
   // Read again every minute: changes that pass 30 minutes stop reading as ready to apply.
-  const status = entryStatus(entry, false, useNow())
+  const known = entryStatus(entry, false, useNow())
   const checking = busy === 'check'
+  // Until the first check has ended there is no other state to show.
+  const status =
+    checking && !pair.checkedAt ? { ...known, tone: 'status-busy', label: 'Checking…' } : known
   // Changes with every check, apply and decision. A request that was cut off
   // may still have done its work: once the sync has moved on, what is shown
   // of it says more than "was not applied", which would then be false.
@@ -406,7 +431,8 @@ export function PairDetail({
   const isNew = params.get('new') === '1'
   React.useEffect(() => {
     if (!isNew) return
-    router.replace(entry.href, { scroll: false })
+    // Not through the router, which would name the tab after the page again.
+    window.history.replaceState(null, '', entry.href)
     if (ready && !pair.checkedAt) void check()
     // Once, for the address this page was opened with.
   }, [isNew])
@@ -442,8 +468,9 @@ export function PairDetail({
           ? // The status line above already says the last check failed; this is when.
             `last tried ${formatRelativeInline(pair.checkedAt)}`
           : `checked ${formatRelativeInline(pair.checkedAt)}`
-      : 'not checked yet',
-  ]
+      : // The status line above says that it was not checked.
+        null,
+  ].filter(Boolean)
   // Decisions the sync remembers. They are undone in Sync options.
   const decisions = (pair.skipped?.length ?? 0) + (pair.accepted?.length ?? 0)
   const exceptions = [
@@ -635,14 +662,8 @@ export function PairDetail({
             <span className="truncate">({pair.destinationName})</span>
           ) : null}
         </p>
-        <p className={cn('status mt-2 flex w-fit', status.tone)}>
-          {waiting ? (
-            <a href="#decisions" className="text-link">
-              {status.label}
-            </a>
-          ) : (
-            status.label
-          )}
+        <p id="sync-status" tabIndex={-1} className={cn('status mt-2 flex w-fit', status.tone)}>
+          {waiting ? <WaitingLink>{status.label}</WaitingLink> : status.label}
         </p>
         <p className="pair-facts tnum">
           {facts.join(' · ')}
@@ -740,14 +761,14 @@ export function PairDetail({
               ),
             onChoose: (match, index, targetId) =>
               decide(
-                `choose:${index}`,
+                `choose:${rowNames[index]}`,
                 'resolve',
                 { sourceId: match.source.id, targetId, index },
                 'Your choice was not saved.',
               ),
             onAccept: (match, index) =>
               decide(
-                `accept:${index}`,
+                `accept:${rowNames[index]}`,
                 'accept',
                 { sourceId: match.source.id, index },
                 'The recording was not kept.',
@@ -755,7 +776,7 @@ export function PairDetail({
               ),
             onSkip: (match, index) =>
               decide(
-                `skip:${index}`,
+                `skip:${rowNames[index]}`,
                 'skip',
                 { sourceId: match.source.id, index },
                 'Your decision was not saved.',
@@ -780,7 +801,7 @@ export function PairDetail({
               ),
             onSearch: (match, index, query) =>
               decide(
-                `search:${index}`,
+                `search:${rowNames[index]}`,
                 'search',
                 { sourceId: match.source.id, index, query },
                 'The search did not finish.',

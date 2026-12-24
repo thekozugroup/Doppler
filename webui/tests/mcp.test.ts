@@ -162,6 +162,16 @@ test('sign-ins and the downloader are for the person to fix', () => {
   assert.deepEqual(kinds({ ...healthy, cookies: { ...healthy.cookies, daysUntilExpiry: 5 } }), [
     'download_signin_expiring/user',
   ])
+  // Someone who only syncs has no use for it.
+  const none = { ...healthy.cookies, exists: false }
+  assert.deepEqual(kinds({ ...healthy, playlists: [], cookies: none }), [])
+  assert.deepEqual(kinds({ ...healthy, playlists: [], pairs: [], cookies: none }), [
+    'download_signin_missing/user',
+  ])
+  const lastError = 'The installed gamdl cannot be used with this version.'
+  assert.deepEqual(kinds({ ...healthy, playlists: [playlist({ status: 'failed', lastError })] }), [
+    'download_failed/user',
+  ])
 })
 
 test('failures an agent can retry, and decisions it cannot make', () => {

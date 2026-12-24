@@ -4,11 +4,13 @@ import { test } from 'node:test'
 import { artworkUrl, firstArtwork } from '../lib/bridge/artwork.ts'
 import type { Comparison, Match, Pair, Plan, Track } from '../lib/bridge/types.ts'
 import {
+  additionRows,
   applyLabel,
   attentionCount,
   buildEntries,
   entryStatus,
   findEntry,
+  idleLabel,
   mentionsReconnect,
   optionsSummary,
   readyToApply,
@@ -18,6 +20,7 @@ import {
   waitingLabel,
 } from '../lib/entries.ts'
 import { countStates, songRows } from '../lib/lines.ts'
+import { downloadsMatter } from '../lib/readiness.ts'
 import { parseM3uTracks, type PlaylistView } from '../lib/store.ts'
 
 const playlist = (url: string, extra: Partial<PlaylistView> = {}): PlaylistView => ({
@@ -385,4 +388,36 @@ test('changes too old to apply are waiting, not ready', () => {
   assert.equal(waitingLabel(mixed, minutes(31)), '1 to decide · 1 waiting to apply')
   // The button still names what it would write once the playlists are checked again.
   assert.equal(applyLabel(old), 'Apply 1 addition and 1 removal')
+})
+
+test('the other additions keep their names when one leaves the list', () => {
+  const additions = ['a', 'b', 'a', 'c'].map((id) => ({ source: { id } }) as Match)
+  const before = additionRows(additions)
+  assert.equal(new Set(before).size, 4)
+  assert.deepEqual(additionRows(additions.slice(1)).slice(0, 1), [before[1]])
+  assert.equal(additionRows(additions.slice(1))[2], before[3])
+  // An id that holds the separator is not taken for another row.
+  assert.deepEqual(additionRows([{ source: { id: 'a#1' } }, ...additions] as Match[]).slice(0, 2), [
+    'a#1#0',
+    'a#0',
+  ])
+})
+
+test('a sign-in for downloads matters only to someone who downloads', () => {
+  assert.equal(downloadsMatter(1, 0), true)
+  assert.equal(downloadsMatter(1, 2), true)
+  assert.equal(downloadsMatter(0, 1), false)
+  // Nothing set up yet: it is the first step.
+  assert.equal(downloadsMatter(0, 0), true)
+})
+
+test('a download that was cut short is not said to be the first', () => {
+  const label = (extra: Partial<PlaylistView>) =>
+    entryStatus({ key: 'k', name: 'Mix', href: '', playlist: playlist('u', extra) } as never).label
+  assert.equal(label({ status: 'idle' }), 'Waiting for first download')
+  assert.equal(
+    label({ status: 'idle', lastDownloaded: '2026-01-01T00:00:00Z' }),
+    'Waiting for the next check',
+  )
+  assert.equal(idleLabel({ lastDownloaded: null }), 'Waiting for first download')
 })

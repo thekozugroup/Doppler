@@ -26,7 +26,7 @@ import {
   type Track,
   PLAN_MAX_AGE_MS,
 } from '@/lib/bridge/types'
-import { applyLabel, readyToApply, removalsByHand } from '@/lib/entries'
+import { additionRows, applyLabel, readyToApply, removalsByHand } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { useNow } from '../use-now'
 import { TrackText, VerdictNote } from './track'
@@ -186,22 +186,26 @@ const RowFailure = ({ text }: { text?: string }) =>
   ) : null
 
 /**
- * The row an action is named for. Row actions are named `kind:row`: the
- * position of an addition, or the id of a problem track.
+ * The row an action is named for. Row actions are named `kind:row`: the row of
+ * an addition (see `additionRows`), or the id of a problem track.
  */
-const ADDITION_ACTION = /^(?:choose|accept|skip|search):(\d+)$/
+const ADDITION_ACTION = /^(?:choose|accept|skip|search):(.+)$/
 const PROBLEM_ACTION = /^(?:find|keep|repair):(.+)$/
 
 function Addition({
   match,
   index,
+  row,
   service,
   busy,
   error,
   handlers,
 }: {
   match: Match
+  /** Its position in the list, which is what the server is told. */
   index: number
+  /** Its name in the list. Actions on it are named after it. */
+  row: string
   /** What the last action on this row failed with. */
   error?: string
   /** The service the recording is added to, which is the one searched. */
@@ -216,9 +220,9 @@ function Addition({
   // With more than one recording to pick from, the list shows the chosen one,
   // so it is not written out a second time above it.
   const choosable = match.candidates.length > (match.target ? 1 : 0)
-  const choosing = busy === `choose:${index}`
+  const choosing = busy === `choose:${row}`
   return (
-    <li className="review-row" data-row={`add:${match.source.id}:${index}`}>
+    <li className="review-row" data-row={`add:${row}`}>
       <div className="review-track">
         <Artwork src={match.source.artwork || match.target?.artwork} className="size-10" />
         <TrackText track={match.source} />
@@ -281,10 +285,10 @@ function Addition({
               size="sm"
               variant="secondary"
               busy={working}
-              pending={busy === `accept:${index}`}
+              pending={busy === `accept:${row}`}
               onClick={() => handlers.onAccept(match, index)}
             >
-              {busy === `accept:${index}` ? 'Keeping…' : 'Keep this recording'}
+              {busy === `accept:${row}` ? 'Keeping…' : 'Keep this recording'}
               <For title={match.source.title} />
             </Button>
           ) : null}
@@ -292,17 +296,17 @@ function Addition({
             size="sm"
             variant="ghost"
             busy={working}
-            pending={busy === `skip:${index}`}
+            pending={busy === `skip:${row}`}
             onClick={() => handlers.onSkip(match, index)}
           >
-            {busy === `skip:${index}` ? 'Saving…' : 'Never add'}
+            {busy === `skip:${row}` ? 'Saving…' : 'Never add'}
             <For title={match.source.title} />
           </Button>
           <RowSearch
             title={match.source.title}
             service={service}
             busy={working}
-            pending={busy === `search:${index}`}
+            pending={busy === `search:${row}`}
             onSearch={(query) => handlers.onSearch(match, index, query)}
           />
         </div>
@@ -647,10 +651,11 @@ export function Review({
   // buttons, and what Apply or Check now failed with in the bar that holds them.
   // Focus stays on the control and the page is not scrolled. Only a failure
   // whose control is gone is said at the top of this section.
-  const failedAddition = Number(error?.key.match(ADDITION_ACTION)?.[1] ?? -1)
+  const additions = additionRows(plan.additions)
+  const failedAddition = error?.key.match(ADDITION_ACTION)?.[1]
   const failedIssue = error?.key.match(PROBLEM_ACTION)?.[1]
   const atRow =
-    (failedAddition >= 0 && failedAddition < plan.additions.length) ||
+    (failedAddition !== undefined && additions.includes(failedAddition)) ||
     issues.some((issue) => issue.id === failedIssue)
   const topError = error && !atRow && !barError ? error.text : ''
   // The row an action was taken on: its name, its group and its place in that group.
@@ -784,9 +789,14 @@ export function Review({
       className="scroll-mt-20"
       id="decisions"
       onFocus={(event) => {
+        // The open list of recordings is drawn elsewhere in the page and has no
+        // row. The row it was opened from stays noted.
+        if (!root.current?.contains(event.target)) return
         focusedAt.current = { control: event.target, place: placeOf(event.target) }
       }}
-      onBlur={() => {
+      onBlur={(event) => {
+        const next = event.relatedTarget
+        if (next && !root.current?.contains(next) && next.closest('[role="listbox"]')) return
         focusedAt.current = null
       }}
     >
@@ -859,12 +869,13 @@ export function Review({
             <ul className="group-list">
               {plan.additions.map((match, index) => (
                 <Addition
-                  key={`${match.source.id}-${index}`}
+                  key={additions[index]}
+                  row={additions[index]}
                   match={match}
                   index={index}
                   service={destination}
                   busy={rowBusy}
-                  error={atRow && failedAddition === index ? error?.text : undefined}
+                  error={atRow && failedAddition === additions[index] ? error?.text : undefined}
                   handlers={handlers}
                 />
               ))}

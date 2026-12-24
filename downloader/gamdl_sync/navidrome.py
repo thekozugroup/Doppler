@@ -13,11 +13,11 @@ this module does nothing.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import logging
 import os
 import secrets
-import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
@@ -77,14 +77,22 @@ def trigger_scan(env: Mapping[str, str] | None = None, opener=urllib.request.url
     try:
         with opener(f"{base}/rest/startScan?{query}", timeout=_TIMEOUT) as response:
             body = json.loads(response.read().decode("utf-8", errors="replace"))
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (http.client.HTTPException, OSError, ValueError, RecursionError) as exc:
         # Deliberately not logging the URL: it carries the user name and token.
         log.warning("Navidrome rescan failed: %s", type(exc).__name__)
         return False
 
-    reply = body.get("subsonic-response", {}) if isinstance(body, dict) else {}
+    reply = body.get("subsonic-response") if isinstance(body, dict) else None
+    if not isinstance(reply, dict):
+        log.warning("Navidrome gave no usable answer to the rescan. Check NAVIDROME_URL.")
+        return False
     if reply.get("status") != "ok":
-        message = (reply.get("error") or {}).get("message", "unknown error")
+        error = reply.get("error")
+        message = str(error.get("message") or "") if isinstance(error, dict) else ""
+        # The other end's words. They must not carry the sign-in into the log.
+        for private in (token, salt, password):
+            message = message.replace(private, "…")
+        message = " ".join(message.split())[:200] or "unknown error"
         log.warning("Navidrome refused the rescan: %s", message)
         return False
     log.info("asked Navidrome to rescan the library")

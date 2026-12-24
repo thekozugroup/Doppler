@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .config import load_settings
-from .gamdl_runner import gamdl_version, probe_capabilities
+from .gamdl_runner import GAMDL_REQUIREMENT, probe_capabilities
 from .playlists import load_playlist_urls
 from .state import read_heartbeat
 
@@ -39,21 +39,14 @@ def run_doctor(paths: Paths) -> int:
     settings = load_settings(paths.settings)
     checks: list[Check] = []
 
-    version = gamdl_version()
-    checks.append(
-        Check(
-            "gamdl",
-            OK if version else FAIL,
-            f"version {version}" if version else "not installed — rebuild the image",
-        )
-    )
-
     caps = probe_capabilities()
     checks.append(
         Check(
-            "gamdl options",
-            OK if caps.has("--save-playlist") else FAIL,
-            f"{len(caps.flags)} options detected" if caps.flags else "could not run `gamdl --help`",
+            "gamdl",
+            OK if caps.usable else FAIL,
+            f"version {caps.version or 'unknown'}, {len(caps.flags)} options detected"
+            if caps.usable
+            else f"{caps.problem} — rebuild the image; it needs {GAMDL_REQUIREMENT}",
         )
     )
 
@@ -66,7 +59,7 @@ def run_doctor(paths: Paths) -> int:
                 OK if present else FAIL,
                 str(nm3u8dlre)
                 if present
-                else f"not executable at {nm3u8dlre} — set DOWNLOAD_MODE=ytdlp or rebuild",
+                else f"not executable at {nm3u8dlre} — in Settings, set Download engine to yt-dlp, or rebuild",
             )
         )
     checks.append(

@@ -9,8 +9,7 @@ docker compose exec gamdl-downloader gamdl-sync doctor
 Sample output:
 
 ```
- ✓  gamdl             version 5.0
- ✓  gamdl options     47 options detected
+ ✓  gamdl             version 3.9.1, 47 options detected
  ✓  N_m3u8DL-RE       /usr/local/bin/N_m3u8DL-RE
  ✓  ffmpeg            /usr/bin/ffmpeg
  ✗  cookies           no cookie file — upload cookies.txt in the web UI
@@ -19,9 +18,11 @@ Sample output:
  ✓  playlist folder   /data/music/playlists
  ✓  temp folder       /data/temp
  ✓  config            /config
+ ✓  daemon            last heartbeat 4s ago (state: sleeping)
 ```
 
-`✗` stops downloads. `!` is worth a look but is not fatal.
+`✗` stops downloads. `!` is worth a look but is not fatal. With `PUID` and `PGID`
+set, the check runs as that user, as the downloader does.
 
 ---
 
@@ -154,8 +155,8 @@ header is used.
 **The token sign-in form answers "This request came from another site" behind
 a reverse proxy.** The proxy replaces `Host` and sends no `X-Forwarded-Host`,
 and the browser sent no `Sec-Fetch-Site` header (browsers send it over HTTPS
-and on localhost). Do one of these, then restart the web UI if you changed
-`.env`: forward the original host (nginx: `proxy_set_header Host $host;`),
+and on localhost). Do one of these, then run `docker compose up -d` if you
+changed `.env`: forward the original host (nginx: `proxy_set_header Host $host;`),
 have the proxy send `X-Forwarded-Host`, or set `WEBUI_BASE_URL` to the address
 you open. The form makes no host check, so `WEBUI_ALLOWED_HOSTS` does not
 matter here.
@@ -180,9 +181,10 @@ If your network blocks the GitHub *API* (`api.github.com`), the default
 release directly and never calls the API. Only `NM3U8DLRE_VERSION=latest` needs
 the API.
 
-If `github.com` itself is blocked, no build-time setting helps: the release
-tarball has to come from somewhere. Fetch it on a machine that can reach GitHub,
-serve it from anywhere the build can see, and point the build at it:
+If `github.com` itself is blocked, there are two ways.
+
+**With a mirror.** Fetch the release on a machine that can reach GitHub, serve
+it from anywhere the build can see, and point the build at it:
 
 ```bash
 # On a machine with access
@@ -193,10 +195,13 @@ NM3U8DLRE_URL=http://your-mirror/N_m3u8DL-RE_v0.2.1_linux-x64_20240828.tar.gz \
   docker compose build gamdl-downloader
 ```
 
-`NM3U8DLRE_URL` overrides the download location entirely. Failing that, set
-**Settings → Audio → Download engine** to yt-dlp, or `DOWNLOAD_MODE=ytdlp` in
-`.env` if nothing has been saved under Settings yet. yt-dlp ships with gamdl, so
-the image needs no external binary at all, at some cost in download speed.
+`NM3U8DLRE_URL` replaces the download address, whatever the version is set to.
+
+**Without N_m3u8DL-RE.** Set `NM3U8DLRE_VERSION=none` in `.env`, then run
+`docker compose up -d --build`. Downloads then need the other engine, yt-dlp,
+which comes with gamdl and is slower: choose it under **Settings → Audio →
+Download engine**, or set `DOWNLOAD_MODE=ytdlp` in `.env` if nothing has been
+saved under Settings yet.
 
 **Builds fail with a TLS or certificate error.** A corporate proxy is
 intercepting the build. Configure Docker's build proxy settings rather than
@@ -227,15 +232,26 @@ do.
 
 ## Updates
 
+**PyPI has a newer gamdl than the container.** gamdl 4 replaced its command line
+and signs in with an Apple Account instead of `cookies.txt`. This project cannot
+use it yet, so images and updates stay on the newest 3.x release.
+
+**"The installed gamdl cannot be used with this version".** The image was built
+with gamdl 4 or later, or gamdl does not start. With **Update gamdl
+automatically** on, the downloader installs a release it can use at its next
+check. Otherwise run `docker compose up -d --build`, with `GAMDL_VERSION` in
+`.env` empty or set to a 3.x release. `gamdl-sync doctor` names the reason.
+
 **gamdl updated and now nothing works.** It should have rolled itself back — the
-updater runs `gamdl --version` and re-probes its options before accepting an
-upgrade. Check `config/.update-state.json` for `rolledBack: true` and the log
+updater accepts an upgrade only when `gamdl --version` and `gamdl --help` work and
+every option a download needs is there. Check `config/.update-state.json` for `rolledBack: true` and the log
 for the reason. To pin a known-good version:
 
 1. Turn off **Settings → Updates → Update gamdl automatically**. The setting
    wins over `AUTO_UPDATE_GAMDL` in `.env` once anything has been saved under
    Settings.
-2. Set the version in `.env`, for example `GAMDL_VERSION=5.0`.
+2. Set the version in `.env`, for example `GAMDL_VERSION=3.8.5`. It has to be a 3.x
+   release from 3.8 on.
 3. Run `docker compose up -d --build`.
 
 **I want to update immediately rather than waiting for the interval.**

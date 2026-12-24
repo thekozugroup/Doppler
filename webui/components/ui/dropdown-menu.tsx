@@ -30,6 +30,8 @@ function DropdownMenuContent({
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         sideOffset={sideOffset}
+        // Kept off the edge of a narrow screen.
+        collisionPadding={8}
         className={cn(
           'z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-44 overflow-y-auto p-1.5',
           // A menu is a dark panel in both themes.

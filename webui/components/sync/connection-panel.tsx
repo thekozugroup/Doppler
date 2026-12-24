@@ -225,8 +225,9 @@ export function ConnectionPanel({
               <p className="mt-1 text-muted-foreground">
                 Create a Google OAuth web client with the YouTube Data API enabled, then set{' '}
                 <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code> and{' '}
-                <code>WEBUI_BASE_URL</code> in <code>.env</code>, then restart the web UI container.
-                Full steps are in <code>docs/CROSS_PLATFORM_SYNC.md</code>.
+                <code>WEBUI_BASE_URL</code> in <code>.env</code> and run{' '}
+                <code>docker compose up -d</code>. Full steps are in{' '}
+                <code>docs/CROSS_PLATFORM_SYNC.md</code>.
               </p>
             </div>
           ) : null}
