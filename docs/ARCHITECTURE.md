@@ -32,7 +32,10 @@ features. It also meant "sync now" aborted whatever download was in flight.
 The containers already share `./config`. So:
 
 - **Sync now** writes `config/control/sync-now`. The daemon polls that directory
-  every second and deletes the file as it acts on it.
+  every second and deletes the file as it acts on it. The file names the
+  playlists to download, or none for all of them. A second request adds its
+  playlists to a file that has not been read yet. A request that arrives during
+  a cycle starts the next cycle as soon as that one ends.
 - **Logs** are read from `config/logs/downloader.log`, which the daemon writes
   through a rotating handler.
 - **Liveness** is `config/.downloader-heartbeat`, refreshed as the daemon works.
@@ -236,6 +239,7 @@ one operation lock.
 | `engine.ts` | Checks a synced playlist (reads both playlists, matches tracks, builds the plan of changes), records decisions, applies a plan. |
 | `providers.ts` | The Apple Music API and YouTube Data API clients: list, search, add, remove. Counts YouTube request units. |
 | `matching.ts` | Decides whether two tracks are the same recording. |
+| `options.ts` | Whether a change of sync options makes the plan out of date. |
 | `rules.ts`, `era.ts` | The library rules, and the built-in checks that apply them to a recording. |
 | `ai.ts` | The decision model: an optional OpenAI-compatible endpoint that applies the rules where the built-in checks cannot. |
 | `storage.ts` | State, credentials, rules, per-playlist memory and the request count, as files with mode 0600. The operation lock. |

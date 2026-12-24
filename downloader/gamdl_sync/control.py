@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,6 +32,10 @@ KNOWN_COMMANDS = (SYNC_NOW, RELOAD, CANCEL)
 
 # A command file larger than this is not something we wrote.
 _MAX_COMMAND_BYTES = 64 * 1024
+
+# A hidden file is one a writer has not renamed into place yet, or one taken by
+# a poll. Left this long, whoever made it has stopped.
+_HIDDEN_MAX_AGE_SECONDS = 60.0
 
 
 @dataclass(frozen=True)
@@ -80,10 +85,21 @@ class ControlChannel:
 
         for name in names:
             path = self.directory / name
+            if name.startswith("."):
+                self._drop_abandoned(path)
+                continue
             if name not in KNOWN_COMMANDS:
                 log.debug("ignoring unknown control file %s", name)
                 path.unlink(missing_ok=True)
                 continue
+            # Taken by renaming, so a request the web UI writes from here on is a
+            # new file and is not deleted with this one.
+            taken = self.directory / f".{name}.taken"
+            try:
+                path.replace(taken)
+            except OSError:
+                continue
+            path = taken
             payload: dict = {}
             try:
                 if path.stat().st_size <= _MAX_COMMAND_BYTES:
@@ -98,3 +114,10 @@ class ControlChannel:
             commands.append(Command(name=name, payload=payload))
 
         return commands
+
+    def _drop_abandoned(self, path: Path) -> None:
+        try:
+            if time.time() - path.stat().st_mtime > _HIDDEN_MAX_AGE_SECONDS:
+                path.unlink()
+        except OSError:
+            pass

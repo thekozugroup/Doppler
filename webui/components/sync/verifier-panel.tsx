@@ -29,8 +29,8 @@ import { action } from './api'
 
 /** What did not happen, for a failure that gives no reason of its own. */
 const WHAT = {
-  test: 'The test did not run.',
-  models: 'The models were not listed.',
+  test: 'The test did not finish.',
+  models: 'The models could not be listed.',
   save: 'The decision model was not saved.',
 }
 

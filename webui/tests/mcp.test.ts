@@ -765,6 +765,7 @@ test('search_service is not called read-only, since it spends allowance', () => 
   assert.equal(tool?.annotations.readOnlyHint, false)
   assert.doesNotMatch(tool?.description || '', /read-only/i)
   assert.match(tool?.description || '', /Changes nothing; spends search allowance/)
+  assert.match(tool?.description || '', /ids are not for decide/)
 })
 
 test('arguments that are a list are refused, arguments left out are none', async () => {

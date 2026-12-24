@@ -29,7 +29,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNow } from '@/components/use-now'
 import { refreshBridge } from '@/hooks/use-bridge'
-import { actionError, errorMessage, notKnown, outcomeUnknown } from '@/lib/api'
+import { ApiError, actionError, errorMessage, notKnown, outcomeUnknown } from '@/lib/api'
 import { releaseLine } from '@/lib/bridge/era'
 import { applyFailed } from '@/lib/bridge/outcome'
 import {
@@ -255,6 +255,8 @@ export function PairDetail({
   const noteText = React.useRef<HTMLParagraphElement>(null)
   // Set as an action on a listed track starts, for the effect that runs as it ends.
   const rowAction = React.useRef(false)
+  // Kept from the start of the action: the state is read before it ends.
+  const [pausing, setPausing] = React.useState(false)
   const [panel, setPanel] = React.useState<'options' | 'decisions' | 'remove' | null>(null)
   const [removing, setRemoving] = React.useState(false)
   const [removeError, setRemoveError] = React.useState('')
@@ -318,16 +320,21 @@ export function PairDetail({
     const sent = mark
     let failed = ''
     let unsure = false
+    let lost = false
     try {
       await fn()
     } catch (err) {
       failed = actionError(err, what)
       unsure = outcomeUnknown(err)
+      lost = unsure && err instanceof ApiError && err.status === 0
     } finally {
       const latest = await refreshBridge()
       // Whether the server did it cannot be told yet, but this page can be read.
       if (unsure && latest && notKnown(what) !== what)
         failed = `${notKnown(what)} If so, this page shows it in a moment. If not, try again.`
+      // A check or a search has its own sentence. The page was just read, so
+      // the web UI can be reached.
+      else if (lost && latest) failed = `${what} No answer came. Try again.`
       const now = latest?.pairs.find((item) => item.id === pair.id)
       // What is stored with the sync is shown under its name, next to the
       // button up there. It is said again only where the action was taken
@@ -361,8 +368,9 @@ export function PairDetail({
       'The check did not finish.',
       at,
     )
-  const toggle = () =>
-    run(
+  const toggle = () => {
+    setPausing(pair.enabled)
+    return run(
       'toggle',
       async () => {
         await action('toggle', { id: pair.id })
@@ -371,6 +379,7 @@ export function PairDetail({
       pair.enabled ? 'Hourly checks were not paused.' : 'Hourly checks were not resumed.',
       'head',
     )
+  }
   const decide = (
     key: string,
     name: string,
@@ -467,11 +476,10 @@ export function PairDetail({
   const applying = React.useRef<{ syncedAt?: string } | null>(null)
   const cutOff = lastFailure?.key === 'apply' ? lastFailure.unsure : undefined
   React.useEffect(() => {
-    // An apply of this page's own is reported by its answer, whatever became of the one before.
-    if (busy === 'apply') {
-      applying.current = null
-      return
-    }
+    // Until its answer is here. One that went through is reported by the
+    // answer. One that is refused can be so because an earlier one, whose
+    // answer was lost, had done the work: that is then said.
+    if (busy === 'apply') return
     if (plan?.state === 'applying' || cutOff === mark) {
       applying.current ??= { syncedAt: pair.syncedAt }
       return
@@ -665,7 +673,7 @@ export function PairDetail({
         {/* Always here, so the words are announced when they appear. */}
         <p role="status" className={busy === 'toggle' ? 'status status-busy mt-1.5' : 'sr-only'}>
           {busy === 'toggle'
-            ? pair.enabled
+            ? pausing
               ? 'Pausing hourly checks…'
               : 'Resuming hourly checks…'
             : ''}
@@ -722,6 +730,7 @@ export function PairDetail({
                   // Focus is given when the state has been read again (see
                   // the effect above): what is left decides where it goes.
                   applied.current = true
+                  applying.current = null
                   notifySuccess(
                     `Added ${formatCount(result.added, 'track')}, removed ${formatCount(result.removed, 'track')}.${pair.downloadUrl && result.added ? ` The new ${result.added === 1 ? 'track' : 'tracks'} will be downloaded.` : ''}`,
                   )
