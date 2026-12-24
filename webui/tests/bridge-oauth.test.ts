@@ -123,3 +123,47 @@ test('refresh preserves the refresh token and rejects malformed sessions without
   )
   assert.equal((await readCredentials()).youtube?.accessToken, 'expired')
 })
+
+test('a session is renewed a minute before it runs out, and not while it lasts longer', async () => {
+  let asked = 0
+  globalThis.fetch = async () => {
+    asked++
+    return Response.json({ access_token: 'renewed', expires_in: 3600 })
+  }
+  const session = (left: number) => ({
+    youtube: { accessToken: 'old', refreshToken: 'refresh', expiresAt: Date.now() + left },
+  })
+  await saveCredentials(session(90_000))
+  assert.equal((await refreshYoutube()).accessToken, 'old')
+  await saveCredentials(session(30_000))
+  assert.equal((await refreshYoutube()).accessToken, 'renewed')
+  assert.equal(asked, 1)
+})
+
+test('what a person does to the connection while Google renews it is not undone', async () => {
+  const apple = { developerToken: 'd', userToken: 'u', storefront: 'us' }
+  const old = { accessToken: 'old', refreshToken: 'first', expiresAt: 0 }
+  const during = async (change: () => Promise<void>) => {
+    globalThis.fetch = async () => {
+      await change()
+      return Response.json({ access_token: 'renewed', expires_in: 3600 })
+    }
+  }
+  // Disconnected: no token is saved again, and the search is refused.
+  await saveCredentials({ youtube: old })
+  await during(() => saveCredentials({}))
+  await assert.rejects(refreshYoutube(), /Connect YouTube Music first/)
+  assert.deepEqual(await readCredentials(), {})
+  // Signed in anew: the new session is used, and stays.
+  const anew = { accessToken: 'new', refreshToken: 'second', expiresAt: Date.now() + 3_600_000 }
+  await saveCredentials({ youtube: old })
+  await during(() => saveCredentials({ youtube: anew }))
+  assert.deepEqual(await refreshYoutube(), anew)
+  assert.deepEqual((await readCredentials()).youtube, anew)
+  // Apple Music connected meanwhile: both are kept.
+  await saveCredentials({ youtube: old })
+  await during(() => saveCredentials({ youtube: old, apple }))
+  await refreshYoutube()
+  const saved = await readCredentials()
+  assert.deepEqual([saved.apple, saved.youtube?.accessToken], [apple, 'renewed'])
+})

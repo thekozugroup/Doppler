@@ -520,13 +520,18 @@ export async function refreshYoutube(force = false): Promise<NonNullable<Credent
       'Google did not renew the YouTube Music session. Disconnect and reconnect YouTube Music.',
     )
   }
-  credentials.youtube = {
-    ...youtube,
+  // Read again: while Google answered, the person may have disconnected the
+  // service or signed in anew. What they did then is not undone.
+  const latest = await readCredentials()
+  if (!latest.youtube) throw new Error('Connect YouTube Music first.')
+  if (latest.youtube.refreshToken !== youtube.refreshToken) return latest.youtube
+  latest.youtube = {
+    ...latest.youtube,
     accessToken: token.access_token,
     expiresAt: Date.now() + token.expires_in * 1000,
   }
-  await saveCredentials(credentials)
-  return credentials.youtube
+  await saveCredentials(latest)
+  return latest.youtube
 }
 export class YoutubeProvider implements MusicProvider {
   /** `renew` fetches a new access token. Without it a refused token is an error at once. */

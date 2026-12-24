@@ -1168,7 +1168,10 @@ test('find_replacements returns the plan under a new plan_id, and the old one is
   assert.equal(read.plan_id, answer.plan_id)
   const stale = await callTool('find_replacements', { plan_id: 'plan', issue_id: 'i1' }, factory)
   assert.equal(stale.isError, true)
-  assert.match(stale.content[0].text, /out of date\. Call check_sync/)
+  assert.equal(
+    stale.content[0].text,
+    'This plan_id is no longer valid. Call get_decisions for the current one. Nothing was done.',
+  )
   const fresh = await callTool(
     'find_replacements',
     { plan_id: answer.plan_id, issue_id: 'i1', query: 'Song 1 Artist' },
@@ -1280,7 +1283,7 @@ test('sentences that name a control of the web UI are reworded for an agent', as
     ] as const)
       assert.equal(
         await errorOf(tool, { ...args, plan_id: 'gone', approved_by_user: true }),
-        'These changes are out of date. Call check_sync, then try again. Nothing was done.',
+        'This plan_id is no longer valid. Call get_decisions for the current one. Nothing was done.',
       )
     assert.equal(
       await errorOf('decide', { ...approved, decision: 'keep_entry', issue_id: 'gone' }),
@@ -3038,4 +3041,70 @@ test('decide refuses changes that no longer wait in the words apply_changes has 
     )
   })
   await saveState({ pairs: [], plans: [], events: [] })
+})
+
+test('only a search that was refused for the lock gives its place in the hour back', async () => {
+  const { searchTimes } = await import('../lib/mcp/tools.ts')
+  const { locked } = await import('../lib/bridge/storage.ts')
+  searchTimes.length = 0
+  const lists = { yt1: [song('1')] }
+  const args = { service: 'youtube_music', query: 'Song' }
+  await locked(async () => {
+    const result = await callTool('search_service', args, services(lists).factory)
+    assert.match(
+      result.content[0].text,
+      /still running\. Try again in a moment\. Nothing was done\./,
+    )
+  })
+  assert.equal(searchTimes.length, 0)
+  // The service was asked and failed: that search was made.
+  const result = await callTool('search_service', args, async (provider) => ({
+    ...(await services(lists).factory(provider)),
+    searchText: async () => {
+      throw new Error('YouTube Music could not be reached.')
+    },
+  }))
+  assert.equal(result.isError, true)
+  assert.equal(searchTimes.length, 1)
+  searchTimes.length = 0
+})
+
+test('the search tools refuse a plan that no longer waits in the words decide has for it', async () => {
+  const { searchTimes } = await import('../lib/mcp/tools.ts')
+  searchTimes.length = 0
+  const lists = { 'p.1': [song('1')], yt1: [{ id: 'old', title: 'Other', artist: 'Someone' }] }
+  for (const [state, said] of [
+    ['applied', 'These changes were already applied. Call check_sync to see what is new.'],
+    ['failed', 'These changes are out of date. Call check_sync.'],
+  ] as const) {
+    await saveState({ pairs: [pair()], plans: [{ ...withProblem(lists), state }], events: [] })
+    const { factory, made } = services(lists)
+    for (const [name, args] of [
+      ['find_replacements', { issue_id: 'i1' }],
+      ['search_recordings', { source_id: '1' }],
+    ] as const) {
+      const result = await callTool(name, { plan_id: 'plan', ...args }, factory)
+      assert.equal(result.isError, true)
+      assert.equal(result.content[0].text, `${said} Nothing was done.`, `${name} ${state}`)
+    }
+    assert.deepEqual(made, [])
+  }
+  assert.equal(searchTimes.length, 0)
+})
+
+test('the page lists changes while some are left, and none once all were written', async () => {
+  const { reviewShown } = await import('../lib/entries.ts')
+  const none = {
+    ...withProblem({ 'p.1': [song('1')], yt1: [song('1')] }),
+    issues: [],
+    additions: [],
+    removals: [],
+  }
+  const some = { ...none, additions: [{ source: song('2'), candidates: [] }] }
+  assert.equal(reviewShown(undefined), false)
+  assert.equal(reviewShown(none), false)
+  assert.equal(reviewShown(some), true)
+  assert.equal(reviewShown({ ...none, state: 'applied' }), false)
+  assert.equal(reviewShown({ ...some, state: 'applying' }), true)
+  assert.equal(reviewShown({ ...some, state: 'failed' }), true)
 })

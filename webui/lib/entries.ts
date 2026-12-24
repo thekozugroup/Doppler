@@ -84,6 +84,16 @@ export const toDecide = (plan?: Plan) =>
 export const removalsByHand = (plan?: Plan) =>
   Boolean(plan?.state === 'pending' && plan.blocked && plan.removals.length)
 
+/**
+ * Whether the playlist page has changes to show. A check whose changes were
+ * all written has none left: the engine marks it applied only when nothing
+ * was held back and no problem track waits.
+ */
+export function reviewShown(plan?: Plan): boolean {
+  if (!plan || plan.state === 'applied') return false
+  return plan.state !== 'pending' || toReview(plan) > 0
+}
+
 /** What Apply would write: additions with a recording nothing is in doubt about, and removals the service can make. */
 export function readyToApply(plan?: Plan): { additions: number; removals: number } {
   if (plan?.state !== 'pending') return { additions: 0, removals: 0 }

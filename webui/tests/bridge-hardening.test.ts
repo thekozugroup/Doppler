@@ -84,7 +84,7 @@ class Fake implements MusicProvider {
     this.searches.push(source.id)
     return this.catalog.filter((item) => normalize(item.title) === normalize(source.title))
   }
-  async searchText() {
+  async searchText(): Promise<Track[]> {
     return []
   }
   async add(_id: string, target: Track, position?: number) {
@@ -2931,4 +2931,53 @@ test('recordings a person searched for by words stay listed after a check, as th
   plan = await engine.previewPair(pair.id, factory)
   const flagged = plan.issues!.find((item) => item.side === 'destination')!
   assert.deepEqual([ids(flagged.candidates), flagged.suggestedId], [['w1', 'o1'], undefined])
+})
+
+// --- Round 15: a playlist that changed since the check is not written to ----------
+
+test('Apply writes nothing when either playlist changed since the check', async () => {
+  for (const changed of ['source', 'destination'] as const) {
+    await save()
+    const source = new Fake([track('a', 'Alpha')])
+    const destination = new Fake([track('y', 'Old', { entryId: 'e1' })], [track('ya', 'Alpha')])
+    const factory = factoryFor(source, destination)
+    const plan = await engine.previewPair(pair.id, factory)
+    assert.deepEqual([plan.additions.length, plan.removals.length], [1, 1])
+    const side = changed === 'source' ? source : destination
+    side.records.push(track('new', 'Added Meanwhile', { entryId: 'e9' }))
+    await assert.rejects(
+      engine.applyPlan(plan.id, factory),
+      /A playlist has changed since the last check/,
+      changed,
+    )
+    assert.deepEqual([destination.added, destination.removed], [[], []], changed)
+    assert.equal((await readState()).plans[0].state, 'failed', changed)
+  }
+})
+
+test('a replacement writes nothing when its playlist changed since the check', async () => {
+  const source = new Fake([track('a', 'Alpha')])
+  const destination = new Fake(
+    [track('ya', 'Alpha', { entryId: 'e1', unavailable: true })],
+    [track('yb', 'Alpha')],
+  )
+  destination.searchText = async () => destination.catalog
+  const factory = factoryFor(source, destination)
+  let plan = await engine.previewPair(pair.id, factory)
+  const issue = plan.issues![0].id
+  plan = await engine.findReplacements(plan.id, issue, factory, 'Alpha')
+  destination.records.unshift(track('new', 'Added Meanwhile', { entryId: 'e9' }))
+  await assert.rejects(engine.repairIssue(plan.id, issue, 'yb', factory), /changed/)
+  assert.deepEqual([destination.added, destination.removed], [[], []])
+})
+
+test('a state file that cannot be read is an error, and is not replaced', async () => {
+  const file = path.join(bridge, 'state.json')
+  await fs.writeFile(file, '{"pairs": [')
+  await assert.rejects(readState(), /The saved state\.json is invalid/)
+  await assert.rejects(
+    engine.previewPair(pair.id, factoryFor(new Fake([]), new Fake([]))),
+    /invalid/,
+  )
+  assert.equal(await fs.readFile(file, 'utf8'), '{"pairs": [')
 })

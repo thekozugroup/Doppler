@@ -4,6 +4,38 @@
 
 ### Changed
 
+- **Review page, round 15.**
+  - What **Apply** or **Check now** at the bottom of the changes failed with is
+    always shown under that button. Before, a failure stored with the sync,
+    which is every failed write, was shown only under the playlist name, out
+    of view.
+  - The button says "Applying…" for as long as changes are being applied, also
+    when that takes longer than the page's own refresh.
+  - "N remembered decisions" opens Sync options at the option that forgets
+    them, with focus on it. After saving, focus goes to the page content.
+  - The line under "Changes and decisions" now reads "Keep this recording,
+    Never add and Stop listing this are remembered. To be asked again, forget
+    them all in Sync options." It is not shown when only removals are listed.
+  - The error shown while Apply is tried again has full text contrast.
+- **Checks, rules and agents, round 15.**
+  - After **Apply** has written every change, the page shows "In sync" and the
+    track list. Before, it also said that the changes were out of date until
+    the next check.
+  - When a track shares its entry with another track and that entry is
+    replaced, the replacement now holds for both, also when the sharing track
+    is listed twice. Since round 14 the recording that had been replaced could
+    be added again in that case.
+  - "Live recording" also reads the Spanish, Portuguese, Italian and French
+    notes: "En Vivo", "En Directo", "En Concierto", "Ao Vivo", "Dal Vivo",
+    "En Concert" and "En Direct". A sync that adds such recordings lists them
+    to decide.
+  - Disconnecting YouTube Music while its session is being renewed stays
+    disconnected. Before, the renewed session could be saved again.
+  - An agent that uses a `plan_id` from before the last decision, search or
+    check is told "This plan_id is no longer valid. Call get_decisions for the
+    current one." Before, it was sent to `check_sync`, which reads both
+    playlists again. `find_replacements` and `search_recordings` answer for a
+    plan that no longer waits in the words of `decide`.
 - **Review page, round 14.**
   - Under "Changes and decisions" one line is always shown: "Keep this
     recording, Never add and Stop listing this are remembered. To undo one
@@ -46,7 +78,9 @@
     decisions" says how to undo them. (Since then the line is always shown;
     see round 14.)
   - An **Apply** that fails shows its error in the bar that holds the
-    button (under it since round 14). Focus stays on the button and the page is not scrolled. Before,
+    button (under it since round 14). Focus stays on the button.
+    The page is scrolled only when the error would be covered, and then only
+    far enough to show it. Before,
     the page jumped to the top of "Changes and decisions" and left the
     button off screen.
   - After the last row of a group is removed, focus goes to the heading of
@@ -68,7 +102,8 @@
   - **Keep this recording** covers every track that has that recording.
   - While changes are being applied, the playlist's card reads "Applying
     changes…", and `get_decisions` and `apply_changes` answer "These changes
-    are being applied now. Try again in a moment." Other tools that need the
+    are being applied now. Try again in a moment." (Since round 14 `decide`
+    gives this answer too.) Other tools that need the
     playlists answer "Another check or change is still running. Try again in
     a moment." Tracks to decide that were checked more
     than 30 minutes ago say that a new check comes first.
@@ -84,7 +119,7 @@
     only when the control that takes focus next is not fully in view, and
     then only far enough to clear the top bar and the tab bar. Before, the
     page scrolled to the report and back after every decision.
-  - What a row action reported ("Track replaced.", or the reminder below) is
+  - What a row action reported ("Track replaced.") is
     still shown under the playlist header. It is announced once, by the
     status region, and can be out of view: the row leaving the list is what
     is seen. The page scrolls to the report only when the report takes focus
@@ -835,7 +870,9 @@
 - A notification no longer stays on top of a dialog that opens after it. An
   error comes back when the dialog closes. Escape puts notifications away.
 - Notifications sit in the corner on wide screens and clear of the content in
-  short windows. Their second line is readable in the dark theme.
+  short windows. Their second line is readable in the dark theme. (Since
+  round 14, on a screen less than 700 pixels high or 360 wide, they are
+  shown under the top bar.)
 - A long decision model name is cut short instead of running over "Edit".
 - The original-release verdict colours only its icon, like every other status.
 - A removed playlist no longer reappears for a moment while it is being removed.

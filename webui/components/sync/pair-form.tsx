@@ -88,6 +88,7 @@ export function PairForm({
   waiting = 0,
   verifierOn,
   held,
+  toForget,
   onClose,
   onSaved,
 }: {
@@ -97,6 +98,8 @@ export function PairForm({
   verifierOn: boolean
   /** An action is running on the page. The server does one thing at a time, so this form waits for it. */
   held: boolean
+  /** Opened to forget the remembered decisions: that option is shown and has focus. */
+  toForget?: boolean
   onClose(): void
   /** `createdId` is set when a new sync was made, so its first check can start. `cleared` says the save discarded the changes that were waiting. */
   onSaved(notice: string, createdId?: string, cleared?: boolean): void
@@ -121,6 +124,7 @@ export function PairForm({
   const [unchosen, setUnchosen] = React.useState<{ source?: boolean; destination?: boolean }>({})
   // Forget the tracks skipped or kept as they are, when the options are saved.
   const [forget, setForget] = React.useState(false)
+  const switches = React.useRef<HTMLDivElement>(null)
   const load = React.useCallback(async () => {
     setLoading(true)
     // "Choose the playlist" was about the lists as they were; these are new.
@@ -297,7 +301,7 @@ export function PairForm({
           </Choice>
         ) : null}
       </fieldset>
-      <div className="option-list">
+      <div className="option-list" ref={switches}>
         <SettingSwitch
           label="Check against the library rules"
           description={`A recording flagged by your rules is not added until you decide. ${
@@ -340,7 +344,16 @@ export function PairForm({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent busy={busy} className="sm:max-w-xl">
+      <DialogContent
+        busy={busy}
+        // The last of the switches. With nothing left to forget it is not there.
+        openFocus={
+          toForget && kept > 0
+            ? () => [...(switches.current?.querySelectorAll('button') || [])].pop() ?? null
+            : undefined
+        }
+        className="sm:max-w-xl"
+      >
         <DialogHeader>
           <DialogTitle>{pair ? `Options for “${pair.name}”` : 'Sync two playlists'}</DialogTitle>
           <DialogDescription>

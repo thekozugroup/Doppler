@@ -147,3 +147,27 @@ test('OAuth uses PKCE and rejects a different state before requesting tokens', a
   delete process.env.GOOGLE_CLIENT_SECRET
   delete process.env.WEBUI_BASE_URL
 })
+
+test('an Apple playlist with an entry that has no id is refused, not read without it', async () => {
+  globalThis.fetch = async () =>
+    Response.json({ data: [{ id: 'i.1', attributes: { name: 'One' } }, { attributes: {} }] })
+  const provider = new AppleProvider({
+    developerToken: 'developer',
+    userToken: 'user',
+    storefront: 'us',
+  })
+  await assert.rejects(provider.tracks('p.1'), /incomplete playlist/)
+})
+
+test('a track is added to a YouTube playlist at the place asked for', async () => {
+  const sent: unknown[] = []
+  globalThis.fetch = async (_input, init) => {
+    sent.push(JSON.parse(String(init?.body)).snippet.position)
+    return Response.json({ id: 'entry' })
+  }
+  const provider = new YoutubeProvider('access')
+  const track = { id: 'video', title: 'One', artist: 'Artist' }
+  await provider.add('playlist', track, 0)
+  await provider.add('playlist', track)
+  assert.deepEqual(sent, [0, undefined])
+})
