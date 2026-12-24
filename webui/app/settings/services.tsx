@@ -19,7 +19,7 @@ import { providerName, type Provider } from '@/lib/bridge/types'
 import { restoreLostFocus } from '@/lib/focus'
 import { formatCount } from '@/lib/format'
 import { notifyError, notifySuccess } from '@/lib/notify'
-import { downloadsMatter } from '@/lib/readiness'
+import { downloadsNeeded } from '@/lib/readiness'
 import { cn } from '@/lib/utils'
 
 /** Why connecting YouTube Music did not finish, by the code the sign-in callback sends. */
@@ -92,8 +92,8 @@ function SignOutRow() {
 /** Whether the downloader is working and signed in. */
 export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
   const { data, error, unreachable } = useStatus()
-  const { snapshot } = useBridge()
-  const needed = downloadsMatter(data?.playlists.length ?? 0, snapshot?.pairs.length ?? 0)
+  const bridge = useBridge()
+  const needed = downloadsNeeded(data?.playlists.length ?? 0, bridge)
   const running = data?.summary.running ?? 0
   return (
     <SettingGroup title="Status">
@@ -140,7 +140,9 @@ export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
                 !data.cookies.exists
                   ? needed
                     ? 'Required'
-                    : 'Not set up · only needed for downloads'
+                    : needed === false
+                      ? 'Not set up · only needed for downloads'
+                      : 'Not set up'
                   : data.cookies.expired
                     ? 'Expired'
                     : 'Signed in'
@@ -148,7 +150,11 @@ export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
             >
               <Button
                 asChild
-                variant={data.cookies.exists && !data.cookies.expired ? 'ghost' : 'secondary'}
+                variant={
+                  (data.cookies.exists && !data.cookies.expired) || needed === false
+                    ? 'ghost'
+                    : 'secondary'
+                }
                 size="sm"
               >
                 <Link

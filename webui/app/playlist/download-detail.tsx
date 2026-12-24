@@ -45,6 +45,9 @@ const STATUS = {
   failed: { label: 'Last download failed', tone: 'status-bad' },
 } as const
 
+/** Tracks that failed here, for the reason that is given below it. They are tried again. */
+const TRACKS_FAILED = { label: 'Downloaded, some tracks failed', tone: 'status-warn' } as const
+
 /** A download the downloader was running when it stopped answering. */
 const INTERRUPTED = { label: 'Download interrupted', tone: '' } as const
 
@@ -84,7 +87,9 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
       ? INTERRUPTED
       : playlist.status === 'idle'
         ? { label: idleLabel(playlist), tone: '' }
-        : STATUS[playlist.status]
+        : playlist.status === 'partial' && playlist.lastError
+          ? TRACKS_FAILED
+          : STATUS[playlist.status]
   const progress = playlist.progress
   const showProgress = downloading && progress && progress.total > 0
   const missing = playlist.missingCount ?? 0
@@ -93,11 +98,13 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
     : false
   const facts = showProgress
     ? [`${progress.current} of ${progress.total}`]
-    : [
-        playlist.songCount ? formatCount(playlist.songCount, 'track') : '',
-        missing > 0 ? `${missing} not available from Apple` : '',
-        playlist.lastDownloaded ? `checked ${formatRelativeInline(playlist.lastDownloaded)}` : '',
-      ].filter(Boolean)
+    : downloading && progress?.current
+      ? [`Track ${progress.current}`]
+      : [
+          playlist.songCount ? formatCount(playlist.songCount, 'track') : '',
+          missing > 0 ? `${missing} not available from Apple` : '',
+          playlist.lastDownloaded ? `checked ${formatRelativeInline(playlist.lastDownloaded)}` : '',
+        ].filter(Boolean)
   return (
     <>
       <p className={cn('status flex w-fit', status.tone)}>{status.label}</p>

@@ -17,12 +17,19 @@ export interface Entry {
   pair?: Pair
   plan?: Plan
   playlist?: PlaylistView
+  /** A check of the sync is running, started here or anywhere else. */
+  checking?: boolean
 }
 
 const pairHref = (id: string) => `/playlist?pair=${encodeURIComponent(id)}`
 const urlHref = (url: string) => `/playlist?url=${encodeURIComponent(url)}`
 
-export function buildEntries(playlists: PlaylistView[], pairs: Pair[], plans: Plan[]): Entry[] {
+export function buildEntries(
+  playlists: PlaylistView[],
+  pairs: Pair[],
+  plans: Plan[],
+  checking?: string,
+): Entry[] {
   const byKey = new Map(playlists.map((playlist) => [canonicalKey(playlist.url), playlist]))
   const joined = new Set<string>()
   const entries: Entry[] = pairs.map((pair) => {
@@ -37,6 +44,7 @@ export function buildEntries(playlists: PlaylistView[], pairs: Pair[], plans: Pl
       pair,
       plan: plans.find((plan) => plan.pairId === pair.id),
       playlist,
+      ...(checking === pair.id ? { checking: true } : {}),
     }
   })
   for (const playlist of playlists) {
@@ -173,6 +181,14 @@ export interface EntryStatus {
 export const idleLabel = (playlist: { lastDownloaded: string | null }) =>
   playlist.lastDownloaded ? 'Waiting for the next check' : 'Waiting for first download'
 
+/** Which track is being downloaded. How many there are is not known in the first download. */
+const downloadingLabel = ({ progress }: PlaylistView) =>
+  progress?.total
+    ? `Downloading ${progress.current} of ${progress.total}`
+    : progress?.current
+      ? `Downloading track ${progress.current}`
+      : 'Downloading'
+
 /** One status for an entry: the most pressing thing about its sync and its download. */
 export function entryStatus(
   entry: Entry,
@@ -199,11 +215,15 @@ export function entryStatus(
         { tone: '', label: 'Download interrupted', attention: false }
       : {
           tone: 'status-busy',
-          label: playlist.progress?.total
-            ? `Downloading ${playlist.progress.current} of ${playlist.progress.total}`
-            : 'Downloading',
+          label: downloadingLabel(playlist),
           attention: false,
         }
+  // What the last check found is about to be replaced. What waits for the
+  // person, and what went wrong, is said above and stays until then.
+  if (pair && entry.checking) return { tone: 'status-busy', label: 'Checking…', attention: false }
+  // Said before what is only a gap at Apple: these can be got another time.
+  if (playlist?.status === 'partial' && playlist.lastError)
+    return { tone: 'status-warn', label: 'Some tracks failed', attention: true }
   // The last check was made under other rules or options, so it no longer
   // says "in sync". Said before a download that lacks tracks: that stays so,
   // and this is over with the next check.

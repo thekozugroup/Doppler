@@ -28,7 +28,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNow } from '@/components/use-now'
-import { refreshBridge } from '@/hooks/use-bridge'
+import { checkStarted, refreshBridge } from '@/hooks/use-bridge'
 import { ApiError, actionError, errorMessage, notKnown, outcomeUnknown } from '@/lib/api'
 import { releaseLine } from '@/lib/bridge/era'
 import { applyFailed } from '@/lib/bridge/outcome'
@@ -292,11 +292,13 @@ export function PairDetail({
   const ready = !missing
   const waiting = toReview(plan)
   // Read again every minute: changes that pass 30 minutes stop reading as ready to apply.
-  const known = entryStatus(entry, false, useNow())
-  const checking = busy === 'check'
-  // Until the first check has ended there is no other state to show.
-  const status =
-    checking && !pair.checkedAt ? { ...known, tone: 'status-busy', label: 'Checking…' } : known
+  // A check can also have been started before this page was opened, by an agent
+  // or by the hourly watcher. The server then refuses everything else, as it
+  // does for one started here.
+  const checking = busy === 'check' || Boolean(entry.checking)
+  const elsewhere = checking && !busy
+  const working = Boolean(busy) || elsewhere
+  const status = entryStatus({ ...entry, checking }, false, useNow())
   // Changes with every check, apply and decision. A request that was cut off
   // may still have done its work: once the sync has moved on, what is shown
   // of it says more than "was not applied", which would then be false.
@@ -384,6 +386,7 @@ export function PairDetail({
     run(
       'check',
       async () => {
+        checkStarted(pair.id)
         const result = await action<Plan>('preview', { id: pair.id })
         const found = waitingLabel(result)
         notifySuccess(
@@ -624,7 +627,7 @@ export function PairDetail({
               id="check-now"
               variant="secondary"
               // Held while changes are being applied, by this page or by an hourly check.
-              busy={Boolean(busy) || !ready || plan?.state === 'applying'}
+              busy={working || !ready || plan?.state === 'applying'}
               pending={checking}
               aria-describedby={ready ? undefined : 'reconnect-note'}
               onClick={() => void check()}
@@ -642,7 +645,7 @@ export function PairDetail({
                 <DropdownMenuItem onSelect={() => setPanel('options')}>
                   Sync options
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled={Boolean(busy)} onSelect={() => void toggle()}>
+                <DropdownMenuItem disabled={working} onSelect={() => void toggle()}>
                   {pair.enabled ? 'Pause hourly checks' : 'Resume hourly checks'}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
@@ -739,6 +742,7 @@ export function PairDetail({
           land={land}
           reconnect={missing}
           busy={busy}
+          elsewhere={elsewhere}
           handlers={{
             onCheck: () => void check('review').then(showCheckFailure),
             onApply: () =>
@@ -897,7 +901,7 @@ export function PairDetail({
           toForget={panel === 'decisions'}
           pair={pair}
           verifierOn={snapshot.ai.enabled}
-          held={Boolean(busy)}
+          held={working}
           onClose={closePanel}
           // Saving an option that the changes were worked out under discards
           // the changes that were waiting. The dialog says so beforehand.
@@ -936,7 +940,7 @@ export function PairDetail({
               </p>
             ) : null}
             <DialogFooter>
-              {busy ? (
+              {working ? (
                 <p id="remove-held" className="track-meta">
                   Another action is running. Remove the sync when it finishes.
                 </p>
@@ -947,8 +951,8 @@ export function PairDetail({
               <Button
                 variant="destructive"
                 pending={removing}
-                busy={Boolean(busy)}
-                aria-describedby={busy ? 'remove-held' : undefined}
+                busy={working}
+                aria-describedby={working ? 'remove-held' : undefined}
                 onClick={() => void remove()}
               >
                 {removing ? 'Removing…' : 'Remove sync'}

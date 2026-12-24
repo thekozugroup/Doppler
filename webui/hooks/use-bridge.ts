@@ -14,11 +14,14 @@ import type { PlaylistView } from '@/lib/store'
  * starts the loop and the last one stops it.
  *
  * With only the navigation subscribed it reads once a minute. While the
- * page that shows the state is open it reads every 15 seconds.
+ * page that shows the state is open it reads every 15 seconds, and every 3
+ * while a check runs.
  */
 
 const PAGE_MS = 15_000
 const BACKGROUND_MS = 60_000
+// While a playlist is being checked, so its end is shown soon.
+const CHECKING_MS = 3_000
 
 interface BridgeStore {
   snapshot: Snapshot | null
@@ -74,6 +77,18 @@ async function readNow(): Promise<Snapshot | null> {
 export const refreshBridge = () => readNow()
 
 /**
+ * Shows at once that this sync is being checked, before a read says so. The
+ * page that started the check can be left while it runs.
+ */
+export function checkStarted(id: string) {
+  if (!state.snapshot) return
+  // The next answer is taken in whatever it says.
+  lastText = ''
+  set({ ...state, snapshot: { ...state.snapshot, checking: id } })
+  schedule()
+}
+
+/**
  * A read made by the loop or by a page that opens. One is on its way at a
  * time: a second call joins it, so two subscribers that mount together, or a
  * tab shown again while the timer's read is out, ask once.
@@ -89,7 +104,7 @@ function firstRead() {
 function schedule() {
   clearTimeout(timer)
   if (listeners.size === 0) return
-  const period = watchers > 0 ? PAGE_MS : BACKGROUND_MS
+  const period = watchers === 0 ? BACKGROUND_MS : state.snapshot?.checking ? CHECKING_MS : PAGE_MS
   timer = setTimeout(
     async () => {
       // While the tab is hidden the loop stops. onVisible starts it again.

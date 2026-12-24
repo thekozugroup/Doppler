@@ -23,6 +23,7 @@ import {
   readRules,
   readState,
   saveRules,
+  runningCheck,
 } from '../bridge/storage.ts'
 import {
   additionReady,
@@ -907,19 +908,30 @@ export function listStatus(entry: Entry, downloaderOffline: boolean): string {
 
 async function overview() {
   const settings = await readSettings()
-  const [playlists, beat, cookies, state, credentials, ai] = await Promise.all([
+  const [playlists, beat, cookies, state, credentials, ai, checking] = await Promise.all([
     buildPlaylistViews(settings.playlistM3uDir),
     readHeartbeat(),
     readCookieStatus(),
     readStateSettled(),
     readCredentials(),
     readAi(),
+    runningCheck(),
   ])
   const connections = {
     apple: Boolean(credentials.apple),
     youtube: Boolean(credentials.youtube),
   }
-  return { settings, playlists, beat, cookies, state, connections, ai, alive: heartbeatAlive(beat) }
+  return {
+    settings,
+    playlists,
+    beat,
+    cookies,
+    state,
+    checking,
+    connections,
+    ai,
+    alive: heartbeatAlive(beat),
+  }
 }
 
 async function pairAndPlan(pairId: string) {
@@ -1070,20 +1082,22 @@ export async function callTool(
       case 'list_playlists': {
         const o = await overview()
         return text({
-          playlists: buildEntries(o.playlists, o.state.pairs, o.state.plans).map((entry) => ({
-            name: entry.name,
-            pair_id: entry.pair?.id,
-            url: entry.playlist?.url,
-            synced: entry.pair
-              ? `${providerName(entry.pair.source)} to ${providerName(otherProvider(entry.pair.source))}`
-              : null,
-            downloaded: Boolean(entry.playlist),
-            tracks: entry.pair?.trackCount ?? entry.playlist?.songCount ?? null,
-            // The same words get_status uses for the same plan.
-            status: listStatus(entry, !o.alive),
-            needs_attention: entryStatus(entry, !o.alive).attention,
-            last_checked: entry.pair?.checkedAt ?? entry.playlist?.lastDownloaded ?? null,
-          })),
+          playlists: buildEntries(o.playlists, o.state.pairs, o.state.plans, o.checking).map(
+            (entry) => ({
+              name: entry.name,
+              pair_id: entry.pair?.id,
+              url: entry.playlist?.url,
+              synced: entry.pair
+                ? `${providerName(entry.pair.source)} to ${providerName(otherProvider(entry.pair.source))}`
+                : null,
+              downloaded: Boolean(entry.playlist),
+              tracks: entry.pair?.trackCount ?? entry.playlist?.songCount ?? null,
+              // The same words get_status uses for the same plan.
+              status: listStatus(entry, !o.alive),
+              needs_attention: entryStatus(entry, !o.alive).attention,
+              last_checked: entry.pair?.checkedAt ?? entry.playlist?.lastDownloaded ?? null,
+            }),
+          ),
         })
       }
       case 'get_decisions': {
@@ -1121,7 +1135,7 @@ export async function callTool(
         return text(
           kept.slice(-count).join('\n') ||
             (contains
-              ? `None of the last ${lines.length} log lines contains that text. Older lines are in downloader.log.1.`
+              ? `None of the last ${lines.length} log lines contains that text. No tool reads older ones: the person finds them in config/logs on the machine.`
               : 'The downloader has not written a log yet.'),
         )
       }

@@ -112,7 +112,8 @@ handling, no atomic writes, and could not be unit-tested without `bats`.
 gamdl's `--save-playlist` writes bare relative paths indexed by track position.
 It reads the existing file and overwrites only the lines it touches, and never
 truncates — so a playlist that shrank upstream keeps its removed tracks forever.
-A track that fails leaves a blank line. There is no `#EXTM3U` header.
+A track that fails leaves a blank line, or no line at all when it is one of the
+last.
 
 So the daemon:
 
@@ -127,9 +128,10 @@ So the daemon:
 3. **Repairs** the result: drops blanks, drops entries whose media is missing,
    de-duplicates, recomputes relative paths at the correct depth, and adds
    `#EXTM3U`, `#PLAYLIST:<title>` and `#EXTINF` lines read from the audio tags.
-4. **Refuses to regress**: if gamdl failed and produced fewer tracks than the
-   file already on disk, or no file at all, the existing file is kept and the
-   playlist is marked partial or failed.
+4. **Keeps what failed**: a track that failed this time gets the entry it had in
+   the published file back, in its place, and the playlist is marked partial with
+   the reason. If gamdl gave up on the whole playlist and produced fewer tracks
+   than the file already on disk, or no file at all, the existing file is kept.
 5. **Replaces** the published `.m3u8` in one step.
 
 ### Naming
@@ -165,8 +167,12 @@ gamdl is held to `GAMDL_REQUIREMENT` (`gamdl_runner.py`, repeated in
 `pyproject.toml` and the `Dockerfile`), because gamdl 4 replaced its command line
 and no longer reads `cookies.txt`.
 
-gamdl ends with exit code 0 after it gave up on a playlist, so an error it logs
-for the address, or a critical one, counts as a failure too.
+gamdl ends with exit code 0 whatever happened, so its output decides
+(`gamdl_output.py`). A playlist it could not read is logged as an error with
+"track 1" without a line that the track was started. The reason is only in the
+exception, so `--no-exceptions` is not passed; the traceback is left out of the
+activity log. Recorded outputs of gamdl 3.9.1 are in `tests/gamdl_output`, and the
+tests replay them.
 
 `--database-path` is deliberately never passed: its filter skips media before
 gamdl's `_initial_processing`, and that is the function which writes m3u lines,

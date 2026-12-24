@@ -3085,3 +3085,25 @@ test('a state file that cannot be read is an error, and is not replaced', async 
   )
   assert.equal(await fs.readFile(file, 'utf8'), '{"pairs": [')
 })
+
+test('a running check names its sync until it ends, and one whose process is gone does not', async () => {
+  const { runningCheck } = storage
+  assert.equal(await runningCheck(), undefined)
+  await locked(async () => assert.equal(await runningCheck(), 'a'), 'a')
+  assert.equal(await runningCheck(), undefined)
+  // Any other action holds the lock without being a check.
+  await locked(async () => assert.equal(await runningCheck(), undefined))
+  await fs.mkdir(lock)
+  await fs.writeFile(
+    path.join(lock, 'owner.json'),
+    JSON.stringify({
+      host: os.hostname(),
+      token: 'x',
+      pid: deadPid(),
+      at: Date.now(),
+      checking: 'a',
+    }),
+  )
+  assert.equal(await runningCheck(), undefined)
+  await fs.rm(lock, { recursive: true })
+})

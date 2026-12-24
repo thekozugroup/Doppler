@@ -164,6 +164,23 @@ test('a playlist is counted exactly when its status is a warning or a failure', 
     const status = entryStatus(entry)
     assert.equal(status.attention, ['status-warn', 'status-bad'].includes(status.tone), entry.key)
   }
+  const partly = (lastError: string) =>
+    entryStatus(buildEntries([playlist(URL_ONE, { status: 'partial', lastError })], [], [])[0])
+  assert.deepEqual(partly('3 of 5 tracks failed. The activity log says why.'), {
+    tone: 'status-warn',
+    label: 'Some tracks failed',
+    attention: true,
+  })
+  const running = (current: number, total: number) =>
+    entryStatus(
+      buildEntries(
+        [playlist(URL_ONE, { status: 'running', progress: { current, total } })],
+        [],
+        [],
+      )[0],
+    ).label
+  assert.equal(running(3, 0), 'Downloading track 3')
+  assert.equal(running(0, 0), 'Downloading')
   assert.equal(entryStatus(entries[3]).label, 'Some tracks missing')
   assert.equal(entryStatus(entries[3]).tone, '')
   // A failed check, waiting changes and a failed download.
@@ -420,4 +437,28 @@ test('a download that was cut short is not said to be the first', () => {
     'Waiting for the next check',
   )
   assert.equal(idleLabel({ lastDownloaded: null }), 'Waiting for first download')
+})
+
+test('a running check is named where nothing waits, and hides nothing that does', () => {
+  const label = (found: Partial<Pair>, plans: Plan[] = []) =>
+    entryStatus(buildEntries([], [pair(found)], plans, 'a')[0])
+  const checking = { tone: 'status-busy', label: 'Checking…', attention: false }
+  assert.deepEqual(label({ id: 'a', checkedAt: undefined }), checking)
+  assert.deepEqual(label({ id: 'a', stale: 'rules' }), checking)
+  assert.deepEqual(label({ id: 'a' }), checking)
+  assert.equal(label({ id: 'a', error: 'Session expired.' }).label, 'Last check failed')
+  assert.equal(label({ id: 'b' }).label, 'In sync')
+})
+
+test('what a missing sign-in means is not said before the syncs are known', async () => {
+  const { downloadsNeeded } = await import('../lib/readiness.ts')
+  const read = (pairs?: number, error = '') => ({
+    snapshot: pairs === undefined ? null : { pairs: Array.from({ length: pairs }) },
+    error,
+  })
+  assert.equal(downloadsNeeded(1, read()), true)
+  assert.equal(downloadsNeeded(0, read()), undefined)
+  assert.equal(downloadsNeeded(0, read(undefined, 'No answer.')), false)
+  assert.equal(downloadsNeeded(0, read(0)), true)
+  assert.equal(downloadsNeeded(0, read(2)), false)
 })

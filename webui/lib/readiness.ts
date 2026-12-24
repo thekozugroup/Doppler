@@ -20,3 +20,19 @@ export function waitingFor(status: StatusSnapshot | null): string | null {
  * something is wrong. With nothing set up yet, it is the first thing to do.
  */
 export const downloadsMatter = (downloads: number, syncs: number) => downloads > 0 || syncs === 0
+
+/**
+ * The same, from what a page has read so far. Undefined until the syncs are
+ * known: neither answer is shown for a moment and then taken back.
+ */
+export const downloadsNeeded = (
+  downloads: number,
+  bridge: { snapshot: { pairs: unknown[] } | null; error: string },
+): boolean | undefined =>
+  downloads > 0
+    ? true
+    : bridge.snapshot
+      ? downloadsMatter(downloads, bridge.snapshot.pairs.length)
+      : bridge.error
+        ? false
+        : undefined

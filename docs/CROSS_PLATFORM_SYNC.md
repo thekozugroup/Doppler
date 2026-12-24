@@ -228,7 +228,8 @@ No account credentials are bundled with this project.
 
 ### Apple Music
 
-1. Enable MusicKit for an identifier in your Apple Developer account and create
+1. Join the Apple Developer Program (a paid membership; a free Apple Developer
+   account cannot create the key). Enable MusicKit for an identifier and create
    a MusicKit key. Generate a signed developer token using Apple's instructions:
    <https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens>.
 2. Under **Settings → Sync services**, select **Connect** for Apple Music, enter the developer
@@ -249,7 +250,11 @@ same origin. Neither token appears in the status API or activity log.
 3. Create an OAuth **Web application** client. Register this redirect URI,
    substituting the actual origin where you access Gamdl:
    `https://your-gamdl-host/api/bridge/oauth/callback`.
-   For local development, `http://localhost:3000/api/bridge/oauth/callback` works.
+   Google accepts `http://` only for `localhost`. Without a domain and HTTPS,
+   forward the port from the computer with the browser, for example
+   `ssh -L 3000:localhost:3000 you@nas`, open `http://localhost:3000` there,
+   register `http://localhost:3000/api/bridge/oauth/callback` and set
+   `WEBUI_BASE_URL=http://localhost:3000`. It is needed only to connect.
 4. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `WEBUI_BASE_URL` in the
    server's secure environment settings or local, untracked `.env` file.
    `WEBUI_BASE_URL` must be the same origin used in the browser. After changing

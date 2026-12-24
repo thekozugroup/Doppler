@@ -297,6 +297,8 @@ interface LockOwner {
   token: string
   /** When the owner's process started, as the system counts it. Absent where that cannot be read. */
   started?: string
+  /** The sync whose check this is, when it is one. */
+  checking?: string
 }
 const startedAt = Date.now() - process.uptime() * 1000
 /**
@@ -415,7 +417,13 @@ async function reclaim(): Promise<boolean> {
     await fs.rmdir(RECLAIM_DIR).catch(() => undefined)
   }
 }
-export async function locked<T>(fn: () => Promise<T>): Promise<T> {
+/** The sync being checked now, by the web UI, an agent or the hourly watcher. */
+export async function runningCheck(): Promise<string | undefined> {
+  const owner = await lockOwner(LOCK_DIR)
+  return owner?.checking && !(await abandoned(LOCK_DIR, owner)) ? owner.checking : undefined
+}
+/** Runs `fn` alone. `checking` names the sync when `fn` is a check, for `runningCheck`. */
+export async function locked<T>(fn: () => Promise<T>, checking?: string): Promise<T> {
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
   // Refused before anything ran, so nothing was written.
   const busy = () => new Refusal('Another check or change is still running. Try again in a moment.')
@@ -440,6 +448,7 @@ export async function locked<T>(fn: () => Promise<T>): Promise<T> {
     at: lockTiming.now(),
     token,
     started,
+    checking,
   })
   try {
     await fs.writeFile(file, JSON.stringify(record()), { mode: 0o600 })

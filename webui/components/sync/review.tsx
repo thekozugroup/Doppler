@@ -556,6 +556,7 @@ export function Review({
   error,
   attempt,
   busy,
+  elsewhere,
   reconnect,
   land,
   handlers,
@@ -578,6 +579,8 @@ export function Review({
   attempt: number
   /** The action running on this page, if any. Row actions are named `kind:row`. */
   busy: string
+  /** A check that this page did not start is running. */
+  elsewhere: boolean
   handlers: ReviewHandlers
 }) {
   const destination = providerName(otherProvider(pair.source))
@@ -617,7 +620,7 @@ export function Review({
   // offered for them. The rows stay usable.
   const aged = !stale && !fresh
   // What the rows see as "something is running": their controls are held.
-  const rowBusy = busy || (stale ? 'stale' : '')
+  const rowBusy = busy || (stale ? 'stale' : elsewhere ? 'elsewhere' : '')
   // Nothing can be applied until both playlists are read again, so the button
   // at the bottom starts that check and Apply is not offered. While changes are
   // being applied it goes on saying so.
@@ -1019,13 +1022,17 @@ export function Review({
           {/* One button, so keyboard focus stays on it when Apply becomes Check now. */}
           <Button
             size="field"
-            busy={working || inProgress || (!recheck && !applicable)}
-            pending={inProgress || busy === (recheck ? 'check' : 'apply')}
+            busy={working || elsewhere || inProgress || (!recheck && !applicable)}
+            pending={
+              inProgress ||
+              busy === (recheck ? 'check' : 'apply') ||
+              (elsewhere && Boolean(recheck))
+            }
             aria-describedby="apply-note"
             onClick={recheck ? handlers.onCheck : handlers.onApply}
           >
             {recheck
-              ? busy === 'check'
+              ? busy === 'check' || elsewhere
                 ? 'Checking…'
                 : 'Check now'
               : inProgress || busy === 'apply'

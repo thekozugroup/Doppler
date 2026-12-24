@@ -147,7 +147,7 @@ export const forAgent = (message: string): string =>
 const PERSON_ONLY = new RegExp(
   `(^|[.:!] )(?<!Tell the person: )(${[
     'Check the internet connection of the machine',
-    'Check the folder’s permissions',
+    "Check the folder[’']s permissions",
     'Check the key and its permissions',
     'Check the URL, and that the machine',
     'Check the base URL',
@@ -168,6 +168,38 @@ const QUOTA = /daily request limit|daily search allowance|allowance is used up/i
 const RECONNECT =
   /\breconnect\b|\bconnect (apple music|youtube music) first\b|session expired|is not connected/i
 
+/** Something at the machine: its settings file, its folders or its disk. */
+const AT_MACHINE =
+  /GOOGLE_CLIENT_ID|folder[’']s permissions|Mount it writable|Free some space|valid backup/
+
+/**
+ * Who can act on a failed download. The sentences are the downloader's own
+ * (daemon.py); a test compares the two lists. Trying again helps only when
+ * nobody has to do something first.
+ */
+export function downloadFailure(error: string): { actor: 'agent' | 'user'; next: string } {
+  if (/limiting requests|\b429\b/i.test(error))
+    return { actor: 'agent', next: 'Wait an hour, then call check_downloads for this url.' }
+  if (/sign-?in|cookie|\b40[13]\b|unauthori[sz]ed/i.test(error))
+    return {
+      actor: 'user',
+      next: 'Ask the person to upload a new cookies.txt under Settings, Apple Music sign-in. Trying again will not help.',
+    }
+  if (
+    /installed gamdl|N_m3u8DL-RE|subscription|could not find|not allowed to write|does not exist|disk is full|audio quality/i.test(
+      error,
+    )
+  )
+    return {
+      actor: 'user',
+      next: 'Pass this on to the person. Trying again will not help until it is done; then call check_downloads for this url.',
+    }
+  return {
+    actor: 'agent',
+    next: 'Call check_downloads for this url to try again, then get_status.',
+  }
+}
+
 /** Who can act on a failed check, and how. */
 export function checkFailure(error: string): { actor: 'agent' | 'user'; next: string } {
   if (QUOTA.test(error))
@@ -180,6 +212,11 @@ export function checkFailure(error: string): { actor: 'agent' | 'user'; next: st
     return {
       actor: 'user',
       next: 'Ask the person to reconnect the service under Settings, Sync services.',
+    }
+  if (AT_MACHINE.test(error))
+    return {
+      actor: 'user',
+      next: 'Pass this on to the person. Trying again will not help until it is done; then call check_sync.',
     }
   return { actor: 'agent', next: 'Call check_sync for this synced playlist to try again.' }
 }
@@ -274,22 +311,16 @@ export function findIssues(input: IssueInput): SystemIssue[] {
 
   for (const playlist of input.playlists) {
     const about = { url: playlist.url, playlist: playlist.name }
-    if (playlist.status === 'failed') {
-      // A retry cannot fix a rejected sign-in; only new cookies can.
-      const signIn = /sign-?in|cookie|\b40[13]\b|unauthori[sz]ed/i.test(playlist.lastError ?? '')
-      // Nor can it put another gamdl into the container.
-      const tool = /installed gamdl cannot be used/i.test(playlist.lastError ?? '')
+    // A partial download with a reason was cut short: what is missing then is
+    // not missing at Apple.
+    const cut = playlist.status === 'partial' && playlist.lastError
+    if (playlist.status === 'failed' || cut) {
       issues.push({
         kind: 'download_failed',
-        severity: 'error',
-        actor: signIn || tool ? 'user' : 'agent',
+        severity: cut ? 'warning' : 'error',
+        ...downloadFailure(playlist.lastError ?? ''),
         ...about,
-        message: `The last download of “${playlist.name}” failed${playlist.lastError ? `: ${forAgent(playlist.lastError)}` : '.'}`,
-        next: signIn
-          ? 'Ask the person to upload a new cookies.txt under Settings, Apple Music sign-in. Trying again will not help.'
-          : tool
-            ? 'Pass this on to the person. Trying again will not help until it is done.'
-            : 'Call check_downloads for this url to try again, then get_status.',
+        message: `The last download of “${playlist.name}” ${cut ? 'is incomplete' : 'failed'}${playlist.lastError ? `: ${forAgent(playlist.lastError)}` : '.'}`,
       })
     } else if (playlist.status === 'partial' && (playlist.missingCount ?? 0) > 0)
       issues.push({
@@ -347,7 +378,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         message: problemsOnly(plan)
           ? `In “${pair.name}”, ${reviewSummary(plan)}.`
           : `“${pair.name}” has ${reviewSummary(plan)}.`,
-        next: `Show the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide${needsSwitch}.${aged ? ' These were checked more than 30 minutes ago; call check_sync first.' : ''}`,
+        next: `${aged ? 'These were checked more than 30 minutes ago: call check_sync first. Then show' : 'Show'} the person the list from get_decisions and ask what to do for each. Record only the choices they approve, with decide${needsSwitch}.`,
       })
     else if (changes > 0 && aged)
       // apply_changes refuses changes this old, as get_decisions says

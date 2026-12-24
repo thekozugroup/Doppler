@@ -9,6 +9,7 @@ rolled back if it is not.
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -19,7 +20,6 @@ import sys
 import tarfile
 import tempfile
 import time
-import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -75,12 +75,13 @@ class Updater:
     # Scheduling
     # ----------------------------------------------------------------- #
 
-    def _last_run(self) -> float:
+    def _last_run(self) -> tuple[float, str]:
+        """When the last check ran, and the gamdl it left behind."""
         try:
             data = json.loads(self.state_path.read_text(encoding="utf-8"))
-            return float(data.get("lastRun", 0))
-        except (OSError, ValueError, json.JSONDecodeError):
-            return 0.0
+            return float(data.get("lastRun", 0)), str(data.get("gamdlVersion") or "")
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+            return 0.0, ""
 
     def _record_run(self, outcome: UpdateOutcome) -> None:
         try:
@@ -100,8 +101,13 @@ class Updater:
         except OSError as exc:
             log.debug("could not record update state: %s", exc)
 
-    def due(self) -> bool:
-        return (time.time() - self._last_run()) >= self.interval
+    def due(self, installed: str = "") -> bool:
+        ran, left = self._last_run()
+        # An update is part of the container, this file is not: a container that
+        # was made again has the gamdl of its image.
+        if installed and left and installed != left:
+            return True
+        return (time.time() - ran) >= self.interval
 
     # ----------------------------------------------------------------- #
     # Entry point
@@ -220,7 +226,7 @@ class Updater:
             try:
                 _download(url, archive)
                 _safe_extract(archive, tmp)
-            except (OSError, urllib.error.URLError, tarfile.TarError, ValueError) as exc:
+            except (http.client.HTTPException, OSError, tarfile.TarError, ValueError) as exc:
                 outcome.errors.append(f"N_m3u8DL-RE download failed: {exc}")
                 return
 
@@ -260,7 +266,7 @@ class Updater:
             )
             with urllib.request.urlopen(request, timeout=_HTTP_TIMEOUT) as response:
                 data = json.loads(response.read().decode("utf-8"))
-        except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError) as exc:
+        except (http.client.HTTPException, OSError, ValueError, RecursionError) as exc:
             log.info("could not check N_m3u8DL-RE releases: %s", exc)
             return ""
 
@@ -273,9 +279,11 @@ class Updater:
             )
             return ""
 
-        for asset in data.get("assets", []):
-            url = asset.get("browser_download_url", "")
-            if pattern.search(url):
+        # A proxy or a portal can answer with something else than a release.
+        assets = data.get("assets") if isinstance(data, dict) else None
+        for asset in assets if isinstance(assets, list) else []:
+            url = asset.get("browser_download_url") if isinstance(asset, dict) else None
+            if isinstance(url, str) and pattern.search(url):
                 return url
         return ""
 

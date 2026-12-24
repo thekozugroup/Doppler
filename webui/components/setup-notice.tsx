@@ -6,7 +6,6 @@ import { WarningCircle, WarningTriangle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import type { StatusSnapshot } from '@/lib/api'
 import { COOKIES_EXPIRING_DAYS, formatCount, formatRelativeInline } from '@/lib/format'
-import { downloadsMatter } from '@/lib/readiness'
 
 /*
  * The "why is it not downloading?" notice.
@@ -17,8 +16,9 @@ import { downloadsMatter } from '@/lib/readiness'
  * fix one click away. A single playlist failing is reported on its own row,
  * not here. Nothing renders when there is nothing wrong.
  */
-export function SetupNotice({ snapshot, syncs }: { snapshot: StatusSnapshot; syncs: number }) {
-  const issue = firstIssue(snapshot, syncs)
+export function SetupNotice({ snapshot, needed }: { snapshot: StatusSnapshot; needed: boolean }) {
+  // Someone who only syncs has no use for the downloader or its sign-in.
+  const issue = needed ? firstIssue(snapshot) : null
 
   // The wrapper is always present, because a live region added together with
   // its content is not announced. It has no box of its own, so an empty one
@@ -58,7 +58,7 @@ interface Issue {
   action?: string
 }
 
-function firstIssue(snapshot: StatusSnapshot, syncs: number): Issue | null {
+function firstIssue(snapshot: StatusSnapshot): Issue | null {
   const { downloader, cookies } = snapshot
 
   if (!downloader.alive) {
@@ -80,8 +80,6 @@ function firstIssue(snapshot: StatusSnapshot, syncs: number): Issue | null {
       action: 'Open Activity',
     }
   }
-
-  if (!downloadsMatter(snapshot.playlists.length, syncs)) return null
 
   if (!cookies.exists) {
     return {

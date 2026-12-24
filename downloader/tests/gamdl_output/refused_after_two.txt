@@ -1,0 +1,106 @@
+[INFO     12:00:00] Starting Gamdl 3.9.1
+[INFO     12:00:00] [URL   1/1  ] Processing "https://music.apple.com/us/playlist/rock/pl.u-AAAAAA111111"
+[INFO     12:00:00] [Track   1/-  ] Downloading "Song 1"
+[WARNING  12:00:00] [Track   1/-  ] Skipping "Song 1": Media file already exists: /data/music/Artist/Album/01 Song 1.m4a
+[INFO     12:00:00] [Track   2/-  ] Downloading "Song 2"
+[WARNING  12:00:00] [Track   2/-  ] Skipping "Song 2": Media file already exists: /data/music/Artist/Album/02 Song 2.m4a
+[INFO     12:00:00] [Track   3/-  ] Downloading "Song 3"
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/gamdl/api/apple_music.py", line 729, in get_webplayback
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/site-packages/httpx/_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Client error '403 Forbidden' for url 'https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/webPlayback'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/gamdl/cli/cli.py", line 281, in main
+    await downloader.download(download_item)
+  File "/usr/local/lib/python3.13/site-packages/gamdl/downloader/downloader.py", line 87, in download
+    raise item.media.error
+  File "/usr/local/lib/python3.13/site-packages/gamdl/interface/interface.py", line 115, in _get_song_media
+    async for media in self.song.get_media(media):
+    ...<3 lines>...
+        await self._run_flat_filter(media)
+  File "/usr/local/lib/python3.13/site-packages/gamdl/interface/song.py", line 645, in get_media
+    webplayback = await self.base.apple_music_api.get_webplayback(
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+    )
+    ^
+  File "/usr/local/lib/python3.13/site-packages/gamdl/api/apple_music.py", line 732, in get_webplayback
+    raise GamdlApiResponseError(
+    ...<3 lines>...
+    )
+gamdl.api.exceptions.GamdlApiResponseError: Error fetching webplayback data (Status code: 403): {"e":1}
+[ERROR    12:00:00] [Track   3/-  ] Error downloading "Song 3"
+[INFO     12:00:00] [Track   4/-  ] Downloading "Song 4"
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/gamdl/api/apple_music.py", line 729, in get_webplayback
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/site-packages/httpx/_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Client error '403 Forbidden' for url 'https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/webPlayback'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/gamdl/cli/cli.py", line 281, in main
+    await downloader.download(download_item)
+  File "/usr/local/lib/python3.13/site-packages/gamdl/downloader/downloader.py", line 87, in download
+    raise item.media.error
+  File "/usr/local/lib/python3.13/site-packages/gamdl/interface/interface.py", line 115, in _get_song_media
+    async for media in self.song.get_media(media):
+    ...<3 lines>...
+        await self._run_flat_filter(media)
+  File "/usr/local/lib/python3.13/site-packages/gamdl/interface/song.py", line 645, in get_media
+    webplayback = await self.base.apple_music_api.get_webplayback(
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+    )
+    ^
+  File "/usr/local/lib/python3.13/site-packages/gamdl/api/apple_music.py", line 732, in get_webplayback
+    raise GamdlApiResponseError(
+    ...<3 lines>...
+    )
+gamdl.api.exceptions.GamdlApiResponseError: Error fetching webplayback data (Status code: 403): {"e":1}
+[ERROR    12:00:00] [Track   4/-  ] Error downloading "Song 4"
+[INFO     12:00:00] [Track   5/-  ] Downloading "Song 5"
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/gamdl/api/apple_music.py", line 729, in get_webplayback
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/site-packages/httpx/_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Client error '403 Forbidden' for url 'https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/webPlayback'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/gamdl/cli/cli.py", line 281, in main
+    await downloader.download(download_item)
+  File "/usr/local/lib/python3.13/site-packages/gamdl/downloader/downloader.py", line 87, in download
+    raise item.media.error
+  File "/usr/local/lib/python3.13/site-packages/gamdl/interface/interface.py", line 115, in _get_song_media
+    async for media in self.song.get_media(media):
+    ...<3 lines>...
+        await self._run_flat_filter(media)
+  File "/usr/local/lib/python3.13/site-packages/gamdl/interface/song.py", line 645, in get_media
+    webplayback = await self.base.apple_music_api.get_webplayback(
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+    )
+    ^
+  File "/usr/local/lib/python3.13/site-packages/gamdl/api/apple_music.py", line 732, in get_webplayback
+    raise GamdlApiResponseError(
+    ...<3 lines>...
+    )
+gamdl.api.exceptions.GamdlApiResponseError: Error fetching webplayback data (Status code: 403): {"e":1}
+[ERROR    12:00:00] [Track   5/-  ] Error downloading "Song 5"
+[INFO     12:00:00] Finished with 3 error(s)

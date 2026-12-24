@@ -28,10 +28,10 @@ import { restoreLostFocus } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 
 const CODECS = [
-  { value: 'aac-legacy', label: 'AAC', hint: 'Default. 256 kbps, works without a device file.' },
+  { value: 'aac-legacy', label: 'AAC', hint: 'Default. 256 kbps.' },
   { value: 'aac-he', label: 'AAC-HE', hint: 'Smaller files, lower quality.' },
-  { value: 'alac', label: 'Lossless', hint: 'ALAC. Requires a Widevine .wvd device file.' },
-  { value: 'atmos', label: 'Atmos', hint: 'Spatial audio. Requires a .wvd device file.' },
+  { value: 'alac', label: 'Lossless', hint: 'ALAC. Apple often refuses it to this sign-in.' },
+  { value: 'atmos', label: 'Atmos', hint: 'Spatial audio, where Apple offers it.' },
 ] as const
 
 const INTERVALS = [900, 1800, 3600, 7200, 21600, 86400]
@@ -443,8 +443,8 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
           label="Quality"
           description={
             <>
-              Lossless and Atmos need <code>/config/device.wvd</code>, and fall back to AAC without
-              it.
+              A track that is not offered as Lossless or Atmos is downloaded as AAC. If tracks go
+              missing, choose AAC.
             </>
           }
         >

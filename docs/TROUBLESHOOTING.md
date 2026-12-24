@@ -9,7 +9,7 @@ docker compose exec gamdl-downloader gamdl-sync doctor
 Sample output:
 
 ```
- ✓  gamdl             version 3.9.1, 47 options detected
+ ✓  gamdl             version 3.9.1, 49 options detected
  ✓  N_m3u8DL-RE       /usr/local/bin/N_m3u8DL-RE
  ✓  ffmpeg            /usr/bin/ffmpeg
  ✗  cookies           no cookie file — upload cookies.txt in the web UI
@@ -35,24 +35,27 @@ under **Settings → Apple Music sign-in**. See the on-page instructions for how
 The Apple Music sign-in page shows the expiry and the UI warns a week ahead. Re-export and
 upload.
 
-**"Apple refused the request (403)".** Either the account has no active Apple
-Music subscription, or the playlist is not visible to that account's storefront.
-Open the playlist URL in a browser signed in to the same account.
+**"Apple refused the request (403)".** Upload a fresh `cookies.txt` first. If it
+stays, the account has no active Apple Music subscription, or the playlist is
+not visible in that account's country. Open the playlist URL in a browser signed
+in to the same account.
 
 **"Apple could not find that playlist".** The playlist was deleted or made
 private. Open it from the Playlists page and choose Remove playlist.
 
-**Tracks are skipped with a `.wvd` message.** Lossless and Atmos need a Widevine
-device file at `/config/device.wvd`. Without one, use the AAC quality setting —
-it needs no device file and is what Apple's own web player serves.
+**"Apple refused some tracks in this audio quality".** Apple listed the track in
+Lossless or another quality and then refused it. gamdl's documentation says that
+this is usual for Lossless with a `cookies.txt` sign-in. Under **Settings** →
+**Audio**, set **Quality** to **AAC**, which is what Apple's web player serves.
 
 ---
 
 ## The playlist file looks wrong
 
 **Fewer tracks than Apple shows.** Some tracks are not available in your
-storefront, or failed to download. The playlist's page shows "N not available from
-Apple"; the log names each one. Missing tracks are deliberately left out of
+storefront: the playlist's page shows "N not available from Apple". Or they failed
+to download: the page shows "Downloaded, some tracks failed" with the reason, and
+they are tried again at each check. The log names each one. Missing tracks are deliberately left out of
 the `.m3u8` so players do not show dead entries — turn that off with
 `prunePlaylistEntries: false` if you would rather keep them.
 

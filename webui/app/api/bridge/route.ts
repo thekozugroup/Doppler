@@ -42,6 +42,7 @@ import {
   saveCredentials,
   saveRules,
   saveState,
+  runningCheck,
 } from '@/lib/bridge/storage'
 import { autoFrom } from '@/lib/bridge/options'
 import { otherProvider, type Pair, type Provider } from '@/lib/bridge/types'
@@ -78,20 +79,22 @@ export async function GET(request: Request) {
     if (compared) {
       // Tracks the person left out of this sync are shown as on one playlist only.
       const pair = (await readState()).pairs.find((item) => item.id === compared)
-      return json(compare(await readMemory(compared), pair?.skipped))
+      return jsonWithEtag(request, compare(await readMemory(compared), pair?.skipped))
     }
-    const [state, credentials, ai, rules, quota] = await Promise.all([
+    const [state, credentials, ai, rules, quota, checking] = await Promise.all([
       // Changes an interrupted apply left behind are shown as a failed apply.
       readStateSettled(),
       readCredentials(),
       readAi(),
       readRules(),
       readQuota(),
+      runningCheck(),
     ])
     // Polled every 15 seconds: answered with an ETag, so an unchanged state costs
     // a 304 and no body, the constant `presets` list included.
     return jsonWithEtag(request, {
       ...state,
+      checking,
       ai: aiStatus(ai),
       rules,
       youtubeQuota: quota,
