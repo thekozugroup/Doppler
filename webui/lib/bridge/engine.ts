@@ -111,8 +111,9 @@ interface Alignment {
  * comparison and a replacement. Tracks are placed in playlist order, those in
  * `shared` after all others, so a sharing track never takes the entry
  * another track needs. It gets a spare copy when there is one, and otherwise
- * the entry it is linked to. Only one copy of a sharing track shares: a
- * second one listed on the leading playlist is not there yet.
+ * the entry it is linked to, while that is another track's own entry. Only
+ * one copy of a sharing track shares: a second one listed on the leading
+ * playlist is not there yet.
  */
 function align(
   source: Track[],
@@ -176,8 +177,14 @@ function align(
       taken.add(at)
       own[index] = at
     } else if (linked && sharing(index) && !sharers.has(track.id)) {
+      // An entry is shared with another track only. Once that track is gone,
+      // or left out, the first copy has the entry as its own (above) and a
+      // further copy is still to add.
       at = destination.findIndex(
-        (candidate, place) => !skipped.has(place) && candidate.id === linked,
+        (candidate, place) =>
+          !skipped.has(place) &&
+          candidate.id === linked &&
+          own.some((entry, other) => entry === place && source[other].id !== track.id),
       )
       if (at >= 0) {
         also[index] = at

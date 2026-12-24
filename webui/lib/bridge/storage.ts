@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { CONFIG_DIR } from '../paths.ts'
 import { atomicWriteJson } from '../fsx.ts'
+import { Refusal } from './errors.ts'
 import { optionsAffectPlan, type PlanOptions } from './options.ts'
 import { cleanRules, DEFAULT_RULES, type Rules } from './rules.ts'
 import type { BridgeState, Pair, Provider, Track, Verdict } from './types.ts'
@@ -416,7 +417,8 @@ async function reclaim(): Promise<boolean> {
 }
 export async function locked<T>(fn: () => Promise<T>): Promise<T> {
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
-  const busy = () => new Error('Another check or change is still running. Try again in a moment.')
+  // Refused before anything ran, so nothing was written.
+  const busy = () => new Refusal('Another check or change is still running. Try again in a moment.')
   try {
     await fs.mkdir(LOCK_DIR)
   } catch (error) {
