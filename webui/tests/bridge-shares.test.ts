@@ -880,6 +880,23 @@ test('an old entry the service no longer has is not asked to be removed by hand'
   )
 })
 
+test('the old track is to be removed by hand before the next check', async () => {
+  const { from, factory } = await start(
+    'youtube',
+    [track('s1', 'Alpha', { entryId: 'se1', ...hits })],
+    [track('d1', 'Alpha', { entryId: 'de1', album: 'First' })],
+    { source: [track('sc', 'Alpha', { album: 'First' })] },
+  )
+  await engine.previewPair('pair', factory)
+  from.remove = async () => {
+    throw new ServiceError('The daily limit is reached. Select Check now after that.', 429)
+  }
+  await assert.rejects(
+    replace(factory, 'se1', 'sc'),
+    /could not be removed\. Remove the old track yourself in YouTube Music\. The daily limit is reached\. Select Check now after that\.$/,
+  )
+})
+
 test('a removal that fails keeps a recording that two tracks now share', async () => {
   // The recording is there already, as the counterpart of the second track.
   const { to, factory } = await start(
@@ -941,27 +958,160 @@ for (const leading of ['apple', 'youtube'] as const)
     assert.equal(to.records.filter((item) => item.id === 'dc').length, 2)
   })
 
-test('a waiting track also takes a replacement that is another release of it', async () => {
-  const { to, factory } = await start(
-    'apple',
-    [track('s1', 'Alpha', { entryId: 'se1', album: 'First', releaseDate: '1985' })],
-    [track('dx', 'Alpha (Live)', { entryId: 'de1', album: 'Live at Home' })],
-    {
-      destination: [
-        track('dc', 'Alpha', { album: 'First', releaseDate: '1985' }),
-        track('dd', 'Alpha', { album: 'Second', releaseDate: '1995' }),
+/** A reading that does not list what a replacement adds, until `caughtUp` is called. */
+const lagging = (service: Service) => {
+  service.snapshot = service.records.map((item) => ({ ...item }))
+  return () => {
+    service.snapshot = undefined
+  }
+}
+const liveAlpha = track('dx', 'Alpha (Live)', { entryId: 'de1', album: 'Live at Home' })
+const alpha = { album: 'First', releaseDate: '1985' }
+const releases = [
+  track('dc', 'Alpha', alpha),
+  track('dd', 'Alpha', { album: 'Second', releaseDate: '1995' }),
+]
+/** Replace the live entry with `targetId`, found with typed words. */
+async function replaceLive(
+  factory: Parameters<typeof replace>[0],
+  targetId: string,
+  entryId = 'de1',
+) {
+  const plan = await savedPlan()
+  const issue = plan.issues!.find((item) => item.entryId === entryId)!
+  const found = await engine.findReplacements(plan.id, issue.id, factory, 'Alpha')
+  return engine.repairIssue(found.id, issue.id, targetId, factory)
+}
+
+for (const known of [true, false])
+  for (const mode of ['add', 'mirror'] as const)
+    test(`a waiting track takes a late replacement that is another release (${mode}, ${known ? 'among' : 'not among'} its results)`, async () => {
+      const { to, factory } = await start(
+        'apple',
+        [track('s1', 'Alpha', { entryId: 'se1', ...alpha })],
+        [liveAlpha],
+        { destination: known ? releases : releases.slice(0, 1) },
+        { mode, auto: 'all' },
+      )
+      const plan = await engine.previewPair('pair', factory)
+      assert.equal(plan.additions[0].target?.id, 'dc')
+      to.catalog = releases
+      const caughtUp = lagging(to)
+      await replaceLive(factory, 'dd')
+      await engine.runScheduled('pair', factory)
+      caughtUp()
+      for (let run = 0; run < 2; run++) await engine.runScheduled('pair', factory)
+      assert.deepEqual(ids(to.records), ['dd'])
+    })
+
+test('a late replacement does not undo the recording a person chose', async () => {
+  for (const late of [false, true]) {
+    await fs.rm(path.join(directory, 'bridge'), { recursive: true, force: true })
+    const { to, factory } = await start(
+      'apple',
+      [
+        track('s1', 'Alpha', { entryId: 'se1', ...alpha }),
+        track('s1', 'Alpha', { entryId: 'se2', ...alpha }),
       ],
-    },
+      [liveAlpha],
+      { destination: releases },
+      { auto: 'additions' },
+    )
+    const plan = await engine.previewPair('pair', factory)
+    await engine.resolveMatch(plan.id, 's1', 'dc')
+    const caughtUp = late ? lagging(to) : () => {}
+    await replaceLive(factory, 'dd')
+    // One copy takes the replacement; the other keeps what was chosen for it,
+    // also when the choice is made again meanwhile.
+    await engine.resolveMatch((await savedPlan()).id, 's1', 'dc')
+    assert.deepEqual(
+      (await savedPlan()).additions.map((match) => match.target?.id),
+      ['dc'],
+    )
+    caughtUp()
+    await engine.runScheduled('pair', factory)
+    assert.deepEqual(ids(to.records).sort(), ['dc', 'dd'])
+    assert.equal((await readMemory('pair')).links.s1, 'dc')
+  }
+})
+
+for (const leading of ['apple', 'youtube'] as const)
+  test(`a share lasts while its replacement is not listed yet (${leading} leads)`, async () => {
+    const { to, factory } = await start(
+      leading,
+      [
+        track('s1', 'Alpha', { entryId: 'se1', ...alpha }),
+        track('s2', 'Alpha (Live)', { entryId: 'se2', album: 'Live at Home' }),
+      ],
+      [liveAlpha],
+      { destination: releases },
+      { auto: 'additions' },
+    )
+    const memory = await readMemory('pair')
+    await saveMemory('pair', { ...memory, links: { s1: 'dx' }, shared: ['s1'] })
+    const plan = await engine.previewPair('pair', factory)
+    assert.deepEqual(plan.additions, [])
+    const caughtUp = lagging(to)
+    await replaceLive(factory, 'dc')
+    assert.deepEqual((await readMemory('pair')).shared, ['s1', 's2'])
+    caughtUp()
+    for (let run = 0; run < 2; run++) await engine.runScheduled('pair', factory)
+    assert.equal(to.records.filter((item) => item.id === 'dc').length, 1)
+  })
+
+test('a late replacement stands only for the track it belongs to', async () => {
+  // The old entry was the counterpart of the live track, and the new one is.
+  const first = await start(
+    'apple',
+    [
+      track('s1', 'Alpha (Live)', { entryId: 'se1', album: 'Live at Home' }),
+      track('s2', 'Alpha', { entryId: 'se2', ...alpha }),
+    ],
+    [liveAlpha],
+    { destination: releases },
+  )
+  await engine.previewPair('pair', first.factory)
+  lagging(first.to)
+  await replaceLive(first.factory, 'dd')
+  assert.deepEqual(
+    (await savedPlan()).additions.map((match) => [match.source.id, match.target?.id]),
+    [['s2', 'dc']],
+  )
+  // On the playlist copied from: what is new there is on no other playlist yet.
+  await fs.rm(path.join(directory, 'bridge'), { recursive: true, force: true })
+  const second = await start(
+    'youtube',
+    [
+      { ...liveAlpha, id: 'sx', entryId: 'se1' },
+      track('s2', 'Alpha', { entryId: 'se2', ...alpha }),
+    ],
+    [],
+    { source: [track('sd', 'Alpha', { album: 'Second' })], destination: releases },
+  )
+  await engine.previewPair('pair', second.factory)
+  lagging(second.from)
+  await replaceLive(second.factory, 'sd', 'se1')
+  assert.ok((await savedPlan()).additions.some((match) => match.source.id === 's2'))
+})
+
+test('a late replacement goes to the track that waits, not only to those that share it', async () => {
+  const { to, factory } = await start(
+    'youtube',
+    [
+      track('s1', 'Alpha', { entryId: 'se1', ...alpha }),
+      track('s2', 'Alpha', { entryId: 'se2', album: 'Second' }),
+      track('s3', 'Alpha (Live)', { entryId: 'se3', album: 'Live Again' }),
+    ],
+    [liveAlpha],
+    { destination: releases },
     { auto: 'additions' },
   )
-  const plan = await engine.previewPair('pair', factory)
-  assert.equal(plan.additions[0].target?.id, 'dc')
-  const issue = plan.issues!.find((item) => item.entryId === 'de1')!
-  const found = await engine.findReplacements(plan.id, issue.id, factory, 'Alpha')
-  to.snapshot = to.records.map((item) => ({ ...item }))
-  await engine.repairIssue(found.id, issue.id, 'dd', factory)
+  await saveMemory('pair', { ...(await readMemory('pair')), links: { s2: 'dx' } })
+  await engine.previewPair('pair', factory)
+  const caughtUp = lagging(to)
+  await replaceLive(factory, 'dc')
+  await engine.runScheduled('pair', factory)
+  caughtUp()
   for (let run = 0; run < 2; run++) await engine.runScheduled('pair', factory)
-  to.snapshot = undefined
-  for (let run = 0; run < 2; run++) await engine.runScheduled('pair', factory)
-  assert.deepEqual(ids(to.records), ['dd'])
+  assert.equal(to.records.filter((item) => item.id === 'dc').length, 1)
 })

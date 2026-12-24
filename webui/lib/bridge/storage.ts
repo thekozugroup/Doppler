@@ -100,11 +100,16 @@ export interface Replaced {
   id: string
   /** The recording that took its place: added for it, or already in the playlist. */
   by: string
+  /** The same recording by name, to know the track it belongs to before the service lists it. */
+  recording?: Track
   /** When the replacement was made. A service's reading can lag behind an add. */
   at?: string
   /** The service removed the old entry itself: nothing waits for the person. */
   removed?: true
 }
+const isTrack = (item: unknown): item is Track =>
+  Boolean(item) &&
+  (['id', 'title', 'artist'] as const).every((key) => typeof (item as Track)[key] === 'string')
 /**
  * The replacements of a saved memory that can be read. The file is a cache a
  * person or another version may have written, so an item that is not a whole
@@ -115,7 +120,7 @@ export function cleanReplaced(saved: unknown): Replaced[] {
   const text = (value: unknown): value is string => typeof value === 'string' && value !== ''
   return saved.flatMap((item): Replaced[] => {
     if (!item || typeof item !== 'object') return []
-    const { side, entryId, id, by, at, removed } = item as Record<string, unknown>
+    const { side, entryId, id, by, recording, at, removed } = item as Record<string, unknown>
     if ((side !== 'source' && side !== 'destination') || !text(id) || !text(by)) return []
     return [
       {
@@ -123,6 +128,7 @@ export function cleanReplaced(saved: unknown): Replaced[] {
         ...(text(entryId) ? { entryId } : {}),
         id,
         by,
+        ...(isTrack(recording) ? { recording } : {}),
         ...(text(at) && Number.isFinite(Date.parse(at)) ? { at } : {}),
         ...(removed === true ? { removed } : {}),
       },
@@ -144,9 +150,6 @@ function cleanMemory(saved: unknown): Memory {
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.entries(value as Record<string, T>).filter(([, it]) => fits(it)))
       : {}
-  const isTrack = (item: unknown): item is Track =>
-    Boolean(item) &&
-    (['id', 'title', 'artist'] as const).every((key) => typeof (item as Track)[key] === 'string')
   const tracks = (value: unknown) => (Array.isArray(value) ? value.filter(isTrack) : [])
   const read = record<unknown>(saved, () => true) as Partial<Memory>
   const memory: Memory = {

@@ -274,6 +274,34 @@ function standing(
 const lagging = (replaced: Replaced[], source: Track[], destination: Track[]) =>
   replaced.filter((item) => !replacementListed(item, item.side === 'source' ? source : destination))
 
+/**
+ * Tells whether a track without an entry waits for a replacement that is not
+ * listed yet and was made for nobody's counterpart. The two are paired by name,
+ * as a check does. The first track it fits takes it, as it will once it is
+ * listed, and an addition would be a second copy.
+ * Nothing is remembered of it: the listed entry speaks for itself.
+ */
+function arrivals(
+  unlisted: Replaced[],
+  wanted: Track[],
+  links: Record<string, string>,
+  shared: Set<string>,
+) {
+  const open = new Set(
+    unlisted.filter(
+      ({ side, by }) =>
+        side === 'destination' &&
+        !wanted.some((track) => links[track.id] === by && !shared.has(track.id)),
+    ),
+  )
+  return (track: Track): boolean => {
+    for (const item of open)
+      if (item.recording && align([track], [item.recording], {}).own[0] === 0)
+        return open.delete(item)
+    return false
+  }
+}
+
 /** The source recordings of `memory` that share another track's entry (see `Memory.shared`). */
 const sharedIn = (memory: Memory) =>
   new Set(
@@ -343,11 +371,13 @@ function settled(pair: Pair, memory: Memory) {
   const hand = waitingAt(replaced, 'destination', memory.destination)
   const { own, also } = align(wanted, memory.destination, memory.links, hand, sharedIn(memory))
   const unlisted = lagging(replaced, memory.source, memory.destination)
+  const arrives = arrivals(unlisted, wanted, memory.links, sharedIn(memory))
   const absent = wanted.filter(
     (track, index) =>
       own[index] === undefined &&
       also[index] === undefined &&
-      !unlisted.some((item) => item.side === 'destination' && item.by === memory.links[track.id]),
+      !unlisted.some((item) => item.side === 'destination' && item.by === memory.links[track.id]) &&
+      !arrives(track),
   )
   return {
     /** The places in the other playlist that are some track's own entry. */
@@ -709,19 +739,7 @@ export async function analyse(
     const choice = old.picked?.[track.id]
     return choice && !destinationTracks.some((entry) => entry.id === choice.id) ? choice : undefined
   }
-  /**
-   * The recording that replaced an entry nobody was the counterpart of, is not
-   * listed yet, and is what `match` waits for. The first track it fits takes
-   * it, as it will once it is listed; an addition would be a second copy.
-   */
-  const onItsWay = (match: Match) =>
-    match.candidates.find(
-      (track) =>
-        unlisted.some((item) => item.side === 'destination' && item.by === track.id) &&
-        !wanted.some((other) => links[other.id] === track.id) &&
-        (track.id === match.target?.id ||
-          align([match.source], [track], {}, [], new Set()).own[0] === 0),
-    )
+  const arrives = arrivals(unlisted, wanted, links, shared)
   // Tracks that share an entry, or whose replacement is not listed yet, are
   // there as well.
   let unchanged = taken.size
@@ -779,7 +797,6 @@ export async function analyse(
       delete match.reason
     }
     const at = match.target ? spare(match.target.id) : -1
-    const coming = onItsWay(match)
     if (at >= 0) {
       // The recording is already there, under a name the comparison did not
       // recognise. It is this track's own entry from now on.
@@ -787,8 +804,7 @@ export async function analyse(
       shared.delete(track.id)
       taken.add(at)
       unchanged++
-    } else if (coming) {
-      links[track.id] = coming.id
+    } else if (arrives(track)) {
       unchanged++
     } else {
       additions.push(match)
@@ -982,8 +998,10 @@ export async function analyse(
   )
   // A share lasts as long as the shared entry does, also while its track is
   // away from the leading playlist: on its return it is not added again.
-  const stillShared = [...shared].filter((id) =>
-    destinationTracks.some((candidate, at) => candidate.id === links[id] && !hand.includes(at)),
+  const stillShared = [...shared].filter(
+    (id) =>
+      destinationTracks.some((candidate, at) => candidate.id === links[id] && !hand.includes(at)) ||
+      unlisted.some((item) => item.side === 'destination' && item.by === links[id]),
   )
   /** What a playlist that reads as empty now held before. */
   const before = {
@@ -1645,14 +1663,13 @@ export async function repairIssue(
         await rememberReplacement(pair, issue, position, old, target, true, existing?.at).catch(
           () => {},
         )
-        const named = reason.includes('Check now')
-        const next =
-          issue.side === 'source' && !notFound(error)
-            ? ` Remove the old track yourself in ${providerName(service)}${named ? '' : ', then select Check now'}.`
-            : named
-              ? ''
-              : ' Select Check now to see the remaining changes.'
-        message = `The new recording ${existing ? 'is already in the playlist' : 'was added'}, but “${name || 'the old track'}” could not be removed. ${reason}${next}`
+        const byHand = issue.side === 'source' && !notFound(error)
+        const remove = `Remove the old track yourself in ${providerName(service)}`
+        // The check comes last: after it, the old track is not named again.
+        const steps = reason.includes('Check now')
+          ? `${byHand ? `${remove}. ` : ''}${reason}`
+          : `${reason} ${byHand ? `${remove}, then select Check now.` : 'Select Check now to see the remaining changes.'}`
+        message = `The new recording ${existing ? 'is already in the playlist' : 'was added'}, but “${name || 'the old track'}” could not be removed. ${steps}`
       }
       log(state, pair, message, 'error')
       await saveState(state)
@@ -1810,6 +1827,7 @@ async function rememberReplacement(
         ...(old.entryId ? { entryId: old.entryId } : {}),
         id: old.id,
         by: target.id,
+        recording: recordingOf(target),
         at: new Date().toISOString(),
         ...(manualRemoval ? {} : { removed: true as const }),
       },
