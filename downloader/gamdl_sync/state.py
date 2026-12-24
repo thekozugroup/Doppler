@@ -264,7 +264,7 @@ class StatusStore:
         }
         if status == "failed":
             fields["failedAt"] = _utcnow()
-        else:
+        elif status != "idle":
             fields["lastDownloaded"] = _utcnow()
         # The terminal write is always durable and never throttled.
         self._forget_progress(url)

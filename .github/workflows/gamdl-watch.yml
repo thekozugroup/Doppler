@@ -160,8 +160,8 @@ jobs:
               "",
               "No action is needed to adopt it: images build against the newest gamdl " +
               "3.x and running containers update themselves. If the smoke test above FAILED, " +
-              "pin the last good version with `GAMDL_VERSION` in `.env` and set " +
-              "`AUTO_UPDATE_GAMDL=false` until it is sorted out.",
+              "pin the last good version with `GAMDL_VERSION` in `.env` and turn off " +
+              "**Update gamdl automatically** in Settings until it is sorted out.",
               "",
               "Close this issue once you have looked — the next check opens a new one when " +
               "another release ships.",

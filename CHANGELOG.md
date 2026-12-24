@@ -756,6 +756,21 @@
 
 ### Fixed
 
+- A check that is running is shown wherever the playlist is: on its card and on
+  its page, also after the page was left or loaded again, and also when an agent
+  or the hourly watcher started it. Its buttons are held until the check ends.
+  Before, the page offered **Check now**, which was then refused.
+- `/config/device.wvd` is no longer asked for. The file was never used. When
+  Apple refuses tracks in the chosen quality, the playlist says so and names the
+  setting to change.
+- Agents are told to pass on what only a person can fix: a full disk, missing
+  permissions, a missing subscription, a missing Google client. Before, they were
+  told to try again. A download that was cut short is reported with its reason,
+  not as tracks that Apple does not have.
+- A downloader container that is made again updates the gamdl of its image at the
+  next check, not up to a day later.
+- Someone who only syncs playlists no longer sees "Sign-in required" for a moment
+  while the page loads, nor a notice that the downloader is off.
 - **New installs can download again.** gamdl 4 and 5 replaced the command line
   this project uses and no longer sign in with `cookies.txt`, and images took the
   newest release. gamdl is now held to 3.x, from 3.8 on. A container that has a
@@ -764,8 +779,22 @@
   playlist says why.
 - A gamdl that crashes is no longer taken for a good update. Its version and
   options were read out of the error text, so it was not rolled back.
-- A playlist that gamdl gave up on is shown as failed. gamdl ends without an
-  error code in that case, and the playlist was shown as up to date.
+- A playlist that gamdl could not read is shown as failed, with the reason: not
+  found, sign-in expired, too many requests, no connection. gamdl ends without
+  an error code in these cases, and the playlist was shown as up to date.
+- When some tracks of a playlist fail to download, the playlist reads "Some
+  tracks failed" with how many and why, and the ones that were downloaded before
+  stay in the playlist file, in their place. Before, the file lost them and the
+  playlist was shown as up to date.
+- "Not available from Apple" counts only tracks that Apple does not offer. A
+  download that failed on this machine was counted as one of them, and tracks
+  that Apple does not offer were not counted.
+- The number of the track being downloaded is shown. gamdl does not say how many
+  there are, so the total is that of the last check.
+- The activity log has gamdl's reason for each failure, without the traceback.
+- A download that ends because the container is stopped is not shown as failed.
+- An odd or cut off answer from GitHub no longer makes the tool update start
+  again at every check.
 - A check of one playlist leaves the status of the others as it is. They all
   read "Waiting for first download" until the next full check, and a failed
   download was no longer listed as failed.

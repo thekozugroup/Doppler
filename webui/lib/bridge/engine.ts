@@ -1166,7 +1166,7 @@ export async function previewPair(
     const pair = state.pairs.find((p) => p.id === id)
     if (!pair) throw new Error('That pair no longer exists. Reload the page.')
     return check(state, pair, factory)
-  })
+  }, id)
 }
 
 /** Load a pending plan and its pair, or explain why it cannot be edited. */

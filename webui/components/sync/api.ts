@@ -5,6 +5,8 @@ import type { Rules } from '@/lib/bridge/rules'
 import type { BridgeState, Plan, Provider } from '@/lib/bridge/types'
 
 export interface Snapshot extends BridgeState {
+  /** The sync being checked now, wherever that check was started. */
+  checking?: string
   connections: Record<Provider, boolean>
   youtubeConfigured: boolean
   ai: AiStatus

@@ -6,9 +6,9 @@ for a tool that syncs on a schedule:
 
 * it *updates* the existing file in place and never truncates it, so when a
   playlist shrinks upstream the removed tracks linger forever;
-* a track that failed or was skipped leaves a blank line behind;
-* there is no ``#EXTM3U`` header and no ``#EXTINF`` metadata, so players show
-  filenames instead of song titles.
+* a track that failed or was skipped leaves a blank line behind, or none at all;
+* there is no ``#EXTINF`` metadata, so players show filenames instead of song
+  titles.
 
 So the daemon deletes the file before each run (forcing a clean regeneration)
 and then repairs what gamdl produced. The result is a real UTF-8 ``.m3u8`` that
@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -57,6 +57,8 @@ class RepairResult:
     available: int
     missing: int
     text: str
+    #: Places in the playlist whose track is not on disk.
+    absent: set[int] = field(default_factory=set)
 
 
 def read_entries(playlist_path: Path, base_dir: Path | None = None) -> list[str]:
@@ -77,6 +79,60 @@ def read_entries(playlist_path: Path, base_dir: Path | None = None) -> list[str]
         if stripped and not stripped.startswith("#"):
             out.append(stripped)
     return out
+
+
+def _read_slots(playlist_path: Path) -> list[str]:
+    """gamdl's lines by place in the playlist. A track it left out is an empty one."""
+    try:
+        lines = playlist_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    if lines and lines[0].lstrip("\ufeff").startswith("#EXTM3U"):
+        del lines[0]
+    return ["" if line.lstrip().startswith("#") else line.strip() for line in lines]
+
+
+def _plain(text: str) -> str:
+    return "".join(char for char in text.casefold() if char.isalnum())
+
+
+def _keep_failed(
+    slots: list[str],
+    failed: dict[int, str],
+    previous: Path,
+    *,
+    resolve_base: Path,
+    m3u_dir: Path,
+    output_root: Path,
+    tag_cache: TagCache | None,
+) -> list[str]:
+    """Put the published entry of a track that failed back in the track's place.
+
+    The track is still in the playlist and its file still in the library; it was
+    only not reached this time. gamdl names it by its title.
+    """
+    slots = slots + [""] * (max(failed) - len(slots))
+    used = {str(_resolve(raw, resolve_base, output_root)[0]) for raw in slots if raw}
+    old: list[tuple[str, str]] = []
+    for raw in read_entries(previous):
+        path, _ = _resolve(raw, m3u_dir, output_root)
+        if str(path) not in used:
+            old.append((str(path), _tags_for(path, tag_cache)[1]))
+    for place, title in sorted(failed.items()):
+        wanted = _plain(title)
+        if not wanted or slots[place - 1]:
+            continue
+        for item in old:
+            path, tagged = item
+            # Without a tag the file's name says it, after the track number.
+            if _plain(tagged) == wanted or (
+                not tagged
+                and _plain(Path(path).stem).lstrip("0123456789") == wanted.lstrip("0123456789")
+            ):
+                slots[place - 1] = path
+                old.remove(item)
+                break
+    return slots
 
 
 def _resolve(raw_line: str, m3u_dir: Path, output_root: Path) -> tuple[Path, bool]:
@@ -183,6 +239,8 @@ def repair_playlist(
     read_tags: bool = True,
     source_dir: Path | None = None,
     tag_cache: TagCache | None = None,
+    failed: dict[int, str] | None = None,
+    previous: Path | None = None,
 ) -> RepairResult:
     """Turn gamdl's raw output into a well-formed, current ``.m3u8``.
 
@@ -193,14 +251,33 @@ def repair_playlist(
     ``source_dir`` is where gamdl wrote ``source``, which is a staging directory
     rather than ``m3u_dir``; its lines are relative to that. The rewritten lines
     are always relative to ``m3u_dir``, where the file is about to be published.
+
+    ``failed`` holds the tracks gamdl did not get, by place, and ``previous`` is
+    the published file. A track that failed keeps the entry it had there.
     """
-    raw_lines = read_entries(source, m3u_dir)
     resolve_base = source_dir if source_dir is not None else source.parent
 
+    slots = _read_slots(source)
+    if failed and previous is not None:
+        slots = _keep_failed(
+            slots,
+            failed,
+            previous,
+            resolve_base=resolve_base,
+            m3u_dir=m3u_dir,
+            output_root=output_root,
+            tag_cache=tag_cache,
+        )
+
     entries: list[PlaylistEntry] = []
+    absent: set[int] = set()
     seen: set[str] = set()
-    for raw in raw_lines:
+    for place, raw in enumerate(slots, 1):
+        if not raw:
+            continue
         absolute, exists = _resolve(raw, resolve_base, output_root)
+        if not exists:
+            absent.add(place)
         key = str(absolute)
         if key in seen:
             continue
@@ -231,6 +308,7 @@ def repair_playlist(
         available=available,
         missing=missing,
         text=render_m3u8(entries, title),
+        absent=absent,
     )
 
 

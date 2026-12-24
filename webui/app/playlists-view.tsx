@@ -31,7 +31,7 @@ import { restoreLostFocus } from '@/lib/focus'
 import { formatCount, formatEvery } from '@/lib/format'
 import { arrived } from '@/lib/morph'
 import { notifyError } from '@/lib/notify'
-import { waitingFor } from '@/lib/readiness'
+import { downloadsNeeded, waitingFor } from '@/lib/readiness'
 
 /** The two ways to add a playlist: download one from a link, or sync two that exist. */
 function AddDialog({
@@ -177,7 +177,12 @@ export function PlaylistsPage() {
   const waiting = waitingFor(data)
   const canSync = Boolean(snapshot?.connections.apple && snapshot.connections.youtube)
   const entries = React.useMemo(() => {
-    const all = buildEntries(data?.playlists ?? [], snapshot?.pairs ?? [], snapshot?.plans ?? [])
+    const all = buildEntries(
+      data?.playlists ?? [],
+      snapshot?.pairs ?? [],
+      snapshot?.plans ?? [],
+      snapshot?.checking,
+    )
     // What is waiting for the person is not left below the fold.
     return [...all].sort(
       (a, b) => Number(entryStatus(b).attention) - Number(entryStatus(a).attention),
@@ -259,7 +264,10 @@ export function PlaylistsPage() {
       {/* Held until the list is ready, so the two arrive together: a notice put
           above a placeholder that is already drawn would push it down. */}
       {data && !pending ? (
-        <SetupNotice snapshot={data} syncs={snapshot?.pairs.length ?? 0} />
+        <SetupNotice
+          snapshot={data}
+          needed={downloadsNeeded(data.playlists.length, bridge) ?? false}
+        />
       ) : null}
 
       {/* Outside the list below, which is drawn anew when it arrives: this node stays, so the change is announced. */}

@@ -56,9 +56,10 @@ REQUIRED_FLAGS = (
 )
 
 
-# gamdl's human-readable progress line. The structlog output uses key=value
-# pairs instead, so both shapes are matched.
-_TRACK_RE = re.compile(r"[Tt]rack\s+(\d+)\s*/\s*(\d+)")
+# gamdl's human-readable progress line, with a dash where it does not know the
+# total, which is every playlist. The structlog output uses key=value pairs
+# instead, so both shapes are matched.
+_TRACK_RE = re.compile(r"[Tt]rack\s+(\d+)\s*/\s*(\d+|-)")
 _STRUCTLOG_TRACK_RE = re.compile(r"\bmedia_num=(\d+)\b.*?\bmedia_total=(\d+)\b")
 
 #: Kill gamdl if it produces no output at all for this long. A real download
@@ -136,7 +137,6 @@ _ALL_KNOWN_FLAGS = {
     "--truncate",
     "--language",
     "--log-level",
-    "--no-exceptions",
     "--no-config-file",
 }
 
@@ -250,7 +250,7 @@ def build_args(
         add("--truncate", str(settings.truncate))
 
     add("--log-level", "INFO")
-    add_switch("--no-exceptions", True)
+    # Not --no-exceptions: the reason of a failure is in the exception alone.
 
     # Deliberately NOT passed: --database-path. Its flat filter short-circuits
     # media before gamdl's _initial_processing runs, and _initial_processing is
@@ -337,7 +337,8 @@ def run_gamdl(
             del retained[: len(retained) - max_retained_lines]
         match = _TRACK_RE.search(line) or _STRUCTLOG_TRACK_RE.search(line)
         if match:
-            current, total = int(match.group(1)), int(match.group(2))
+            current = int(match.group(1))
+            total = 0 if match.group(2) == "-" else int(match.group(2))
             if on_progress:
                 on_progress(current, total)
 

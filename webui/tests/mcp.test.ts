@@ -174,6 +174,83 @@ test('sign-ins and the downloader are for the person to fix', () => {
   ])
 })
 
+test('every sentence of the downloader is given to who can act on it', async () => {
+  const source = (
+    await fs.readFile(new URL('../../downloader/gamdl_sync/daemon.py', import.meta.url), 'utf8')
+  ).replace(/"\s*\n\s*"/g, '')
+  const again = /^Call check_downloads for this url to try again/
+  const wait = /^Wait an hour, then call/
+  const cookies = /^Ask the person to upload a new cookies/
+  const pass = /^Pass this on to the person/
+  const sentences: [string, 'agent' | 'user', RegExp][] = [
+    ['The installed gamdl cannot be used with this version.', 'user', pass],
+    ['N_m3u8DL-RE failed.', 'user', pass],
+    ['Apple refused some tracks in this audio quality.', 'user', pass],
+    ['The Apple Music cookies are missing or expired.', 'user', cookies],
+    ['Apple rejected the sign-in (401).', 'user', cookies],
+    ['Apple refused the request (403).', 'user', cookies],
+    ['Apple could not find that playlist.', 'user', pass],
+    ['Apple is limiting requests (429).', 'agent', wait],
+    ['This Apple Music account does not have an active subscription.', 'user', pass],
+    ['The downloader is not allowed to write to the music or playlist folder.', 'user', pass],
+    ['A folder the downloader needs does not exist.', 'user', pass],
+    ['The disk is full.', 'user', pass],
+    ['The download stopped with an error.', 'agent', again],
+    ['Apple Music could not be reached.', 'agent', again],
+    ['Apple Music answered with a server error.', 'agent', again],
+    ['The download stopped with an unexpected error.', 'agent', again],
+    ['The download finished, but no playlist file was written.', 'agent', again],
+  ]
+  const found = [...source.matchAll(/"([^"\n]{12,})"/g)]
+    .map((match) => match[1])
+    .filter((text) => /^(The|This|A|Apple|N_m3u8DL-RE) .*\.$/.test(text))
+  for (const text of found)
+    assert.ok(
+      sentences.some(([start]) => text.startsWith(start)),
+      `not in the list: ${text}`,
+    )
+  for (const [start, actor, next] of sentences) {
+    const lastError = found.find((text) => text.startsWith(start))
+    assert.ok(lastError, `no longer said: ${start}`)
+    const [issue] = findIssues({
+      ...healthy,
+      playlists: [playlist({ status: 'failed', lastError })],
+    })
+    assert.deepEqual([issue.kind, issue.actor], ['download_failed', actor], start)
+    assert.match(issue.next, next)
+  }
+})
+
+test('a download that was cut short says why, and not that tracks are missing at Apple', () => {
+  const cut = { status: 'partial', missingCount: 3 } as const
+  const lastError = 'The Apple Music cookies are missing or expired. Upload a fresh cookies.txt.'
+  const [issue, ...more] = findIssues({ ...healthy, playlists: [playlist({ ...cut, lastError })] })
+  assert.deepEqual(more, [])
+  assert.deepEqual(
+    [issue.kind, issue.severity, issue.actor],
+    ['download_failed', 'warning', 'user'],
+  )
+  assert.match(issue.message, /is incomplete: The Apple Music cookies/)
+  assert.deepEqual(
+    kinds({ ...healthy, playlists: [playlist({ ...cut, missingCount: 0, lastError })] }),
+    ['download_failed/user'],
+  )
+  assert.deepEqual(kinds({ ...healthy, playlists: [playlist(cut)] }), ['tracks_missing/user'])
+})
+
+test('a check that needs something at the machine is for the person', () => {
+  for (const error of [
+    'The YouTube Music sign-in could not be renewed, because GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is not set. Set both in .env, run docker compose up -d, then select Check now.',
+    'The settings could not be saved. Check the folder’s permissions.',
+    'The disk is full. Free some space, then try again.',
+  ])
+    assert.deepEqual(
+      kinds({ ...healthy, pairs: [pair({ error })] }),
+      ['sync_check_failed/user'],
+      error,
+    )
+})
+
 test('failures an agent can retry, and decisions it cannot make', () => {
   const plan = (extra: Partial<Plan>): Plan =>
     ({
@@ -2979,7 +3056,7 @@ test('tracks to decide that were checked more than thirty minutes ago say that a
     [aged.kind, aged.next],
     [
       'decisions_waiting',
-      `${step} These were checked more than 30 minutes ago; call check_sync first.`,
+      `These were checked more than 30 minutes ago: call check_sync first. Then ${step[0].toLowerCase()}${step.slice(1)}`,
     ],
   )
 })

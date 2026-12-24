@@ -36,8 +36,7 @@ DOWNLOAD_MODES = ("nm3u8dlre", "ytdlp")
 COVER_FORMATS = ("jpg", "png", "raw")
 
 # What the UI calls "quality" mapped to gamdl's --song-codec-priority. Ordered
-# lists, so a codec that needs a Widevine device file degrades to one that does
-# not rather than failing the track outright.
+# lists: a track Apple does not offer in the first codec is taken in the next.
 SONG_CODEC_PRIORITIES: dict[str, str] = {
     "aac-legacy": "aac-web,aac",
     "aac": "aac,aac-web",

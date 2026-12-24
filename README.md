@@ -46,8 +46,22 @@ Open <http://localhost:3000>, then:
 1. **Settings** → **Apple Music sign-in** (or the **Upload cookies.txt** notice on the Playlists page) → upload a `cookies.txt` export from a browser signed in to Apple Music.
 2. **Playlists** → **Add playlist**, paste a playlist link and press Download.
 
-That is the whole setup. The first sync starts immediately; after that it runs
-every hour by default.
+That is the whole setup for downloads. The first one starts immediately; after
+that every playlist is checked each hour by default.
+
+### First playlist sync
+
+To keep a playlist the same on Apple Music and YouTube Music, you need:
+
+| For | What |
+| --- | --- |
+| Apple Music | A membership of the Apple Developer Program (paid) for a MusicKit key, and an active Apple Music subscription |
+| YouTube Music | An OAuth client in Google Cloud, and the web UI opened at `https://…` or `http://localhost` |
+
+1. Create both by following [Account setup](docs/CROSS_PLATFORM_SYNC.md#account-setup). The Google values go into `.env`; run `docker compose up -d` after that. The Apple token is entered in the next step.
+2. **Settings** → **Sync services** → connect Apple Music and YouTube Music.
+3. **Playlists** → **Add playlist** → **Choose playlists**: choose one on each service and which one to copy from.
+4. Look at the changes of the first check on the playlist's page and select **Apply**. Nothing is changed before that.
 
 > **Before you expose this.** The UI binds to every interface and has no login
 > unless you give it one. On anything reachable from outside your network, set
@@ -218,13 +232,21 @@ a restart.
 | `albumFolderTemplate` | `{album_artist}/{album}` | Folder layout. |
 | `singleDiscFileTemplate` | `{track:02d} {title}` | File naming. |
 | `multiDiscFileTemplate` | `{disc}-{track:02d} {title}` | File naming for multi-disc albums. |
+| `compilationFolderTemplate` | `Compilations/{album}` | Folder of a compilation. |
+| `noAlbumFolderTemplate` / `noAlbumFileTemplate` | `{artist}/Unknown Album` / `{title}` | Folder and file name of a track without an album. |
+| `truncate` | none | Longest file or folder name, 20 to 255 characters. `0` or `null` is no limit. |
+| `language` | `en-US` | Language of the tags, as Apple Music names it. |
+| `coverFormat` / `coverSize` | `jpg` / `1200` | Cover art: `jpg`, `png` or `raw`, and its width in pixels. |
 | `prunePlaylistEntries` | `true` | Leave undownloadable tracks out of the `.m3u8`. |
 | `safeFilenames` | `false` | ASCII-only filenames. |
 | `concurrency` | `1` | Playlists synced in parallel. |
 | `autoUpdate` / `autoUpdateGamdl` / `autoUpdateInterval` | `true` / `true` / `86400` | Self-update behaviour. |
 
-`alac` and `atmos` need a Widevine device file at `/config/device.wvd`. Without
-one, tracks fall back to AAC rather than failing.
+With `alac` or `atmos`, a track that Apple does not offer in that quality is
+downloaded as AAC. gamdl's own documentation says that `alac` probably does not
+work with a `cookies.txt` sign-in: Apple can list the lossless stream and then
+refuse it, and those tracks are missing from the library. Use `aac-legacy` if
+that happens.
 
 ---
 

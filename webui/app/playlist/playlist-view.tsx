@@ -95,6 +95,7 @@ export function PlaylistPage() {
         status.data?.playlists ?? [],
         bridge.snapshot?.pairs ?? [],
         bridge.snapshot?.plans ?? [],
+        bridge.snapshot?.checking,
       ),
     [status.data, bridge.snapshot],
   )
