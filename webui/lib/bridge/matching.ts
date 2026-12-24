@@ -389,6 +389,12 @@ export function titleGuests(title: string): string[] {
 function creditNames(...artists: string[]): string[] {
   return artists.flatMap(artistSet).map(compact)
 }
+/** A title in plain letters: no accents, one kind of bracket, signs and part numbers spelled out. */
+const plainLetters = (title: string) =>
+  spellSigns(
+    // Accents go first, so "(Vídeo Oficial)" is read like "(Video Oficial)".
+    partNumbers(asciiBrackets(title.normalize('NFKD')).replace(/\p{M}/gu, '').replace(MV, ' ')),
+  )
 /**
  * A title with the notes that do not change which recording it is removed:
  * featured artists and remaster/edition stamps. "Live", "Remix" and the like
@@ -401,13 +407,7 @@ function creditNames(...artists: string[]): string[] {
  */
 export function titleKey(title: string, artists: readonly string[] = []): string {
   const key = normalize(
-    resolveBrackets(
-      // Accents go first, so "(Vídeo Oficial)" is read like "(Video Oficial)".
-      spellSigns(
-        partNumbers(asciiBrackets(title.normalize('NFKD')).replace(/\p{M}/gu, '').replace(MV, ' ')),
-      ),
-      artists,
-    )
+    resolveBrackets(plainLetters(title), artists)
       .replace(BARE_CREDIT, ' ')
       // "w/ Strings" is an arrangement, and "w/ Guest" is a credit only when
       // the guest is confirmed. Otherwise the words are kept, so the title
@@ -587,12 +587,43 @@ function sameCredit(a: Track, b: Track): boolean {
     .map(compact)
     .some((name) => right.includes(name))
 }
+type TitleRead = { key: string } | { key: null; words: Set<string> }
+const KEPT_TITLES = 20_000
+const titlesRead = new Map<string, TitleRead>()
+/**
+ * The key of a title that reads the same whoever the artists are. A title with
+ * "with" or "w/" in it, where they matter (see `titleKey`), has none, and every
+ * word its key can have instead. Kept, because a check compares every waiting
+ * track with every free entry.
+ */
+function readTitle(title: string): TitleRead {
+  let read = titlesRead.get(title)
+  if (!read) {
+    const letters = plainLetters(title)
+    read = /with|w\//i.test(letters)
+      ? { key: null, words: new Set(['and', 'with', ...fold(letters).split(' ')]) }
+      : { key: titleKey(title) }
+    if (titlesRead.size >= KEPT_TITLES) titlesRead.clear()
+    titlesRead.set(title, read)
+  }
+  return read
+}
 /**
  * Whether the two titles name the same recording. The artists of both tracks
  * say whether "(with X)" in a title is a credit, and so does a credit for X
  * in the other title.
  */
 function sameTitle(a: Track, b: Track): boolean {
+  const [left, right] = [readTitle(a.title), readTitle(b.title)]
+  if (left.key !== null && right.key !== null) return Boolean(left.key) && left.key === right.key
+  // A credit only takes words out of a title.
+  const [plain, named] = left.key === null ? [right.key, left] : [left.key, right]
+  if (
+    plain !== null &&
+    named.key === null &&
+    plain.split(' ').some((word) => !named.words.has(word))
+  )
+    return false
   const artists = creditNames(a.artist, b.artist)
   const key = titleKey(a.title, [...artists, ...titleGuests(b.title)])
   return Boolean(key) && key === titleKey(b.title, [...artists, ...titleGuests(a.title)])

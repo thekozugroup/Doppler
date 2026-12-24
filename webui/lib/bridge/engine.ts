@@ -237,6 +237,9 @@ const isReplaced = (item: Replaced, side: Replaced['side'], track: Track) =>
   !item.removed &&
   item.side === side &&
   (item.entryId ? track.entryId === item.entryId : track.id === item.id)
+/** Whether `track` is an old entry the service has removed, but still lists. */
+const isRemoved = (item: Replaced, side: Replaced['side'], track: Track) =>
+  Boolean(item.removed && item.entryId) && item.side === side && track.entryId === item.entryId
 /** Whether the recording that took the old entry's place is in `tracks`. */
 const replacementListed = (item: Replaced, tracks: Track[]) =>
   tracks.some((track) => track.id === item.by && !isReplaced(item, item.side, track))
@@ -251,7 +254,8 @@ const replacementListed = (item: Replaced, tracks: Track[]) =>
  * A service can answer with the playlist as it was a moment before an add.
  * So for a few minutes after a replacement, a reading without the new
  * recording does not end the wait, and the recording is taken to be there
- * (see `lagging`) whether or not the old entry is. A record made at a time
+ * (see `lagging`) whether or not the old entry is. An old entry that was
+ * removed and is listed all the same is taken to be gone (see `isRemoved`). A record made at a time
  * still to come, or at none, gets no such trust.
  */
 function standing(
@@ -265,9 +269,8 @@ function standing(
     const listed = replacementListed(item, tracks)
     const age = item.at ? now - Date.parse(item.at) : Infinity
     const recent = age >= 0 && age < REPLACEMENT_GRACE
-    return tracks.some((track) => isReplaced(item, item.side, track))
-      ? listed || recent
-      : !listed && recent
+    if (tracks.some((track) => isReplaced(item, item.side, track))) return listed || recent
+    return recent && (!listed || tracks.some((track) => isRemoved(item, item.side, track)))
   })
 }
 /** The replacements among `replaced` that the reading of their playlist does not list yet. */
@@ -696,8 +699,17 @@ export async function analyse(
         })
       return track
     })
-  const sourceTracks = restore(sourceRaw, lastHeld(old, 'source'), 'source')
-  const destinationTracks = restore(destinationRaw, lastHeld(old, 'destination'), 'destination')
+  // An old entry the service has removed, but still lists for a while, is left
+  // out. As an entry of its own it could stand for a track, and the entry that
+  // track has would be listed for removal instead.
+  const present = (tracks: Track[], side: Issue['side']) =>
+    tracks.filter((track) => !replaced.some((item) => isRemoved(item, side, track)))
+  const sourceTracks = restore(present(sourceRaw, 'source'), lastHeld(old, 'source'), 'source')
+  const destinationTracks = restore(
+    present(destinationRaw, 'destination'),
+    lastHeld(old, 'destination'),
+    'destination',
+  )
 
   const skipped = new Set(pair.skipped || [])
   const links = { ...old.links }

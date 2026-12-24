@@ -1123,3 +1123,65 @@ test('a late replacement goes to the track that waits, not only to those that sh
   for (let run = 0; run < 2; run++) await engine.runScheduled('pair', factory)
   assert.equal(to.records.filter((item) => item.id === 'dc').length, 1)
 })
+
+for (const listed of ['neither change', 'only the addition'])
+  test(`an old entry that is removed but still listed stands for no track (${listed})`, async () => {
+    const live = { album: 'Live at Home' }
+    const { to, factory } = await start(
+      'apple',
+      [
+        track('s1', 'Alpha', { entryId: 'se1', ...alpha }),
+        track('s2', 'Alpha (Live)', { entryId: 'se2', ...live }),
+        track('s3', 'Beta', { entryId: 'se3' }),
+      ],
+      [liveAlpha, { ...liveAlpha, entryId: 'de2' }, track('db', 'Beta', { entryId: 'de3' })],
+      { destination: releases },
+      { mode: 'mirror', auto: 'all' },
+    )
+    // A person chose the live recording for the studio track.
+    await saveMemory('pair', { ...(await readMemory('pair')), links: { s1: 'dx' } })
+    assert.deepEqual((await engine.previewPair('pair', factory)).additions, [])
+    const caughtUp = lagging(to)
+    await replaceLive(factory, 'dc')
+    const added = to.records.find((item) => item.id === 'dc')!
+    if (listed === 'only the addition') {
+      to.snapshot = [...to.snapshot!, { ...added }]
+      await engine.previewPair('pair', factory)
+    }
+    const { removals, additions, unmatchedDestination } = await savedPlan()
+    assert.deepEqual([removals, additions, unmatchedDestination], [[], [], []])
+    await engine.runScheduled('pair', factory)
+    caughtUp()
+    for (let run = 0; run < 2; run++) await engine.runScheduled('pair', factory)
+    assert.deepEqual(ids(to.records).sort(), ['db', 'dc', 'dx'])
+  })
+
+test('a late replacement does not stand for a track with another name', async () => {
+  const { to, factory } = await start(
+    'apple',
+    [track('s1', 'Beta', { entryId: 'se1' })],
+    [liveAlpha],
+    { destination: [...releases, track('db', 'Beta')] },
+  )
+  await engine.previewPair('pair', factory)
+  lagging(to)
+  await replaceLive(factory, 'dc')
+  assert.deepEqual(
+    (await savedPlan()).additions.map((match) => match.target?.id),
+    ['db'],
+  )
+})
+
+test('the recording of a saved replacement is kept only when it can be read', async () => {
+  const record = { side: 'destination', entryId: 'd1', id: 'a', by: 'dc' }
+  const recording = track('dc', 'Alpha')
+  for (const saved of [recording, null, 'dc', { id: 'dc' }, { ...recording, title: 5 }]) {
+    await saveMemory('pair', {
+      ...(await readMemory('pair')),
+      replaced: [{ ...record, recording: saved }],
+    } as never)
+    assert.deepEqual((await readMemory('pair')).replaced, [
+      saved === recording ? { ...record, recording } : record,
+    ])
+  }
+})
