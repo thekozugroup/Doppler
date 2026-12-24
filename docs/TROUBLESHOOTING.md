@@ -194,8 +194,9 @@ NM3U8DLRE_URL=http://your-mirror/N_m3u8DL-RE_v0.2.1_linux-x64_20240828.tar.gz \
 ```
 
 `NM3U8DLRE_URL` overrides the download location entirely. Failing that, set
-`DOWNLOAD_MODE=ytdlp` — yt-dlp ships with gamdl, so the image needs no external
-binary at all, at some cost in download speed.
+**Settings → Audio → Download engine** to yt-dlp, or `DOWNLOAD_MODE=ytdlp` in
+`.env` if nothing has been saved under Settings yet. yt-dlp ships with gamdl, so
+the image needs no external binary at all, at some cost in download speed.
 
 **Builds fail with a TLS or certificate error.** A corporate proxy is
 intercepting the build. Configure Docker's build proxy settings rather than
@@ -231,21 +232,22 @@ updater runs `gamdl --version` and re-probes its options before accepting an
 upgrade. Check `config/.update-state.json` for `rolledBack: true` and the log
 for the reason. To pin a known-good version:
 
-```bash
-# .env
-GAMDL_VERSION=5.0
-AUTO_UPDATE_GAMDL=false
-```
-
-then `docker compose up -d --build`.
+1. Turn off **Settings → Updates → Update gamdl automatically**. The setting
+   wins over `AUTO_UPDATE_GAMDL` in `.env` once anything has been saved under
+   Settings.
+2. Set the version in `.env`, for example `GAMDL_VERSION=5.0`.
+3. Run `docker compose up -d --build`.
 
 **I want to update immediately rather than waiting for the interval.**
 
 ```bash
+rm -f config/.update-state.json
 docker compose restart gamdl-downloader
 ```
 
-The check runs at the top of each cycle when it is due.
+The check runs at the start of a cycle, when the interval has passed since the
+last one. The file holds the time of the last one, so a restart alone does not
+start a check. **Keep tools updated** has to be on.
 
 ---
 

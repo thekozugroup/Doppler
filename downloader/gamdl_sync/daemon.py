@@ -137,7 +137,12 @@ class Daemon:
         self.tags = TagCache(self.paths.tag_cache)
         self.caps: GamdlCapabilities = GamdlCapabilities.permissive()
         self.cycle = 0
-        self._scoped_urls: list[str] = []
+        #: What was asked for and has not been started: these playlists, or all.
+        self._requested_urls: set[str] = set()
+        self._requested_all = False
+        #: When every playlist is to be checked next. A cycle for some of them
+        #: does not move it.
+        self._full_due = 0.0
         self._last_heartbeat = 0.0
         self._state = "starting"
         self._detail = ""
@@ -212,13 +217,16 @@ class Daemon:
             # sync — which it does every time a playlist is added. Housekeeping
             # must always reason about the full set: scoping it would treat the
             # other playlists as though the user had deleted them.
+            # Requests are read first: whoever asks lists the playlist before asking.
+            self._handle_commands()
             configured = load_playlist_urls(self.paths.playlists)
             targets = configured
-            if self._scoped_urls:
-                scoped = [u for u in configured if u in self._scoped_urls]
+            if self._requested_urls and not self._requested_all:
+                scoped = [u for u in configured if u in self._requested_urls]
                 if scoped:
                     targets = scoped
-                self._scoped_urls = []
+            self._requested_urls = set()
+            self._requested_all = False
 
             if not configured:
                 log.info("no playlists configured; waiting %ss", EMPTY_RETRY_SECONDS)
@@ -247,9 +255,14 @@ class Daemon:
             if self.stop_event.is_set():
                 break
 
-            log.info("cycle complete; next check in %ss", settings.frequency)
+            now = time.monotonic()
+            if targets is configured:
+                self._full_due = now + settings.frequency
+            # The interval may have been shortened since.
+            wait = max(0.0, min(self._full_due - now, settings.frequency))
+            log.info("cycle complete; next check in %ds", wait)
             self._beat("sleeping")
-            self._sleep(settings.frequency)
+            self._sleep(wait)
 
         self._beat("stopped", force=True)
         log.info("downloader stopped cleanly")
@@ -386,8 +399,11 @@ class Daemon:
             duration_seconds=time.monotonic() - started,
             error=outcome.error,
         )
-        if outcome.name:
-            self.names.set_name(url, outcome.name)
+        # Only where Apple's title is not known. The file's name is not stored:
+        # it has lost the characters a file cannot carry, and can end in the
+        # suffix that tells two playlists of one title apart.
+        if title and not self.names.read().get(url, {}).get("name"):
+            self.names.set_name(url, title)
 
     # ------------------------------------------------------------------ #
     # One playlist
@@ -630,6 +646,9 @@ class Daemon:
         """Wait, but stay responsive to signals and to the control channel."""
         deadline = time.monotonic() + max(0.0, seconds)
         self.wake_event.clear()
+        # What was asked for while the cycle ran is not left for the next one.
+        if self._handle_commands() or self._requested_all or self._requested_urls:
+            return
         while not self.stop_event.is_set():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -646,10 +665,14 @@ class Daemon:
         for command in self.control.poll():
             if command.name == SYNC_NOW:
                 log.info("sync requested via control channel")
-                self._scoped_urls = command.urls
+                if command.urls:
+                    self._requested_urls.update(command.urls)
+                else:
+                    self._requested_all = True
                 wake = True
             elif command.name == RELOAD:
                 log.info("settings reload requested")
+                self._requested_all = True
                 wake = True
             elif command.name == CANCEL:
                 log.info("cancel requested")
@@ -678,10 +701,19 @@ def _count_entries(path: Path) -> int:
 _KNOWN_FAILURES = (
     ("cookies", "The Apple Music cookies are missing or expired. Upload a fresh cookies.txt."),
     ("401", "Apple rejected the sign-in (401). The cookies have probably expired."),
-    ("403", "Apple refused the request (403). Upload fresh cookies, and check the account can play this playlist."),
+    (
+        "403",
+        "Apple refused the request (403). Upload fresh cookies, and check the account can play this playlist.",
+    ),
     ("subscription", "This Apple Music account does not have an active subscription."),
-    ("not found", "Apple could not find that playlist. Check that its link still opens in Apple Music."),
-    ("wvd", "This audio quality needs a .wvd device file. Add one at /config/device.wvd, or choose AAC in Settings."),
+    (
+        "not found",
+        "Apple could not find that playlist. Check that its link still opens in Apple Music.",
+    ),
+    (
+        "wvd",
+        "This audio quality needs a .wvd device file. Add one at /config/device.wvd, or choose AAC in Settings.",
+    ),
     ("n_m3u8dl-re", "N_m3u8DL-RE failed. In Settings, set Download engine to yt-dlp."),
 )
 

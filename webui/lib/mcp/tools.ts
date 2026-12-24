@@ -88,6 +88,8 @@ const PLAN_ID = {
   description: 'From get_decisions. Use the latest: every decide and every search changes it.',
 }
 /** Words to search for. A service takes no more, so a longer one is refused, not cut. */
+/** How far back read_log looks for a text. */
+const LOG_LINES_SEARCHED = 2000
 const QUERY = { type: 'string', maxLength: 200 }
 const SOURCE_ID = {
   type: 'string',
@@ -517,7 +519,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'search_service',
     title: 'Search Apple Music or YouTube Music',
-    description: `Searches a service’s catalogue for words and returns the recordings found, each with album, release date and the library rules it breaks (rule_issues, empty when none). Changes nothing; spends search allowance: each call counts as one of the agent’s ${SEARCHES_PER_HOUR} searches an hour, and on YouTube Music uses 100 units of the daily allowance.`,
+    description: `Searches a service’s catalogue for words and returns the recordings found, each with album, release date and the library rules it breaks (rule_issues, empty when none). Changes nothing; spends search allowance: each call is one of the agent’s ${SEARCHES_PER_HOUR} searches an hour, and on YouTube Music 100 units of the daily allowance. Its ids are not for decide: use find_replacements or search_recordings there.`,
     inputSchema: obj(
       {
         service: { type: 'string', enum: ['apple_music', 'youtube_music'] },
@@ -1107,13 +1109,18 @@ export async function callTool(
         const count = typeof args.lines === 'number' ? args.lines : 80
         const contains = str(args.contains).toLowerCase()
         // Read more than asked for when filtering, so a filter still finds lines.
-        const tail = await readTextTail(DOWNLOADER_LOG, contains ? 2000 : count)
+        const tail = await readTextTail(DOWNLOADER_LOG, contains ? LOG_LINES_SEARCHED : count)
         if (tail === null) return text('The downloader has not written a log yet.')
         const lines = tail.split('\n').filter((line) => line.trim())
         const kept = contains
           ? lines.filter((line) => line.toLowerCase().includes(contains))
           : lines
-        return text(kept.slice(-count).join('\n') || 'No log lines match.')
+        return text(
+          kept.slice(-count).join('\n') ||
+            (contains
+              ? `None of the last ${LOG_LINES_SEARCHED} log lines contains that text.`
+              : 'The downloader has not written a log yet.'),
+        )
       }
       case 'check_sync': {
         const { pair } = await pairAndPlan(str(args.pair_id))
@@ -1177,7 +1184,7 @@ export async function callTool(
         )
       }
       case 'search_service': {
-        const query = str(args.query).slice(0, 200)
+        const query = str(args.query)
         if (!query) return refused('Give the words to search for in query. Nothing was done.')
         if (args.service !== 'apple_music' && args.service !== 'youtube_music')
           return refused('service must be apple_music or youtube_music. Nothing was done.')

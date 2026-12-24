@@ -15,8 +15,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { actionError, ShownError } from '@/lib/api'
+import { actionError, outcomeUnknown, ShownError } from '@/lib/api'
 import { providerName, type Provider } from '@/lib/bridge/types'
+import { refreshBridge } from '@/hooks/use-bridge'
 import { action } from './api'
 
 interface MusicKitInstance {
@@ -69,6 +70,15 @@ export function ConnectionPanel({
   const [error, setError] = React.useState('')
   const [tokenError, setTokenError] = React.useState('')
   const name = providerName(provider)
+  // What the dialog is for, fixed when it opens. An answer that was lost can
+  // have done its work: the dialog then says so and closes. It never turns into
+  // its opposite under the hands of the person.
+  const [leave] = React.useState(connected)
+  React.useEffect(() => {
+    if (!busy && connected !== leave)
+      onChanged(`${name} is ${connected ? 'connected' : 'disconnected'}.`)
+    // `onChanged` is a new function on each draw, and closes the dialog.
+  }, [busy, connected, leave, name])
   const leaving = React.useRef(false)
   // Coming back with the browser's Back button can restore this page as it was left.
   React.useEffect(() => {
@@ -86,7 +96,9 @@ export function ConnectionPanel({
     try {
       await fn()
     } catch (err) {
-      setError(actionError(err, what))
+      // Read before anything is said: what was done after all is then known.
+      const latest = outcomeUnknown(err) ? await refreshBridge() : null
+      if (!latest || latest.connections[provider] === leave) setError(actionError(err, what))
       setBusy(false)
       return
     }
@@ -143,7 +155,7 @@ export function ConnectionPanel({
       <DialogContent busy={busy} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {connected ? (
+            {leave ? (
               <>
                 Disconnect <span translate="no">{name}</span>?
               </>
@@ -154,7 +166,7 @@ export function ConnectionPanel({
             )}
           </DialogTitle>
           <DialogDescription>
-            {connected
+            {leave
               ? 'Disconnecting removes the saved sign-in from the config folder. Your playlists and syncs are not changed, but they cannot be checked until you connect again. To revoke access completely, also remove Gamdl in your account’s connected-apps settings.'
               : provider === 'apple'
                 ? 'Playlist access uses MusicKit and is separate from the downloader’s cookies. You need an Apple Developer account and an Apple Music subscription.'
@@ -162,7 +174,7 @@ export function ConnectionPanel({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-5">
-          {!connected && provider === 'apple' ? (
+          {!leave && provider === 'apple' ? (
             <Field
               label="MusicKit developer token"
               htmlFor="developer-token"
@@ -207,7 +219,7 @@ export function ConnectionPanel({
               />
             </Field>
           ) : null}
-          {!connected && needsSetup ? (
+          {!leave && needsSetup ? (
             <div className="inline-note">
               <p className="font-medium">Google sign-in is not set up yet</p>
               <p className="mt-1 text-muted-foreground">
@@ -226,9 +238,9 @@ export function ConnectionPanel({
         </DialogBody>
         <DialogFooter>
           <Button variant="secondary" busy={busy} onClick={onClose}>
-            {connected ? 'Keep connected' : 'Cancel'}
+            {leave ? 'Keep connected' : 'Cancel'}
           </Button>
-          {connected ? (
+          {leave ? (
             <Button
               variant="destructive"
               pending={busy}

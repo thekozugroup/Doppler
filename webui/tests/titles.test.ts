@@ -1296,8 +1296,29 @@ test('a live note in another language, or with a year or a place, is a version l
     'Canción (feat. Luis Live HD Remastered)',
     'Canción (feat. Luis Live 4K 1999)',
     'Canción (feat. Luis cover by Bob)',
+    'Canción (feat. Luis Live à Paris)',
+    'Canción (feat. Luis Live au Zénith)',
+    'Canción (feat. Luis Live sur Seine)',
+    'Canción (feat. Luis Live nel Parco)',
+    'Canción (feat. Luis Live Performance at Wembley)',
+    'Canción (feat. Luis Live Session at Maida Vale)',
+    'Canción (feat. Luis Acoustic at Abbey Road)',
+    'Canción (feat. Luis Unplugged in New York)',
+    'Canción (feat. Luis Live Recording)',
+    'Canción (feat. Luis Live Tour 2019)',
+    'Canción (feat. Luis Live/Acoustic)',
+    'Canción (feat. Luis Live 1998-1999)',
+    'Canción (feat. Luis Live - Remastered)',
+    'Canción (feat. Luis Remix 2019 by Bob)',
+    'Canción (prod. Luis Live - Remastered)',
+    'Canción feat. Luis Live à Paris',
+    'Canción feat. Luis Live Recording',
   ])
     assert.equal(sameTrack(song('Canción'), song(title)), false, title)
+  for (const note of ['Live à Paris', 'Live Performance at Wembley', 'Live Recording', 'Live Tour'])
+    assert.equal(isVersionNote(note), true, note)
+  for (const name of ['Piano in the Dark', 'Mix in Motion', 'Cover from Heaven'])
+    assert.equal(isVersionNote(name), false, name)
   // The name of a song that starts with the phrase is a name.
   const named = youtubeTrack({
     id: 'v',
@@ -1320,8 +1341,39 @@ test('a description with an endless run of spaces does not hold up the server', 
     `Provided to YouTube by X\n\nHello${spaces}· A${spaces}B${spaces}\n\nAlbum${spaces}\n`,
   )
   assert.ok((parsed?.artist.length ?? 0) < 400)
+  const long = 'word '.repeat(2000)
+  const capped = parseArtTrack(`Provided to YouTube by X\n\n${long}· ${long}\n\n${long}\n`)
+  for (const part of [capped?.title, capped?.artist, capped?.album])
+    assert.ok(part && part.length <= 300, `${part?.length}`)
   assert.equal(sameArtist(`A${spaces}B`, 'A B'), true)
   assert.equal(sameArtist(`A${spaces}B`, 'Someone'), false)
   // Without the clean-up this takes seconds.
   assert.ok(performance.now() - started < 500)
+})
+
+test('a title of repeated version words is read in no time', () => {
+  const words =
+    `live|en vivo|remix|re-edit|a cappella|session|pt. 2|pt. ii|pt.ii|part ii|take 2|take ii|8d|8d audio|audio|bass boosted|boosted|sped up|official|official video|music video|lyric video|lyrics|video|hd|4k|1999|'99|performance|recording|tour|remastered|at|by|in|@`.split(
+      '|',
+    )
+  const track = (title: string) => ({ id: title, title, artist: 'Ana', duration: 200 })
+  const plain = track('Song')
+  // Longer step by step, so a pattern that takes twice as long for each word
+  // fails here and does not run for hours.
+  for (let length = 60; length <= 300; length += 40)
+    for (const a of words)
+      for (const b of words)
+        for (const [open, close] of [
+          [' feat. x ', ''],
+          [' (feat. x ', 'z)'],
+          [' (with x ', 'z)'],
+          [' - ', 'z'],
+        ]) {
+          const title = `S${open}${`${a} ${b} `.repeat(150)}`.slice(0, length) + close
+          const started = performance.now()
+          sameTrack(plain, track(title))
+          isVersionNote(title.slice(4))
+          const took = performance.now() - started
+          assert.ok(took < 250, `${took} ms: ${title}`)
+        }
 })

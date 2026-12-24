@@ -360,8 +360,10 @@ Credits in a title:
   Reprise, Sped Up, Slowed, Reverb, Reimagined, Redux, Flip, VIP, Re-Recorded,
   Bass Boosted, 8D Audio, Interlude, Piano, Alternate, and "Pt.", "Part" or
   "Take" with a number ("Pt. 2", "Part II", "Take 2"). A year, a video
-  note, a place or "by" and a name can follow them: "Song (feat. Guest Live
-  1999)" and "Song (feat. Guest Remix by Someone)" are not "Song".
+  note, "recording", "tour", a place ("at", "in", "from", "@") or "by" and a
+  name can follow them: "Song (feat. Guest Live 1999)", "Song (feat. Guest
+  Acoustic at Abbey Road)" and "Song (feat. Guest Remix by Someone)" are not
+  "Song".
 - A featured artist whose name contains a version word, such as Mix Master
   Mike or Cover Drive, is read as a guest. A guest name that ends in such a
   word, such as (feat. DJ Mix), cannot be told from a version note, so the

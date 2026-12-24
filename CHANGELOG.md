@@ -14,9 +14,10 @@
     beside it.
   - When the request to apply changes is cut off, the page says "Applying
     changes…" and then how it ended. Until the page can tell, it says that
-    it is not known whether the changes were applied. All other actions,
-    also those in dialogs, say the same when no answer came. Before, it said that
-    they were not applied while they still were. Changes that finish being
+    it is not known whether the changes were applied. Before, it said that
+    they were not applied while they still were. All other actions that save
+    or change something, also those in dialogs, say the same when no answer
+    came. Changes that finish being
     applied this way, or by an hourly check while the page is open, are
     announced.
   - Why **Library rules**, **Sync options** or **Sync two playlists** could not
@@ -755,6 +756,31 @@
 
 ### Fixed
 
+- **A playlist added while others download is no longer left waiting.** The
+  downloader took the request but then waited for its next hourly check, and
+  that check left out the other playlists. With two playlists added one after
+  the other, only the last was downloaded. Requests are now kept, added
+  together and started as soon as the running downloads end, and a request for
+  some playlists does not put off the check of all of them.
+- **A playlist keeps its Apple title in the `#PLAYLIST` tag.** From the second
+  download on, "AC/DC: Best?" was written with the characters its file name
+  uses instead.
+- **A crafted video title or description can no longer stop the web UI.** Text
+  that repeats a version word many times took minutes to read.
+- A credit such as "feat. Guest Live à Paris", "feat. Guest Live Recording",
+  "feat. Guest Acoustic at Abbey Road" or "feat. Guest Live - Remastered" is
+  read as another recording, not as the studio track.
+- The dialog that connects or disconnects a service keeps its purpose. When the
+  answer to **Authorize with Apple** was lost although it had worked, the open
+  dialog turned into "Disconnect Apple Music?". It now closes and says that
+  Apple Music is connected.
+- When changes had been applied without an answer and **Apply** was pressed
+  again, the page said nothing. It says that the changes were applied.
+- When an update takes away the row that has keyboard focus, focus goes to the
+  next row, not to the top of the page.
+- The documented ways to pin a gamdl version and to update at once work: the
+  first did nothing once a setting had been saved, the second did not start a
+  check.
 - Replacing a track with a recording that is already in the playlist: the
   existing entry is kept and linked, nothing is added, and the old entry is
   removed (YouTube Music) or, when Apple Music is the playlist copied to,

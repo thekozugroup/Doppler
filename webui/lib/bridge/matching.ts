@@ -99,7 +99,7 @@ const PRODUCER = /^\s*(?:prod\b\.?|produced\s+by\b)\s*(?:by\s+)?\S/i
 // Words that name another recording. "Pt.", "Part" and "Take" count only with
 // their number ("Pt. 2", "Part II", "Take 2"), so a name such as "Arvo Pärt"
 // is not read as one.
-export const VERSION_WORD = `${LIVE_ABROAD}|live|remix(?:ed|es)?|rmx|rework(?:ed)?|re-?edit|edit|bootleg|mash-?up|unplugged|acoustic|stripped|instrumental|karaoke|cover|demo|version|ver|mix|dub|extended|sessions?|a cappella|acapella|reprise|sped up|slowed|nightcore|orchestral|symphonic|reimagined|redux|flip|vip|re-?record(?:ed|ing)|(?:pt\\.?|part|take)(?:\\s*\\d+|(?:(?<=\\.)\\s*|\\s+)[ivx]+)|bass boosted|boosted|8d(?:\\s+audio)?|reverb|interlude|piano|alternate`
+export const VERSION_WORD = `${LIVE_ABROAD}|live|remix(?:ed|es)?|rmx|rework(?:ed)?|re-?edit|edit|bootleg|mash-?up|unplugged|acoustic|stripped|instrumental|karaoke|cover|demo|version|ver|mix|dub|extended|sessions?|a cappella|acapella|reprise|sped up|slowed|nightcore|orchestral|symphonic|reimagined|redux|flip|vip|re-?record(?:ed|ing)|(?:pt\\.?|part|take)(?:\\s*\\d+|\\s*(?<=[.\\s])[ivx]+)|bass boosted|boosted|8d(?:\\s+audio)?|reverb|interlude|piano|alternate`
 // A credit ends at a version word only when version words are all that
 // follows: "(feat. Guest Remix)" loses the guest and keeps "Remix", and
 // "(feat. Guest Extended Mix)" keeps "Extended Mix". A guest whose name holds
@@ -116,9 +116,20 @@ export const VERSION_WORD = `${LIVE_ABROAD}|live|remix(?:ed|es)?|rmx|rework(?:ed
 // Live, '99)", "(feat. Guest Live HD Remastered)", "(feat. Guest Remix by
 // Someone)". After a live note in another language anything can.
 const YEAR = `(?:19|20)\\d{2}|['’]\\d{2}`
-// Where a live recording was made: "Live at …", "Live @ …", "Live en …".
-const LIVE_AT = `live(?:\\s+(?:at|in|from|on|en|em|à|au|aux|sur|dans|nel|dal)\\s|\\s*@)`
-const VERSION_TAIL = `(?:(?:${VERSION_WORD})\\.?(?:[\\s,+&]+(?:${VERSION_WORD}|${YEAR}|${NOTE_WORD}|performance|remaster(?:ed)?)(?!\\w)\\.?)*|(?:${VERSION_WORD}|covered)\\s+by\\s[^()\\[\\]]*?|${LIVE_AT}[^()\\[\\]]*?|(?:${LIVE_ABROAD})\\s[^()\\[\\]]*?)`
+// Where a recording was made: "Live at …", "Acoustic @ …". The words of other
+// languages count only right after "live": "Live en …", "Live à …" (accents are
+// gone by then).
+const PLACE = '(?:\\s+(?:at|in|from)\\s|\\s*@)'
+const LIVE_AT = `live(?:${PLACE}|\\s+(?:on|en|em|a|au|aux|sur|dans|nel|dal)\\s)`
+/**
+ * One word of `words`, read in one way only. A pattern can otherwise split
+ * "8d audio" as one word or as two, and a list of thirty such words then takes
+ * minutes to give up on. The backreference makes the first reading final.
+ */
+const once = (name: string, words: string) => `(?=(?<${name}>(?:${words})(?!\\w)\\.?))\\k<${name}>`
+const NOTE_LIST = `(?:[\\s,+&/–—-]+${once('next', `${VERSION_WORD}|${YEAR}|${NOTE_WORD}|performance|record(?:ing|ed)|tour|remaster(?:ed)?`)})*`
+const REST = '[^()\\[\\]]*?'
+const VERSION_TAIL = `(?:${once('first', VERSION_WORD)}${NOTE_LIST}(?:(?:${PLACE}|\\s+by\\s)${REST})?|covered\\s+by\\s${REST}|${LIVE_AT}${REST}|(?:${LIVE_ABROAD})\\s${REST})`
 // Well-known acts whose name ends in a version word. KNOWN_GUEST is the same
 // list in the form the credit patterns need: it matches where the version
 // word would start.
@@ -173,8 +184,11 @@ const AFTER_DASH = /\s[-–—]\s*(\S.*)$/
  * for "Prod. X Remix", "Live" for "Prod. X - Live". Text after a dash is
  * always kept. Empty when the bracket holds the credit alone.
  */
-const versionTail = (inside: string) =>
-  AFTER_DASH.exec(inside)?.[1] ?? CREDIT_TAIL.exec(inside)?.[1] ?? ''
+const versionTail = (inside: string) => {
+  const dashed = AFTER_DASH.exec(inside)
+  const name = dashed ? inside.slice(0, dashed.index) : inside
+  return [CREDIT_TAIL.exec(name)?.[1], dashed?.[1]].filter(Boolean).join(' - ')
+}
 /**
  * A bracket with "feat." in it, without the credit. After a dash that follows
  * the credit everything is kept: "(feat. Guest - Reimagined)" gives
@@ -183,7 +197,9 @@ const versionTail = (inside: string) =>
 const withoutCredit = (inside: string) => {
   const at = inside.search(CREDIT)
   const dashed = AFTER_DASH.exec(inside.slice(at))
-  return dashed ? `${inside.slice(0, at)} ${dashed[1]}` : inside.replace(BRACKET_CREDIT, ' ')
+  if (!dashed) return inside.replace(BRACKET_CREDIT, ' ')
+  // "(feat. Guest Live - Remastered)" says "Live" before its dash.
+  return `${inside.slice(0, at + dashed.index).replace(BRACKET_CREDIT, ' ')} ${dashed[1]}`
 }
 const WITH_LEAD = new RegExp(`^\\s*${WITH}\\s*`, 'i')
 /**
@@ -426,8 +442,9 @@ const LIVE_ABROAD_IN = new RegExp(
   `^(?:${LIVE_ABROAD})\\s+(?:(?:en|em|n[oa]s?|a|ai|al|all[aoe]|agli|aux?|d[aoei]s?|del|della|dal|dalla|desde|du|dans|sur|nel|nella|from|at|in)\\s+\\S|(?:all|nell|dall|dell|a|d|l)['’]\\S)`,
   'i',
 )
-const LIVE_AT_NOTE = new RegExp(`^${LIVE_AT}\\s*\\S`, 'i')
-const NOTE_QUALIFIER = /\b(radio|single|album|club|original|bonus|track|performance)\b/gi
+const LIVE_AT_NOTE = new RegExp(`^(?:${LIVE_AT}|live${NOTE_LIST}${PLACE})\\s*\\S`, 'i')
+const NOTE_QUALIFIER =
+  /\b(radio|single|album|club|original|bonus|track|performance|record(?:ing|ed)|tour)\b/gi
 const NOTE_YEAR = new RegExp(`(?<!\\w)(?:${YEAR})(?!\\w)`, 'g')
 /**
  * Whether the text after a dash describes the version and is not a name:

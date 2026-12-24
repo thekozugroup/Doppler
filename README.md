@@ -90,6 +90,13 @@ Most things are in the web UI under **Settings** and are written to
 `config/settings.json`. `.env` covers what has to be set before the containers
 start.
 
+Once anything has been saved under **Settings**, that file holds every setting
+of the downloader, and the web UI wins over `.env`: `FREQUENCY`,
+`OUTPUT_LOCATION`, `PLAYLIST_M3U_DIR`, `DOWNLOAD_MODE`, `SAFE_FILENAMES`,
+`AUTO_UPDATE`, `AUTO_UPDATE_GAMDL` and `AUTO_UPDATE_INTERVAL` in `.env` then do
+nothing. Change them under **Settings**. The other variables are read from
+`.env` alone.
+
 ### `.env`
 
 | Variable | Default | What it does |

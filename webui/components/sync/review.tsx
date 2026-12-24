@@ -509,6 +509,24 @@ export function barFailure(plan: Plan | undefined, error: Failure | null, busy: 
   return error?.key === 'apply' ? error.text : ''
 }
 
+/** Where a row is: its name, its group and its place in that group. */
+interface Place {
+  key: string
+  group: string
+  index: number
+}
+const placeOf = (control: Element | null): Place | null => {
+  const row = control?.closest<HTMLElement>('[data-row]')
+  const group = row?.closest<HTMLElement>('[data-group]')
+  return row && group
+    ? {
+        key: row.dataset.row || '',
+        group: group.dataset.group || '',
+        index: [...group.querySelectorAll('[data-row]')].indexOf(row),
+      }
+    : null
+}
+
 /** In the bar: when it leaves the list with focus inside it, focus goes to the list's heading. */
 function WhenGone({ focus }: { focus: React.RefObject<HTMLElement | null> }) {
   const mark = React.useRef<HTMLSpanElement>(null)
@@ -636,7 +654,11 @@ export function Review({
     issues.some((issue) => issue.id === failedIssue)
   const topError = error && !atRow && !barError ? error.text : ''
   // The row an action was taken on: its name, its group and its place in that group.
-  const acted = React.useRef<{ key: string; group: string; index: number } | null>(null)
+  const acted = React.useRef<Place | null>(null)
+  // The control here that has focus, and its row. An update can take the row
+  // away with no action running: one whose answer was lost, or one made on
+  // another page.
+  const focusedAt = React.useRef<{ control: Element; place: Place | null } | null>(null)
   const wasBusy = React.useRef(false)
   React.useEffect(() => {
     const section = root.current
@@ -646,37 +668,34 @@ export function Review({
       // Noted once, as the action starts. The list is read again while the
       // action is still running, and by then the control may be gone.
       if (!wasBusy.current) {
-        const row = document.activeElement?.closest<HTMLElement>('[data-row]')
-        const group = row?.closest<HTMLElement>('[data-group]')
-        acted.current =
-          row && group
-            ? {
-                key: row.dataset.row || '',
-                group: group.dataset.group || '',
-                index: [...group.querySelectorAll('[data-row]')].indexOf(row),
-              }
-            : null
+        acted.current = placeOf(document.activeElement)
       }
       wasBusy.current = true
       return
     }
-    // Only as an action ends. The list is also read again every few seconds,
-    // and that must not move focus or scroll the page.
-    if (!wasBusy.current) return
+    // As an action ends, or when an update took away the row that had focus.
+    // The list is also read again every few seconds, and that alone must not
+    // move focus or scroll the page.
+    const held = focusedAt.current
+    const taken = held && !held.control.isConnected ? held.place : null
+    if (held?.control.isConnected) held.place = placeOf(held.control)
+    if (!wasBusy.current && !taken) return
+    const ended = wasBusy.current
     wasBusy.current = false
-    const last = acted.current
+    const last = acted.current ?? taken
     acted.current = null
+    if (taken) focusedAt.current = null
     // The old track of a replacement is now listed for the person to remove.
     // Focus goes to that list, not to whichever row moved up, and the page
     // scrolls no further than needed to show it. The note above this section
     // is announced by its own status region.
-    if (land === 'removals' && removeHeading.current) {
+    if (ended && land === 'removals' && removeHeading.current) {
       removeHeading.current.focus({ preventScroll: true })
       removeHeading.current.scrollIntoView({ block: 'nearest' })
       return
     }
     // The page gives focus to the note, which alone names the track to remove.
-    if (land === 'note') return
+    if (ended && land === 'note') return
     // Focus is moved only if the action took it away from a row here. The
     // page is scrolled only as far as the focused control needs to be clear
     // of the top bar and the tab bar; when it already is, not at all.
@@ -719,6 +738,7 @@ export function Review({
       next?.focus({ preventScroll: true })
       next?.scrollIntoView({ block: 'nearest' })
     }
+    if (!ended) return
     // What failed is under the buttons of its row, which can be just below what is in view.
     section.querySelector('[data-row-error]')?.scrollIntoView({ block: 'nearest' })
     // What the button at the bottom failed with is under it, which does not move. When
@@ -758,7 +778,18 @@ export function Review({
     }
   }, [])
   return (
-    <section ref={root} aria-labelledby="decisions-title" className="scroll-mt-20" id="decisions">
+    <section
+      ref={root}
+      aria-labelledby="decisions-title"
+      className="scroll-mt-20"
+      id="decisions"
+      onFocus={(event) => {
+        focusedAt.current = { control: event.target, place: placeOf(event.target) }
+      }}
+      onBlur={() => {
+        focusedAt.current = null
+      }}
+    >
       <div className="section-bar">
         <div>
           <h2 id="decisions-title" ref={heading} tabIndex={-1} className="section-title">
