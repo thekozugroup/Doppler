@@ -28,6 +28,9 @@ export const SESSION_COOKIE = 'gamdl_session'
 const STREAM_PATH = '/api/logs/stream'
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+/** Listing a service's playlists changes nothing, but it takes the lock and spends the YouTube allowance. */
+const asksService = (url: URL) =>
+  url.pathname === '/api/bridge' && url.searchParams.has('playlists')
 
 /** The host of an origin or a Host header, lower-cased and without its port. */
 function hostName(value: string): string {
@@ -236,7 +239,7 @@ export function attempt(
  * `Origin` is the fallback for anything that does not send it.
  */
 function isCrossSiteWrite(request: NextRequest): boolean {
-  if (!UNSAFE_METHODS.has(request.method)) return false
+  if (!UNSAFE_METHODS.has(request.method) && !asksService(request.nextUrl)) return false
 
   const fetchSite = request.headers.get('sec-fetch-site')
   if (fetchSite) return fetchSite !== 'same-origin' && fetchSite !== 'none'

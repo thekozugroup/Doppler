@@ -351,7 +351,9 @@ Credits in a title:
   "Song". Only a pressing stamp or a video note after the dash is dropped:
   "Song (feat. Guest - 2011 Remaster)" is "Song". Without a dash, version
   words at the end of the bracket are kept: "Song (feat. Guest Remix)" is
-  "Song (Remix)". The version words include Live, Remix, Edit, Acoustic,
+  "Song (Remix)". The version words include Live (also "En Vivo", "En
+  Directo", "En Concierto", "Ao Vivo", "Dal Vivo", "En Concert" and "En
+  Direct"), Remix, Edit, Acoustic,
   Unplugged, Stripped, Instrumental, Demo, Version, Ver., Mix, Extended,
   Reprise, Sped Up, Slowed, Reverb, Reimagined, Redux, Flip, VIP, Re-Recorded,
   Bass Boosted, 8D Audio, Interlude, Piano, Alternate, and "Pt.", "Part" or

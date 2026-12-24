@@ -7,7 +7,7 @@ import { ArrowRight, Check, MoreHoriz, Refresh, WarningCircle } from '@/componen
 import { action, readBridge, type Snapshot } from '@/components/sync/api'
 import { RowError } from '@/components/row-error'
 import { PairForm } from '@/components/sync/pair-form'
-import { Review } from '@/components/sync/review'
+import { barFailure, Review } from '@/components/sync/review'
 import { ServicesLink } from '@/components/sync/services-link'
 import { TrackLegend, TrackList, type TrackItem } from '@/components/track-list'
 import { Button } from '@/components/ui/button'
@@ -29,7 +29,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNow } from '@/components/use-now'
 import { refreshBridge } from '@/hooks/use-bridge'
-import { actionError, errorMessage } from '@/lib/api'
+import { actionError, errorMessage, outcomeUnknown } from '@/lib/api'
 import { releaseLine } from '@/lib/bridge/era'
 import { applyFailed } from '@/lib/bridge/outcome'
 import {
@@ -193,11 +193,12 @@ export function PairDetail({
   const applied = React.useRef(false)
   // What the last action failed with, and where on the page it is said.
   // `key` names the action, so the list of changes can say it at the row it was taken on.
-  const [failure, setFailure] = React.useState<{
+  const [lastFailure, setFailure] = React.useState<{
     text: string
     key: string
     at: 'head' | 'review'
-    attempt: number
+    /** Set when the request got no answer with a reason: what the sync was like when it was sent. */
+    unsure?: string
   } | null>(null)
   // What the last action on a listed track did. It is shown outside the list
   // of changes, so it is still on the page when that action emptied the list.
@@ -210,8 +211,8 @@ export function PairDetail({
   const reminded = React.useRef(false)
   // Where the last action was taken: up here, or in the list of changes.
   const [place, setPlace] = React.useState<'head' | 'review'>('head')
-  // Counts the failures, so one with the same words as the last is announced again.
-  const attempts = React.useRef(0)
+  // Count the failures in each place, so one with the same words as the last is announced again.
+  const [attempts, setAttempts] = React.useState({ head: 0, review: 0 })
   // Where the list of changes was before a report above it appeared or went,
   // so the page can be scrolled by as much and the rows stay where they were.
   const held = React.useRef<number | null>(null)
@@ -269,6 +270,12 @@ export function PairDetail({
   // Read again every minute: changes that pass 30 minutes stop reading as ready to apply.
   const status = entryStatus(entry, false, useNow())
   const checking = busy === 'check'
+  // Changes with every check, apply and decision. A request that was cut off
+  // may still have done its work: once the sync has moved on, what is shown
+  // of it says more than "was not applied", which would then be false.
+  const mark = [plan?.id, plan?.state, pair.checkedAt].join('|')
+  const failure =
+    lastFailure?.unsure !== undefined && lastFailure.unsure !== mark ? null : lastFailure
 
   // Every check, apply and decision changes what the comparison holds.
   const comparison = useComparison(
@@ -308,11 +315,14 @@ export function PairDetail({
     rowAction.current = at === 'review' && !again
     setPlace(at)
     setBusy(key)
+    const sent = mark
     let failed = ''
+    let unsure = false
     try {
       await fn()
     } catch (err) {
       failed = actionError(err, what)
+      unsure = outcomeUnknown(err)
     } finally {
       const latest = await refreshBridge()
       const now = latest?.pairs.find((item) => item.id === pair.id)
@@ -321,9 +331,15 @@ export function PairDetail({
       // further down, as the name is then out of view.
       setFailure(
         failed && (at === 'review' || now?.error !== failed)
-          ? { text: failed, key, at, attempt: ++attempts.current }
+          ? { text: failed, key, at, unsure: unsure ? sent : undefined }
           : null,
       )
+      // Under the name only the stored reason is counted: any other is a new element by itself.
+      if (failed)
+        setAttempts((last) => ({
+          head: last.head + (now?.error === failed ? 1 : 0),
+          review: last.review + (at === 'review' ? 1 : 0),
+        }))
       if (!failed) done?.(latest ?? null)
       running.current = false
       setBusy('')
@@ -424,13 +440,15 @@ export function PairDetail({
   ].filter(Boolean) as string[]
   const events = snapshot.events.filter((event) => event.pairId === pair.id).slice(0, 5)
 
-  // Changes that could not be applied are no longer offered, so the reason is kept under the name.
-  const storedError = pair.error || (plan?.state !== 'pending' && plan?.error) || ''
-  // The same words are announced where the action was taken, and only there.
-  const saidBelow = place === 'review' && (Boolean(busy) || failure?.text === storedError)
-
   // What is waiting for the person comes first; the full track list follows it.
   const reviewing = reviewShown(plan)
+  // Changes that could not be applied are no longer offered, so the reason is kept under the name.
+  const storedError = pair.error || (plan?.state !== 'pending' && plan?.error) || ''
+  // The same words are announced at the button they are about, and only there.
+  const saidBelow =
+    reviewing &&
+    ((place === 'review' && (checking || busy === 'apply')) ||
+      barFailure(plan, failure?.at === 'review' ? failure : null, busy) === storedError)
   // After Apply the lists it was pressed in are gone or shorter. Once the
   // state has been read again, focus goes to the heading of what is left:
   // the changes when problem tracks still wait, the track list when nothing
@@ -533,6 +551,7 @@ export function PairDetail({
         actions={
           <>
             <Button
+              id="check-now"
               variant="secondary"
               // Held while changes are being applied, by this page or by an hourly check.
               busy={Boolean(busy) || !ready || plan?.state === 'applying'}
@@ -617,7 +636,16 @@ export function PairDetail({
             : ''}
         </p>
         {storedError ? (
-          <RowError role={saidBelow ? undefined : 'alert'}>{storedError}</RowError>
+          // While a check runs this is the reason of the last one. When it fails
+          // again the reason is a new element, so it is announced again.
+          <RowError
+            key={attempts.head}
+            id="sync-error"
+            role={checking || saidBelow ? undefined : 'alert'}
+            className={checking ? 'text-muted-foreground' : undefined}
+          >
+            {storedError}
+          </RowError>
         ) : null}
         {failure?.at === 'head' ? <RowError role="alert">{failure.text}</RowError> : null}
         {/* The fix is one click from the reason. */}
@@ -645,6 +673,7 @@ export function PairDetail({
           plan={plan}
           pair={pair}
           error={failure?.at === 'review' ? failure : null}
+          attempt={attempts.review}
           land={land}
           reconnect={missing}
           busy={busy}

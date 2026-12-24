@@ -1245,3 +1245,35 @@ test('every plus of a run is part of the title', () => {
   assert.equal(titleKey('A+'), titleKey('A Plus'))
   assert.equal(titleKey('Me + You'), titleKey('Me You'))
 })
+
+test('a live note in Spanish, Portuguese, Italian or French is a version like "Live"', async () => {
+  const { sameTrack } = await import('../lib/bridge/matching.ts')
+  const { youtubeTrack } = await import('../lib/bridge/providers.ts')
+  const song = (title: string) => ({ id: title, title, artist: 'Ana', duration: 200 })
+  for (const note of [
+    'En Vivo',
+    'En Directo',
+    'En Concierto',
+    'Ao Vivo',
+    'Dal Vivo',
+    'En Direct',
+    'En Concert',
+    'En Vivo en Madrid',
+    'Ao Vivo em São Paulo',
+  ]) {
+    for (const title of [
+      `Canción (${note})`,
+      `Canción - ${note}`,
+      `Canción feat. Luis ${note}`,
+      `Canción (feat. Luis ${note})`,
+    ])
+      assert.equal(sameTrack(song('Canción'), song(title)), false, title)
+    // On the artist's own channel the dash sets off the note, not a song's name.
+    const video = youtubeTrack({
+      id: 'v',
+      snippet: { title: `Canción - ${note}`, channelTitle: 'Ana' },
+    })
+    assert.deepEqual([video.artist, video.title], ['Ana', `Canción - ${note}`])
+  }
+  assert.equal(sameTrack(song('Canción (En Vivo)'), song('Canción - En Vivo')), true)
+})

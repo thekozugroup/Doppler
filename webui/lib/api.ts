@@ -96,6 +96,15 @@ export function actionError(error: unknown, what: string): string {
 }
 
 /**
+ * Whether a failed request leaves open what the server did: no answer came, or
+ * one that is not the web UI's or gives no reason, such as a proxy that stopped
+ * waiting. The work may be done, or still be going on.
+ */
+export const outcomeUnknown = (error: unknown) =>
+  !(error instanceof ShownError) ||
+  (error instanceof ApiError && (error.status === 0 || error.foreign || error.generic))
+
+/**
  * A failure reason for a page that reads again by itself. The reason's own
  * "try again" names an action the page has no button for, so it is replaced.
  */
