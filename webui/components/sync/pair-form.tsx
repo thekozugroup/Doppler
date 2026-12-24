@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { actionError } from '@/lib/api'
+import { optionsAffectPlan } from '@/lib/bridge/options'
 import {
   otherProvider,
   providerName,
@@ -88,14 +89,14 @@ export function PairForm({
   onSaved,
 }: {
   pair?: Pair
-  /** Changes waiting on this sync. Saving its options clears them. */
+  /** Changes waiting on this sync. Saving an option that decides what a check proposes clears them. */
   waiting?: number
   verifierOn: boolean
   /** An action is running on the page. The server does one thing at a time, so this form waits for it. */
   held: boolean
   onClose(): void
-  /** `createdId` is set when a new sync was made, so its first check can start. */
-  onSaved(notice: string, createdId?: string): void
+  /** `createdId` is set when a new sync was made, so its first check can start. `cleared` says the save discarded the changes that were waiting. */
+  onSaved(notice: string, createdId?: string, cleared?: boolean): void
 }) {
   const [source, setSource] = React.useState<Provider>(pair?.source || 'apple')
   const [playlists, setPlaylists] = React.useState<Record<Provider, Playlist[]>>({
@@ -160,6 +161,19 @@ export function PairForm({
   // choice of it does not outlive the option.
   const canAutoRemove = mode === 'mirror' && canRemove
   const applying: Auto = auto === 'all' && !canAutoRemove ? 'additions' : auto
+  // Whether saving the form as it stands discards the changes that wait:
+  // the same comparison the server makes. The download switch is not part of it.
+  const clears = Boolean(
+    pair &&
+    waiting > 0 &&
+    optionsAffectPlan(pair, {
+      mode,
+      auto: applying === 'off' ? undefined : applying,
+      eraCheck,
+      skipped: forget ? undefined : pair.skipped,
+      accepted: forget ? undefined : pair.accepted,
+    }),
+  )
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     setError('')
@@ -186,12 +200,16 @@ export function PairForm({
     setBusy(true)
     try {
       if (pair) {
-        await action('update', {
+        const result = await action<{ cleared?: boolean }>('update', {
           id: pair.id,
           ...options,
           ...(forget ? { clearSkipped: true, clearAccepted: true } : {}),
         })
-        onSaved(`Options saved for “${pair.name}”. They apply from the next check.`)
+        onSaved(
+          `Options saved for “${pair.name}”. They apply from the next check.`,
+          undefined,
+          Boolean(result?.cleared),
+        )
       } else {
         const created = await action<{ id?: string }>('create', {
           source,
@@ -336,13 +354,6 @@ export function PairForm({
         </DialogHeader>
         <form className="dialog-form" noValidate onSubmit={submit}>
           <DialogBody className="space-y-6">
-            {/* First, so it is read before anything is changed. */}
-            {pair && waiting > 0 ? (
-              <p className="inline-note">
-                Saving a change here clears the listed changes. Select Check now afterwards to list
-                them again.
-              </p>
-            ) : null}
             {!pair ? (
               <>
                 <div>
@@ -506,6 +517,14 @@ export function PairForm({
             ) : null}
           </DialogBody>
           <DialogFooter>
+            {/* Beside the button it is about, so the fields above do not move when it appears. Always here, so it is announced then. */}
+            {pair ? (
+              <p id="form-clears" role="status" className="track-meta empty:hidden sm:basis-full">
+                {clears
+                  ? 'Saving this change clears the listed changes. Select Check now afterwards to list them again.'
+                  : ''}
+              </p>
+            ) : null}
             {held && pair ? (
               <p id="form-held" className="track-meta">
                 Another action is running. Save when it finishes.
@@ -518,7 +537,11 @@ export function PairForm({
               type="submit"
               pending={busy}
               busy={held || (!pair && (loading || Boolean(loadError)))}
-              aria-describedby={held && pair ? 'form-held' : undefined}
+              aria-describedby={
+                [clears ? 'form-clears' : '', held && pair ? 'form-held' : '']
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
             >
               {busy ? (pair ? 'Saving…' : 'Starting…') : pair ? 'Save options' : 'Start syncing'}
             </Button>

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { CONFIG_DIR } from '../paths.ts'
 import { atomicWriteJson } from '../fsx.ts'
+import { optionsAffectPlan, type PlanOptions } from './options.ts'
 import { cleanRules, DEFAULT_RULES, type Rules } from './rules.ts'
 import type { BridgeState, Pair, Provider, Track, Verdict } from './types.ts'
 
@@ -170,15 +171,6 @@ export async function saveRules(input: unknown): Promise<Rules> {
   }
   return rules
 }
-/** The options of a sync that decide what a check proposes, or what is done with it. */
-const optionsKey = (pair: Pair) =>
-  JSON.stringify([
-    pair.mode,
-    pair.auto || '',
-    pair.eraCheck !== false,
-    pair.skipped || [],
-    pair.accepted || [],
-  ])
 /**
  * Make `change` to the options of `pair`. When it alters what a check
  * proposes (the mode, what is applied automatically, the rules check, the
@@ -188,9 +180,15 @@ const optionsKey = (pair: Pair) =>
  * saves `state`. True when the pair's plan was discarded.
  */
 export function changeOptions(state: BridgeState, pair: Pair, change: () => void): boolean {
-  const before = optionsKey(pair)
+  const before: PlanOptions = {
+    mode: pair.mode,
+    auto: pair.auto,
+    eraCheck: pair.eraCheck,
+    skipped: pair.skipped && [...pair.skipped],
+    accepted: pair.accepted && [...pair.accepted],
+  }
   change()
-  if (optionsKey(pair) === before) return false
+  if (!optionsAffectPlan(before, pair)) return false
   state.plans = state.plans.filter((plan) => plan.pairId !== pair.id)
   if (pair.checkedAt) pair.stale ??= 'options'
   return true

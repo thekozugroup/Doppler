@@ -5,6 +5,7 @@ import {
   findReplacements,
   keepIssue,
   previewPair,
+  readStateSettled,
   repairIssue,
   resolveMatch,
   searchMatch,
@@ -371,7 +372,10 @@ const RULES_FIELDS = {
 const RULES_OUT = obj(RULES_FIELDS, Object.keys(RULES_FIELDS))
 /** set_rules: `saved` with what get_rules gives, whose schema lists the fields. */
 const RULES_SAVED_OUT = {
-  ...obj({ saved: BOOLEAN, check_again: LIST(STRING), summary: STRING }, ['saved', 'summary']),
+  ...obj({ saved: BOOLEAN, check_again_pair_ids: LIST(STRING), summary: STRING }, [
+    'saved',
+    'summary',
+  ]),
   additionalProperties: true,
 }
 const APPLIED_OUT = obj(
@@ -416,7 +420,7 @@ export const TOOLS: ToolDefinition[] = [
       'additions[].matched_target_id is the id of the candidate that would be added; candidates[] holds every recording to choose from, the matched one included. A candidate the library rules flag says why in rule_issues, under problems[] too.',
       'verdict.status is `verified` (the decision model confirmed the recording follows the library rules), `clean` (the built-in checks found nothing against it) or `suspect` (it is flagged by the rules; verdict.issues says which, and it needs the person’s decision).',
       'verdict.by is `rules` (the built-in checks) or `model` (the decision model).',
-      'state is `pending` (the current plan; what it lists, if anything, waits), `applying` (an apply was interrupted; call check_sync), `applied` (the additions and removals were made and nothing is left to decide) or `failed` (the last apply stopped, or the playlist could not be read again afterwards; call check_sync).',
+      'state is `pending` (the current plan; what it lists, if anything, waits), `applying` (an apply is running now), `applied` (the additions and removals were made and nothing is left to decide) or `failed` (the last apply stopped, or the playlist could not be read again afterwards; call check_sync).',
       'removals[].by_hand is true when the service cannot remove playlist tracks (Apple Music): the person makes that removal there. removals[].reason is `replaced` (the person replaced this entry with another recording) or `not_on_source` (the track is no longer on the playlist copied from).',
       'problems[].kind is `unavailable` (the service no longer offers the track), `changed` (the entry now plays a different recording) or `not-original` (the entry is a recording the library rules flag). `was` is the track as it was, `now` the track as it is.',
       'position, on removals and problems, is the track’s place in its playlist, counted from 1.',
@@ -540,7 +544,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'set_rules',
     title: 'Change the library rules',
     description:
-      'Changes the library rules. Give under `rules` only the parts to change; everything left out stays as it is. A call that names nothing to change is refused. A list (`blocked`, `custom`) replaces the whole saved list. `blocked` takes at most 50 entries of at most 60 characters, `custom` at most 20 of at most 300; a call over these limits is refused. `yearFrom` and `yearTo` take a year from 1880 to 2200, and `yearFrom` must not be after `yearTo`; set to null, either removes that limit. Call only after the person approved the new rules. Refused unless agents are allowed to make changes in Settings. Pending changes are discarded, so call check_sync for each synced playlist afterwards: `check_again` lists their pair_ids. The answer also holds `saved: true` and the rules as in get_rules.',
+      'Changes the library rules. Give under `rules` only the parts to change; everything left out, each kind under `flag` included, stays as it is. A call that names nothing to change is refused. A list (`blocked`, `custom`) replaces the whole saved list. `blocked` takes at most 50 entries of at most 60 characters, `custom` at most 20 of at most 300; a call over these limits is refused. `yearFrom` and `yearTo` take a year from 1880 to 2200, and `yearFrom` must not be after `yearTo`; set to null, either removes that limit. Call only after the person approved the new rules. Refused unless agents are allowed to make changes in Settings. Pending changes are discarded: afterwards call check_sync for each pair_id in `check_again_pair_ids`. The answer also holds `saved: true` and the rules as in get_rules.',
     inputSchema: obj(
       {
         rules: obj({
@@ -661,7 +665,7 @@ function searchesUsedUp(now = Date.now()): ToolResult | null {
   if (searchTimes.length < SEARCHES_PER_HOUR) return null
   const minutes = Math.ceil((3_600_000 - (now - searchTimes[0])) / 60_000)
   return refused(
-    `Agents may make ${SEARCHES_PER_HOUR} searches an hour, and this hour's are used. Try again in ${minutes} minutes, or ask the person to search in the web UI. Nothing was done.`,
+    `Agents may make ${SEARCHES_PER_HOUR} searches an hour, and this hour’s are used. Try again in ${minutes} minutes, or ask the person to search in the web UI. Nothing was done.`,
   )
 }
 /** Count one search by an agent. Returns the refusal when the hour's share is used. */
@@ -871,7 +875,7 @@ async function overview() {
     buildPlaylistViews(settings.playlistM3uDir),
     readHeartbeat(),
     readCookieStatus(),
-    readState(),
+    readStateSettled(),
     readCredentials(),
     readAi(),
   ])
@@ -883,7 +887,7 @@ async function overview() {
 }
 
 async function pairAndPlan(pairId: string) {
-  const state = await readState()
+  const state = await readStateSettled()
   const pair = state.pairs.find((item) => item.id === pairId)
   if (!pair)
     throw new Refusal('There is no synced playlist with that pair_id. Call list_playlists.')
@@ -1190,7 +1194,7 @@ export async function callTool(
         return text({
           saved: true,
           // The synced playlists whose last check was made under other rules.
-          check_again: (await readState()).pairs
+          check_again_pair_ids: (await readState()).pairs
             .filter((pair) => pair.stale === 'rules')
             .map((pair) => pair.id),
           ...(await rulesView()),
@@ -1243,7 +1247,14 @@ export async function callTool(
             const entry = (await readState()).plans
               .find((item) => item.id === planId)
               ?.issues?.find((item) => item.id === issue)
-            const old = entry?.now?.title || entry?.was?.title
+            // The replacement usually has the same title, so the old entry is
+            // named by all that tells it apart: its album and its place.
+            const was = entry?.now || entry?.was
+            const old = [
+              was?.title ? `“${was.title}”` : 'the old track',
+              was?.title && was.album ? ` from “${was.album}”` : '',
+              entry ? ` (position ${entry.position + 1})` : '',
+            ].join('')
             const result = await repairIssue(
               planId,
               need(issue, 'issue_id'),
@@ -1255,12 +1266,12 @@ export async function callTool(
               // Nothing was added: the chosen recording was already in the playlist.
               kept_existing: result.keptExisting,
               remove_old_entry_by_hand: result.manualRemoval
-                ? `Apple Music does not let apps remove playlist tracks. Ask the person to remove ${old ? `“${old}”` : 'the old track'} in Apple Music.${result.side === 'source' ? ' It is not listed again: tell the person now.' : ''}`
+                ? `Apple Music does not let apps remove playlist tracks. Ask the person to remove ${old} in Apple Music.${result.side === 'source' ? ' It is not listed again: tell the person now.' : ''}`
                 : undefined,
               // The replacement went through. Only the check after it failed,
               // so the agent must not replace the entry a second time.
               check_again: result.recheckFailed
-                ? `${checkAgain(forAgent(result.message || ''))} The plan_id used for this call is void.`
+                ? `${checkAgain(forAgent(result.message || '')).replace('remove the old track in Apple Music', `remove ${old} in Apple Music`)} The plan_id used for this call is void.`
                 : undefined,
               // The plan of the check that followed, under its new plan_id.
               ...(result.plan ? await afterChange(result.plan) : { plan_id: null }),

@@ -668,11 +668,15 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
 /* On a touch phone a row's buttons are 44 px tall, so a button that wraps to a second line needs no gap above it. What is not a button keeps its distance. */
 @media (max-width: 479px) and (pointer: coarse) { .review-actions { row-gap: 0; } }
 @media (max-width: 479px) and (pointer: coarse) { .review-actions > :not(button):not(:last-child) { margin-bottom: 0.5rem; } }
-/* On a phone three buttons do not fit on one line, and the last one would stand alone on the second. The line breaks after the first button: the action on its own line, the two text buttons together under it, starting at the left edge like every wrapped line here. The break is an empty line placed between them by order, which changes no reading or tab order. */
-@media (max-width: 479px) { .review-actions:has(> button[data-variant='secondary'] + button[data-variant='ghost'] + button[data-variant='ghost'])::before { content: ''; order: 1; flex-basis: 100%; height: 0; } }
-@media (max-width: 479px) { .review-actions:has(> button[data-variant='secondary'] + button[data-variant='ghost'] + button[data-variant='ghost']) > button[data-variant='ghost'] { order: 2; } }
-/* With a mouse the rows of buttons are a gap apart, and the empty line would add a second gap. */
-@media (max-width: 479px) and (pointer: fine) { .review-actions:has(> button[data-variant='secondary'] + button[data-variant='ghost'] + button[data-variant='ghost']) > button[data-variant='ghost'] { margin-top: -0.5rem; } }
+/* On a touch phone the list of recordings is a button too, and keeps its distance from the button under it. */
+@media (max-width: 479px) and (pointer: coarse) { .review-actions > .review-select:not(:last-child) { margin-bottom: 0.5rem; } }
+/* Where the column of a row's buttons is too narrow for three of them on one line, the last one would stand alone on the second. This goes by the width of that column, not of the window: the column is narrow on a phone, and again where the row first has two columns. The line breaks after the first button: the action on its own line, the two text buttons together under it, starting at the left edge like every wrapped line here. The break is an empty line placed between them by order, which changes no reading or tab order. */
+.review-target { container-type: inline-size; }
+@container (max-width: 400px) { .review-actions:has(> button[data-variant='secondary'] + button[data-variant='ghost'] + button[data-variant='ghost'])::before { content: ''; order: 1; flex-basis: 100%; height: 0; } }
+/* The rows of buttons are a gap apart, and the empty line would add a second gap. */
+@container (max-width: 400px) { .review-actions:has(> button[data-variant='secondary'] + button[data-variant='ghost'] + button[data-variant='ghost']) > button[data-variant='ghost'] { order: 2; margin-top: -0.5rem; } }
+/* On a touch phone the rows of buttons have no gap, so there is none to take back. */
+@media (max-width: 479px) and (pointer: coarse) { .review-actions:has(> button[data-variant='secondary'] + button[data-variant='ghost'] + button[data-variant='ghost']) > button[data-variant='ghost'] { margin-top: 0; } }
 /* On a very short screen the tab bar is not fixed. */
 @media (max-height: 26rem) { .save-anchor { bottom: 1rem; } }
 .save-state { border-radius: 0.375rem; background: var(--background); padding: 0.5rem 0.75rem; box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgb(0 0 0 / 0.12); }
@@ -715,4 +719,6 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
   [role='radio'][aria-checked='true'], nav [aria-current='page'], [data-highlighted] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .status::before { background: CanvasText; forced-color-adjust: none; }
   .track-legend i, .song-row::before { forced-color-adjust: none; }
+  /* Every button has a border here, so a text button no longer starts a padding early: all left edges line up. */
+  .review-actions, .review-actions > :not([data-variant='ghost']) { margin-left: 0; }
 }

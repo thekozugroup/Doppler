@@ -11,6 +11,7 @@ import { entryStatus, type Entry } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { morphTo } from '@/lib/morph'
 import { cn } from '@/lib/utils'
+import { useNow } from './use-now'
 
 /*
  * One playlist on the Playlists page: its cover, its name, where it lives,
@@ -18,7 +19,8 @@ import { cn } from '@/lib/utils'
  */
 export function PlaylistCard({ entry, offline }: { entry: Entry; offline: boolean }) {
   const { pair, playlist } = entry
-  const status = entryStatus(entry, offline)
+  // Changes that pass 30 minutes while the page is open stop reading as ready to apply.
+  const status = entryStatus(entry, offline, useNow())
   const count = pair?.trackCount ?? playlist?.songCount
   const progress = playlist?.status === 'running' && !offline ? playlist.progress : null
   const router = useRouter()
