@@ -14,7 +14,8 @@
     beside it.
   - When the request to apply changes is cut off, the page says "Applying
     changes…" and then how it ended. Until the page can tell, it says that
-    it is not known whether the changes were applied. Before, it said that
+    it is not known whether the changes were applied. All other actions,
+    also those in dialogs, say the same when no answer came. Before, it said that
     they were not applied while they still were. Changes that finish being
     applied this way, or by an hourly check while the page is open, are
     announced.
@@ -46,7 +47,8 @@
     to decide. The matcher reads the same notes, so "Song (feat. Guest En
     Vivo)" is no longer taken for "Song", and a video named "Song - En Vivo"
     keeps its artist. The same holds with a year or a place after the note:
-    "Song - Live 1999", "Song (feat. Guest Dal Vivo all'Arena di Verona)".
+    "Song - Live 1999", "Song (feat. Guest Dal Vivo all'Arena di Verona)",
+    "Song (feat. Guest Live @ Wembley)", "Song (feat. Guest Remix by Someone)".
   - Disconnecting YouTube Music while its session is being renewed stays
     disconnected. Before, the renewed session could be saved again.
   - An agent that uses a `plan_id` from before the last decision, search or
@@ -65,8 +67,16 @@
     status page. It is shown without an expiry date.
   - A page of another site can no longer have the web UI ask a service for its
     playlists, also where the web UI is opened over plain HTTP. A script that
-    calls `GET /api/bridge?playlists=` now needs an `X-Requested-With` or
-    `Authorization` header.
+    calls `GET /api/bridge?playlists=` now needs an `X-Requested-With` or an
+    `Authorization: Bearer` header.
+  - The track list on a sync's page stays as it is when the listed changes
+    leave: **Show all** is kept, and so is keyboard focus.
+  - A video description with a very long run of spaces no longer holds up the
+    web UI.
+  - An agent's search of more than 200 characters is refused. Before, it was
+    cut without saying so.
+  - Two programs that write the same status file at the same moment no longer
+    lose one of the two updates in a rare case.
 - **Review page, round 14.**
   - Under "Changes and decisions" one line is always shown: "Keep this
     recording, Never add and Stop listing this are remembered. To undo one

@@ -21,12 +21,14 @@ export function restoreLostFocus() {
  * For the check started at the bottom of a sync's changes. One that failed has
  * cleared them, with the button: the page goes to the reason under the
  * playlist's name, and focus to the Check now beside it. Not every browser
- * focuses a button that is tapped, so this does not depend on where focus was.
+ * focuses a button that is tapped, so it is enough that nothing has focus.
+ * Someone who has moved on to another control is left there.
  */
 export function showCheckFailure() {
   requestAnimationFrame(() => {
     const reason = document.getElementById('sync-error')
     if (!reason || document.getElementById('decisions')) return restoreLostFocus()
+    if (document.activeElement && document.activeElement !== document.body) return
     document.getElementById('check-now')?.focus({ preventScroll: true })
     reason.scrollIntoView({ block: 'center' })
   })

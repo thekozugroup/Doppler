@@ -382,6 +382,10 @@ test('another site cannot have the services asked for their playlists', async ()
   assert.equal(await bare({ referer: 'http://elsewhere.example/' }), 403)
   assert.equal(await bare({ 'x-requested-with': 'gamdl' }), 200)
   assert.equal(await bare({ authorization: 'Bearer x' }), 200)
+  // A saved password is added by the browser, whoever asks.
+  assert.equal(await bare({ authorization: 'Basic dXNlcjpwYXNz' }), 403)
+  // The header does not make up for an Origin that names another site.
+  assert.equal(await bare({ origin: 'http://elsewhere.example', 'x-requested-with': 'gamdl' }), 403)
   // Reading what is saved asks no service, and the other page cannot read the answer.
   assert.equal(await from('http://localhost/api/bridge', 'cross-site'), 200)
 })

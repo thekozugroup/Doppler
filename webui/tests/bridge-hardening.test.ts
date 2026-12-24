@@ -1048,7 +1048,11 @@ test('an Apple entry without a name is unavailable, and is not searched for', as
 
 test('YouTube sending the same page again ends the read instead of repeating it', async () => {
   await fs.rm(bridge, { recursive: true, force: true })
-  const log = answers(status(200, { items: [], nextPageToken: 'again' }))
+  // Ends by itself when the check is gone, so the test fails and does not hang.
+  const log = answers(
+    ...Array.from({ length: 4 }, () => status(200, { items: [], nextPageToken: 'again' })),
+    status(200, { items: [] }),
+  )
   await assert.rejects(
     new YoutubeProvider('token').listPlaylists(),
     /the same page of results twice/,
@@ -1056,9 +1060,29 @@ test('YouTube sending the same page again ends the read instead of repeating it'
   assert.equal(log.calls.length, 2)
 })
 
+test('Apple Music sending the same page again ends the read too', async () => {
+  const next = '/v1/me/library/playlists?limit=100&offset=100'
+  const log = answers(
+    ...Array.from({ length: 4 }, () => status(200, { data: [], next })),
+    status(200, { data: [] }),
+  )
+  await assert.rejects(apple().listPlaylists(), /the same page of results twice/)
+  assert.equal(log.calls.length, 2)
+})
+
+test('a YouTube entry without its own id is not removed by guess', async () => {
+  const log = answers(status(204))
+  await assert.rejects(
+    new YoutubeProvider('token').remove('yt', track('a', 'Song')),
+    /no longer in the YouTube Music playlist/,
+  )
+  assert.equal(log.calls.length, 0)
+})
+
 test('a long search that is cut inside an emoji is still sent', async () => {
   await fs.rm(bridge, { recursive: true, force: true })
-  const words = `${'a'.repeat(199)}🎵 b`
+  // A lone half can also be in the middle, where the title came with one.
+  const words = `\uD83C${'a'.repeat(198)}🎵 b`
   for (const search of [
     () => apple().searchText(words),
     () => new YoutubeProvider('token').searchText(words),
@@ -1066,7 +1090,7 @@ test('a long search that is cut inside an emoji is still sent', async () => {
     const log = answers(status(200, { items: [], results: {} }))
     assert.deepEqual(await search(), [])
     const sent = new URL(log.calls[0].url).searchParams
-    assert.equal(sent.get('term') ?? sent.get('q'), 'a'.repeat(199))
+    assert.equal(sent.get('term') ?? sent.get('q'), 'a'.repeat(198))
   }
 })
 

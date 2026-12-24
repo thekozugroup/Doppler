@@ -157,3 +157,10 @@ def test_a_lock_file_left_behind_does_not_corrupt_the_data(tmp_path: Path):
         atomic_write_json(target, {"keep": 2})
     assert read_json(target, {}) == {"keep": 2}
     assert json.loads(target.read_text(encoding="utf-8")) == {"keep": 2}
+
+
+def test_a_lock_that_has_just_gone_is_not_called_stale(tmp_path: Path):
+    """The caller deletes a stale lock. By then another writer can have made a new one."""
+    from gamdl_sync.state import _lock_is_stale
+
+    assert _lock_is_stale(tmp_path / "gone.json.lock") is False

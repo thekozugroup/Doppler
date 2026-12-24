@@ -29,7 +29,8 @@ const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gamdl-mcp-'))
 process.env.CONFIG_DIR = directory
 const { callTool, describePlan, listStatus, mergeRules, TOOLS, INSTRUCTIONS } =
   await import('../lib/mcp/tools.ts')
-const { readRules, readState, saveRules, saveState } = await import('../lib/bridge/storage.ts')
+const { readMemory, readRules, readState, saveRules, saveState } =
+  await import('../lib/bridge/storage.ts')
 const { saveMcpConfig } = await import('../lib/mcp/config.ts')
 after(() => fs.rm(directory, { recursive: true, force: true }))
 
@@ -3110,4 +3111,41 @@ test('the page lists changes while some are left, and none once all were written
   assert.equal(reviewShown({ ...none, state: 'applied' }), false)
   assert.equal(reviewShown({ ...some, state: 'applying' }), true)
   assert.equal(reviewShown({ ...some, state: 'failed' }), true)
+})
+
+test('with the switch off no decision and no apply does anything, approved or not', async () => {
+  const lists = { 'p.1': [song('1'), song('2')], yt1: [{ ...song('9'), entryId: 'e9' }] }
+  const plan = planOf({
+    ...withProblem(lists),
+    additions: [{ source: song('2'), target: song('2'), candidates: [song('2')] }],
+  })
+  await saveState({ pairs: [pair()], plans: [plan], events: [] })
+  await saveMcpConfig({ writes: false })
+  const before = JSON.stringify([await readState(), await readMemory('pair'), lists])
+  const { factory, made } = services(lists)
+  for (const [tool, args] of [
+    ['apply_changes', {}],
+    ['decide', { decision: 'choose_recording', source_id: '2', target_id: '2' }],
+    ['decide', { decision: 'keep_recording', source_id: '2' }],
+    ['decide', { decision: 'skip_track', source_id: '2' }],
+    ['decide', { decision: 'keep_entry', issue_id: 'i1' }],
+    ['decide', { decision: 'replace_entry', issue_id: 'i1', target_id: '1' }],
+  ] as const) {
+    const answer = await callTool(
+      tool,
+      { ...args, plan_id: 'plan', approved_by_user: true },
+      factory,
+    )
+    assert.equal(answer.isError, true)
+    assert.match(answer.content[0].text, /^Not done\. Agents are not allowed to make changes\./)
+  }
+  assert.deepEqual(made, [])
+  assert.equal(JSON.stringify([await readState(), await readMemory('pair'), lists]), before)
+})
+
+test('a search longer than a service takes is refused, not cut', async () => {
+  assert.match(
+    await errorOf('search_service', { service: 'apple_music', query: 'x'.repeat(201) }),
+    /query must be at most 200 characters/,
+  )
 })

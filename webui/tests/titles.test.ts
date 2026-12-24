@@ -1287,6 +1287,14 @@ test('a live note in another language, or with a year or a place, is a version l
     'Canción (feat. Luis Live Video)',
     'Canción (feat. Luis Live HD)',
     'Canción (feat. Luis Remix 2019)',
+    'Canción (feat. Luis Live Performance)',
+    'Canción (feat. Luis Live, 1999)',
+    'Canción (feat. Luis Live ’99)',
+    'Canción (feat. Luis Live @ Wembley)',
+    'Canción (feat. Luis Live en Paris)',
+    'Canción (feat. Luis Remix by Bob)',
+    'Canción (feat. Luis Live HD Remastered)',
+    'Canción (feat. Luis Live 4K 1999)',
     'Canción (feat. Luis cover by Bob)',
   ])
     assert.equal(sameTrack(song('Canción'), song(title)), false, title)
@@ -1296,4 +1304,24 @@ test('a live note in another language, or with a year or a place, is a version l
     snippet: { title: 'Matheus & Kauan - Ao Vivo e a Cores', channelTitle: 'Uploader' },
   })
   assert.deepEqual([named.artist, named.title], ['Matheus & Kauan', 'Ao Vivo e a Cores'])
+})
+
+test('names keep their words beside the version notes', () => {
+  const song = (title: string) => ({ id: title, title, artist: 'Ana', duration: 200 })
+  for (const guest of ['Stand by Me', 'Little Mix', 'Performance Crew', 'Remy ’99 Boys', 'Liv en'])
+    assert.equal(sameTrack(song('Song'), song(`Song (feat. ${guest})`)), true, guest)
+})
+
+test('a description with an endless run of spaces does not hold up the server', async () => {
+  const { parseArtTrack } = await import('../lib/bridge/providers.ts')
+  const spaces = ' '.repeat(5000)
+  const started = performance.now()
+  const parsed = parseArtTrack(
+    `Provided to YouTube by X\n\nHello${spaces}· A${spaces}B${spaces}\n\nAlbum${spaces}\n`,
+  )
+  assert.ok((parsed?.artist.length ?? 0) < 400)
+  assert.equal(sameArtist(`A${spaces}B`, 'A B'), true)
+  assert.equal(sameArtist(`A${spaces}B`, 'Someone'), false)
+  // Without the clean-up this takes seconds.
+  assert.ok(performance.now() - started < 500)
 })

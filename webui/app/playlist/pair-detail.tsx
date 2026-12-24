@@ -29,7 +29,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNow } from '@/components/use-now'
 import { refreshBridge } from '@/hooks/use-bridge'
-import { actionError, errorMessage, outcomeUnknown, UNREACHABLE } from '@/lib/api'
+import { actionError, errorMessage, notKnown, outcomeUnknown } from '@/lib/api'
 import { releaseLine } from '@/lib/bridge/era'
 import { applyFailed } from '@/lib/bridge/outcome'
 import {
@@ -325,11 +325,9 @@ export function PairDetail({
       unsure = outcomeUnknown(err)
     } finally {
       const latest = await refreshBridge()
-      // Whether the server did it cannot be told yet. A check or a search changes no playlist and no decision.
-      if (unsure && !/^(check|find|search)/.test(key))
-        failed = `No answer came, so it is not known whether ${
-          key === 'apply' ? 'the changes were applied' : 'this was done'
-        }. ${latest ? 'If so, this page shows it in a moment. If not, try again.' : UNREACHABLE}`
+      // Whether the server did it cannot be told yet, but this page can be read.
+      if (unsure && latest && notKnown(what) !== what)
+        failed = `${notKnown(what)} If so, this page shows it in a moment. If not, try again.`
       const now = latest?.pairs.find((item) => item.id === pair.id)
       // What is stored with the sync is shown under its name, next to the
       // button up there. It is said again only where the action was taken
@@ -469,7 +467,11 @@ export function PairDetail({
   const applying = React.useRef<{ syncedAt?: string } | null>(null)
   const cutOff = lastFailure?.key === 'apply' ? lastFailure.unsure : undefined
   React.useEffect(() => {
-    if (busy === 'apply') return
+    // An apply of this page's own is reported by its answer, whatever became of the one before.
+    if (busy === 'apply') {
+      applying.current = null
+      return
+    }
     if (plan?.state === 'applying' || cutOff === mark) {
       applying.current ??= { syncedAt: pair.syncedAt }
       return
@@ -480,6 +482,17 @@ export function PairDetail({
     if (before && plan?.state !== 'failed' && pair.syncedAt !== before.syncedAt)
       notifySuccess('The changes were applied.')
   }, [busy, plan?.state, mark, cutOff, pair.syncedAt])
+  // The same for hourly checks that were paused or resumed without an answer.
+  const cutOffToggle = lastFailure?.key === 'toggle' ? lastFailure.unsure : undefined
+  const wasEnabled = React.useRef(pair.enabled)
+  React.useEffect(() => {
+    if (busy === 'toggle') return
+    const changed = wasEnabled.current !== pair.enabled
+    wasEnabled.current = pair.enabled
+    if (!changed || cutOffToggle === undefined) return
+    setFailure(null)
+    notifySuccess(`Hourly checks ${pair.enabled ? 'resumed' : 'paused'}.`)
+  }, [busy, pair.enabled, cutOffToggle])
   // A report appears above the list of changes, or leaves. The page is
   // scrolled by as much as that moved the list, so the rows stay where they
   // were. Nothing is done when the browser has already kept them there. The
@@ -688,8 +701,6 @@ export function PairDetail({
         ) : null}
       </div>
 
-      {reviewing ? null : tracks}
-
       {plan && reviewing ? (
         <Review
           plan={plan}
@@ -823,7 +834,8 @@ export function PairDetail({
         />
       ) : null}
 
-      {reviewing ? tracks : null}
+      {/* One place, with or without changes above it, so a control in it keeps focus when they leave. */}
+      {tracks}
 
       {entry.playlist ? <DownloadSection playlist={entry.playlist} /> : null}
 
