@@ -12,6 +12,7 @@ const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gamdl-shares-'))
 process.env.CONFIG_DIR = directory
 process.env.NODE_ENV = 'test'
 const engine = await import('../lib/bridge/engine.ts')
+const { ServiceError } = await import('../lib/bridge/providers.ts')
 const { normalize } = await import('../lib/bridge/matching.ts')
 const { readMemory, readState, saveMemory, saveState } = await import('../lib/bridge/storage.ts')
 after(() => fs.rm(directory, { recursive: true, force: true }))
@@ -826,7 +827,7 @@ test('a replacement whose removal fails says what was done, and nothing is added
     await assert.rejects(replace(factory, 'se1', 'sc'), (error: Error) => {
       assert.equal(
         error.message,
-        `The new recording ${there ? 'is already in the playlist' : 'was added'}, but “Alpha” could not be removed. The service refused the removal. Remove the old track yourself in YouTube Music.`,
+        `The new recording ${there ? 'is already in the playlist' : 'was added'}, but “Alpha” could not be removed. The service refused the removal. Remove the old track yourself in YouTube Music, then select Check now.`,
       )
       return true
     })
@@ -860,4 +861,107 @@ test('a replacement whose removal fails says what was done, and nothing is added
   assert.deepEqual([plan.additions, plan.removals.map((item) => item.entryId)], [[], ['de1']])
   await engine.applyPlan(plan.id, factory)
   assert.deepEqual(ids(to.records), ['dc'])
+})
+
+test('an old entry the service no longer has is not asked to be removed by hand', async () => {
+  const { from, factory } = await start(
+    'youtube',
+    [track('s1', 'Alpha', { entryId: 'se1', ...hits })],
+    [track('d1', 'Alpha', { entryId: 'de1', album: 'First' })],
+    { source: [track('sc', 'Alpha', { album: 'First' })] },
+  )
+  await engine.previewPair('pair', factory)
+  from.remove = async () => {
+    throw new ServiceError('YouTube Music could not find that track.', 404)
+  }
+  await assert.rejects(
+    replace(factory, 'se1', 'sc'),
+    /could not be removed\. YouTube Music could not find that track\. Select Check now to see the remaining changes\.$/,
+  )
+})
+
+test('a removal that fails keeps a recording that two tracks now share', async () => {
+  // The recording is there already, as the counterpart of the second track.
+  const { to, factory } = await start(
+    'apple',
+    [
+      track('s1', 'Alpha', { entryId: 'se1', album: 'First' }),
+      track('s2', 'Alpha', { entryId: 'se2', album: 'Second' }),
+    ],
+    [
+      track('d1', 'Alpha', { entryId: 'de1', ...hits }),
+      track('dc', 'Alpha', { entryId: 'de2', album: 'First' }),
+    ],
+    { destination: [track('dc', 'Alpha', { album: 'First' })] },
+  )
+  await saveMemory('pair', { ...(await readMemory('pair')), links: { s1: 'd1', s2: 'dc' } })
+  await engine.previewPair('pair', factory)
+  to.remove = async () => {
+    throw new Error('It is broken. Select Check now again later.')
+  }
+  await assert.rejects(
+    replace(factory, 'de1', 'dc'),
+    /^Error: The new recording is already in the playlist, but “Alpha” could not be removed\. It is broken\. Select Check now again later\.$/,
+  )
+  const plan = await engine.previewPair('pair', factory)
+  assert.deepEqual([plan.additions, plan.removals.map((item) => item.entryId)], [[], ['de1']])
+})
+
+for (const leading of ['apple', 'youtube'] as const)
+  test(`a replacement that a waiting track asks for is not added again before it is listed (${leading} leads)`, async () => {
+    const live = track('dx', 'Alpha (Live)', { entryId: 'de1', album: 'Live at Home' })
+    const { to, factory } = await start(
+      leading,
+      [
+        track('s1', 'Alpha', { entryId: 'se1', album: 'First' }),
+        track('s2', 'Alpha', { entryId: 'se2', album: 'First' }),
+      ],
+      [live],
+      { destination: [track('dc', 'Alpha', { album: 'First' })] },
+      { auto: 'additions' },
+    )
+    // Not an automatic check: both tracks still wait to be added.
+    const plan = await engine.previewPair('pair', factory)
+    assert.deepEqual(
+      plan.additions.map((match) => match.target?.id),
+      ['dc', 'dc'],
+    )
+    const issue = plan.issues!.find((item) => item.entryId === 'de1')!
+    const listed = (await engine.searchMatch(plan.id, 's1', 0, 'Alpha', factory)).id
+    await engine.findReplacements(listed, issue.id, factory, 'Alpha')
+    // The service goes on answering with the playlist as it was.
+    to.snapshot = to.records.map((item) => ({ ...item }))
+    const saved = await savedPlan()
+    const { plan: after } = await engine.repairIssue(saved.id, issue.id, 'dc', factory)
+    // One track has the recording; the other still needs a copy of its own.
+    assert.equal(after?.unchanged, 1)
+    assert.equal(after?.additions.length, 1)
+    to.snapshot = undefined
+    for (let run = 0; run < 3; run++) await engine.runScheduled('pair', factory)
+    assert.equal(to.records.filter((item) => item.id === 'dc').length, 2)
+  })
+
+test('a waiting track also takes a replacement that is another release of it', async () => {
+  const { to, factory } = await start(
+    'apple',
+    [track('s1', 'Alpha', { entryId: 'se1', album: 'First', releaseDate: '1985' })],
+    [track('dx', 'Alpha (Live)', { entryId: 'de1', album: 'Live at Home' })],
+    {
+      destination: [
+        track('dc', 'Alpha', { album: 'First', releaseDate: '1985' }),
+        track('dd', 'Alpha', { album: 'Second', releaseDate: '1995' }),
+      ],
+    },
+    { auto: 'additions' },
+  )
+  const plan = await engine.previewPair('pair', factory)
+  assert.equal(plan.additions[0].target?.id, 'dc')
+  const issue = plan.issues!.find((item) => item.entryId === 'de1')!
+  const found = await engine.findReplacements(plan.id, issue.id, factory, 'Alpha')
+  to.snapshot = to.records.map((item) => ({ ...item }))
+  await engine.repairIssue(found.id, issue.id, 'dd', factory)
+  for (let run = 0; run < 2; run++) await engine.runScheduled('pair', factory)
+  to.snapshot = undefined
+  for (let run = 0; run < 2; run++) await engine.runScheduled('pair', factory)
+  assert.deepEqual(ids(to.records), ['dd'])
 })

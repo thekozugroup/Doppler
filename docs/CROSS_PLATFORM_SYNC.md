@@ -146,6 +146,7 @@ other problem tracks keep their candidates and do not need a second search.
 | --- | --- |
 | For a track to add, you choose a recording that is already in the playlist as another track's counterpart | No second copy is added. The two tracks share that entry, and the comparison shows neither as missing |
 | The service's playlist read does not list a new replacement yet | Until a read lists the new recording, for at most 10 minutes, it is treated as present, on Apple Music and on YouTube Music, so an automatic sync cannot add it twice |
+| A replacement is in the playlist, but YouTube Music refuses to remove the old track | The message says so. On the playlist copied to, the next check lists the old track for removal. On the playlist copied from, it is not listed again: remove it yourself straight away |
 | On the playlist copied from, you replace a track that shares an entry with another track | The share is kept, so an automatic sync does not add the shared recording a second time |
 | You type a search for an entry whose recording is unknown, for example a deleted video | The search and its results are kept by the next check |
 | An entry was withdrawn | Its own recording is not offered as a replacement |

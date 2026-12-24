@@ -361,9 +361,12 @@ export function searchOutcome(before: Listed, after: Listed, query?: string): Se
   const added = after.candidates.filter((track) => !known.has(track.id)).length
   const words = query ? ` for “${query}”` : ' for this track'
   const verb = added === 1 ? 'was' : 'were'
+  const recordings = formatCount(added, 'recording')
   const found =
     added > 0 &&
-    `${formatCount(added, 'recording')} ${verb} ${known.size ? 'added to the list' : `found${words}`}.`
+    (known.size
+      ? `${recordings}${query ? words : ''} ${verb} added to the list.`
+      : `${recordings} ${verb} found${words}.`)
   // A result that is the only clear match is chosen for a track that had none.
   const target = before.target ? undefined : after.target
   // For a problem track the best one is suggested, and preselected.

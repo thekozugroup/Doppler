@@ -87,6 +87,10 @@ export const forAgent = (message: string): string =>
       /Remove the old track in Apple Music\./g,
       'Ask the person to remove the old track in Apple Music.',
     )
+    .replace(
+      /Remove the old track yourself in ([^,.]+)(, then call check_sync)?\./g,
+      'Ask the person to remove the old track in $1$2. It is not listed again: tell the person now.',
+    )
     // The web UI has a Search field; an agent passes the words to the tool.
     .replace(
       /Select Search to find it by name, or replace it in the service’s own app\./g,
