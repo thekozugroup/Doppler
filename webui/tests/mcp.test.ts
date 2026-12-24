@@ -198,6 +198,9 @@ test('every sentence of the downloader is given to who can act on it', async () 
     ['The disk is full.', 'user', pass],
     ['The playlist file could not get its new name', 'agent', again],
     ['The download stopped with an error.', 'agent', why],
+    ['The download stood still for 15 minutes', 'agent', again],
+    ['The download took longer than 6 hours', 'agent', again],
+    ['The system ended the download, usually because the memory was full.', 'user', pass],
     ['Apple lists no tracks in this playlist.', 'user', pass],
     ['Apple Music could not be reached.', 'agent', again],
     ['Apple Music answered with a server error.', 'agent', again],
@@ -859,7 +862,10 @@ test('get_status counts playlists as list_playlists lists them, and gives no sta
 
 test('a running check is told by get_status, list_playlists and the refusal of anything else', async () => {
   await saveState({
-    pairs: [pair({ id: 'a', name: 'Mix', error: 'No answer.' }), pair({ id: 'b', name: 'Other' })],
+    pairs: [
+      pair({ id: 'a', name: 'Mix', error: 'No answer.' }),
+      pair({ id: 'b', name: 'Other', error: 'No answer.' }),
+    ],
     plans: [],
     events: [],
   })
@@ -870,12 +876,14 @@ test('a running check is told by get_status, list_playlists and the refusal of a
     assert.equal(status.check_running_for, 'a')
     const issue = status.issues.find((item: { pair_id?: string }) => item.pair_id === 'a')
     assert.match(issue.next, /^A check of this playlist is running\. Call get_status again/)
+    const other = status.issues.find((item: { pair_id?: string }) => item.pair_id === 'b')
+    assert.match(other.next, /^A check of another playlist is running\. Call get_status again/)
     const { playlists } = await read('list_playlists')
     assert.deepEqual(
       playlists.map((item: Record<string, unknown>) => [item.status, item.check_running]),
       [
         ['Checking…', true],
-        ['Not checked yet', undefined],
+        ['Last check failed', undefined],
       ],
     )
     const refused = await callTool('check_sync', { pair_id: 'b' })
@@ -888,6 +896,13 @@ test('a running check is told by get_status, list_playlists and the refusal of a
     )
     assert.equal(decisions.can_apply, false)
     assert.match(decisions.cannot_apply_because, /^“Mix” is being checked/)
+    // The count of changes stays beside the check of the playlist itself.
+    await saveState({
+      ...state,
+      pairs: [pair({ id: 'a', name: 'Mix', checkedAt: new Date().toISOString() })],
+      plans: [planOf({ removals: [song('r')] })],
+    })
+    assert.match((await read('list_playlists')).playlists[0].status, /1 .*\(being checked now\)$/)
   }, 'a')
 })
 
@@ -3280,4 +3295,23 @@ test('a search longer than a service takes is refused, not cut', async () => {
     await errorOf('search_service', { service: 'apple_music', query: 'x'.repeat(201) }),
     /query must be at most 200 characters/,
   )
+})
+
+test('read_log finds an old line in a long log, and says when there is none', async () => {
+  const log = path.join(directory, 'logs', 'downloader.log')
+  const say = async (contains?: string) =>
+    (await callTool('read_log', contains ? { contains } : {})).content[0].text
+  await fs.rm(log, { force: true })
+  assert.equal(await say('error'), 'The downloader has not written a log yet.')
+  await fs.mkdir(path.dirname(log), { recursive: true })
+  await fs.writeFile(log, '')
+  assert.equal(await say('error'), 'The downloader has not written a log yet.')
+  const fine = 'gamdl | Mix | Skipping "Song": Media file already exists\n'
+  await fs.writeFile(log, `gamdl | Rock | Error downloading "One" | why\n${fine.repeat(9000)}`)
+  assert.equal(await say('error'), 'gamdl | Rock | Error downloading "One" | why')
+  assert.match(
+    await say('nothing like it'),
+    /^None of the last 9001 log lines contains that text\./,
+  )
+  await fs.rm(log, { force: true })
 })

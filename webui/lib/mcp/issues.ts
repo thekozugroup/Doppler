@@ -188,7 +188,7 @@ export function downloadFailure(error: string): { actor: 'agent' | 'user'; next:
       next: 'Ask the person to upload a new cookies.txt under Settings, Apple Music sign-in. Trying again will not help.',
     }
   if (
-    /installed gamdl|N_m3u8DL-RE|lists no tracks|subscription|could not find|not allowed to write|does not exist|disk is full|audio quality/i.test(
+    /installed gamdl|N_m3u8DL-RE|lists no tracks|subscription|could not find|not allowed to write|does not exist|disk is full|memory was full|audio quality/i.test(
       error,
     )
   )

@@ -30,6 +30,11 @@ const CONNECTION_ERRORS: Record<string, string> = {
   failed: 'YouTube Music sign-in did not finish. Try connecting again.',
 }
 
+function searchesLeft({ limit, used }: { limit: number; used: number }): string {
+  const left = Math.floor((limit - used) / 100)
+  return left > 0 ? `about ${formatCount(left, 'search', 'searches')}` : 'no searches'
+}
+
 function Row({
   name,
   tone,
@@ -249,7 +254,7 @@ export function ServicesGroup({
                       ? 'Not connected'
                       : provider === 'youtube' && snapshot.youtubeQuota.used > 0
                         ? // One search costs 100 of Google's daily units, so the count says how many are left.
-                          `Connected · about ${Math.max(0, Math.floor((snapshot.youtubeQuota.limit - snapshot.youtubeQuota.used) / 100))} searches left today`
+                          `Connected · ${searchesLeft(snapshot.youtubeQuota)} left today`
                         : 'Connected'
                   }
                 >

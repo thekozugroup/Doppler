@@ -894,7 +894,7 @@ test('an apply that ends between the first reading and the lock is not marked as
     pairId: 'pair',
     name: 'Mix',
     at: now(),
-    message: 'Added 1 track, removed 0 tracks.',
+    message: 'Added 1 track.',
     status: 'success' as const,
   }
   // The apply saves its result as the reader is about to take the lock.

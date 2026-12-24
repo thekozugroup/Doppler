@@ -994,6 +994,10 @@ export function Review({
         })}
       </div>
 
+      {/* The bar says it where there is one. Always here, so the words are announced when they appear. */}
+      <p role="status" className="sr-only">
+        {elsewhere && !hasBar ? 'Both playlists are being checked.' : ''}
+      </p>
       {hasBar ? (
         <div
           className="apply-bar"

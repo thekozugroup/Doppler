@@ -251,7 +251,7 @@ test('an automatic mirror removes nothing while a track to add is still to decid
   // counted as ready to apply as well.
   assert.equal(
     state.events[0].message,
-    'Automatically added 1 track, removed 0 tracks. 1 removal waits until every track to add is decided, because a track to remove may be the recording one of them needs. 2 to decide.',
+    'Automatically added 1 track. 1 removal waits until every track to add is decided, because a track to remove may be the recording one of them needs. 2 to decide.',
   )
   // Nothing to add and one addition waiting: the removal is still not made.
   await save({ auto: 'all' })
@@ -769,11 +769,11 @@ test('problem tracks left after an apply that could not be read again are not ca
   assert.equal(state.plans[0].state, 'failed')
   assert.equal(
     state.plans[0].error,
-    'Added 1 track and removed 0 tracks, but the playlist could not be read again afterwards. 1 problem track still waits. Select Check now.',
+    'Added 1 track, but the playlist could not be read again afterwards. 1 problem track still waits. Select Check now.',
   )
   assert.equal(
     state.events[0].message,
-    'Added 1 track, removed 0 tracks. The playlist could not be read again afterwards. Select Check now.',
+    'Added 1 track. The playlist could not be read again afterwards. Select Check now.',
   )
   assert.equal(state.events[0].status, 'error')
 })
@@ -1827,12 +1827,12 @@ test('a part applied whose playlist cannot be read again is not called applied',
   )
   assert.equal(
     state.plans[0].error,
-    'Added 1 track and removed 0 tracks, but the playlist could not be read again afterwards. 1 change still waits. Select Check now.',
+    'Added 1 track, but the playlist could not be read again afterwards. 1 change still waits. Select Check now.',
   )
   // The counts of what waits are left out: they were not read again.
   assert.equal(
     state.events[0].message,
-    'Automatically added 1 track, removed 0 tracks. The playlist could not be read again afterwards. Select Check now.',
+    'Automatically added 1 track. The playlist could not be read again afterwards. Select Check now.',
   )
   assert.equal(state.events[0].status, 'error')
   // What is left cannot be applied from the old reading.
@@ -1851,7 +1851,7 @@ test('everything applied stays applied when the playlist cannot be read again', 
   assert.deepEqual(await engine.applyPlan(plan.id, factory), { added: 1, removed: 0, left: 0 })
   const state = await readState()
   assert.equal(state.plans[0].state, 'applied')
-  assert.equal(state.events[0].message, 'Added 1 track, removed 0 tracks.')
+  assert.equal(state.events[0].message, 'Added 1 track.')
 })
 
 test('the model’s doubt is shown beside the built-in findings, not in place of them', async () => {
@@ -2366,7 +2366,7 @@ test('with a removal waiting by hand, automatic runs add tracks and say what wai
       'Replaced “Alpha” with the “First” recording. Remove the old track in Apple Music.'
     assert.deepEqual(await messages(), [waits, replaced], auto)
     // Each new track is added, and the waiting removal is not reported after each.
-    const added = 'Automatically added 1 track, removed 0 tracks. 1 to remove yourself.'
+    const added = 'Automatically added 1 track. 1 to remove yourself.'
     for (const [id, title] of [
       ['yg', 'Gamma'],
       ['yd', 'Delta'],

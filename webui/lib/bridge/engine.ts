@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { requestSync } from '../control.ts'
 import { readAi, verifyTracks, type AiConfig } from './ai.ts'
 import { blockedIssues, ruleVerdict } from './era.ts'
-import { formatCount } from '../format.ts'
+import { changedText, formatCount } from '../format.ts'
 import { explain, Refusal } from './errors.ts'
 import { chooseMatch, fingerprint, sameTrack, scoreReplacement } from './matching.ts'
 import { plainTitle, providerFor, QuotaError, type MusicProvider } from './providers.ts'
@@ -1887,7 +1887,7 @@ export async function applyPlan(
           left ? formatCount(left, 'change') : '',
           problems ? formatCount(problems, 'problem track') : '',
         ].filter(Boolean)
-        plan.error = `Added ${formatCount(added, 'track')} and removed ${formatCount(removed, 'track')}, but the playlist could not be read again afterwards. ${rest.join(' and ')} still ${left + problems === 1 ? 'waits' : 'wait'}. Select Check now.`
+        plan.error = `${changedText(added, removed)}, but the playlist could not be read again afterwards. ${rest.join(' and ')} still ${left + problems === 1 ? 'waits' : 'wait'}. Select Check now.`
       } else plan.state = 'applied'
       // What is left is counted the way the page counts it.
       const decide =
@@ -1910,7 +1910,7 @@ export async function applyPlan(
         state,
         pair,
         [
-          `${options.auto ? 'Automatically added' : 'Added'} ${formatCount(added, 'track')}, removed ${formatCount(removed, 'track')}.`,
+          `${changedText(added, removed, Boolean(options.auto))}.`,
           held
             ? `${formatCount(held, 'removal')} ${held === 1 ? 'waits' : 'wait'} until every track to add is decided, because a track to remove may be the recording one of them needs.`
             : '',

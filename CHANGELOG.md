@@ -801,6 +801,9 @@
   documented. Lossless was tried first, which Apple usually refuses.
 - A full disk, missing permissions and a read-only folder are named as the reason
   of a failed download, also when the folders cannot be created at all.
+- A download that stood still, took too long or was ended by the system says so,
+  on the playlist and in the activity log. The log line had no playlist name, or
+  there was none.
 - "Original releases only" also lists alternate versions, numbered takes, and
   piano and orchestra versions.
 - Settings no longer scrolls sideways on a phone when a service has a long status.
@@ -809,6 +812,12 @@
   longer says that a check is running.
 - A failed download and waiting changes are both shown, each as a link to its own
   section.
+- "Applying changes…" is shown from the moment **Apply** is pressed, also on the
+  playlist's card. For up to 15 seconds they were still called ready to apply.
+- What an apply did is said without zeros: "Added 2 tracks", not "Added 2 tracks,
+  removed 0 tracks".
+- When a check of downloads ends early, the playlists it did not reach say so. They
+  were still shown as up to date.
 - On the page of a synced playlist, a failed download is a link to the section
   with its reason and **Check download now**.
 - "Not available from Apple" counts only tracks that Apple does not offer. A

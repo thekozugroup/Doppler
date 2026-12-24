@@ -25,6 +25,7 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from .config import Settings
 from .naming import escape_for_gamdl_template
@@ -267,6 +268,8 @@ class GamdlResult:
     lines: list[str]
     track_total: int = 0
     track_current: int = 0
+    #: Why gamdl was ended from here. Empty when it ended by itself.
+    ended_for: Literal["", "stop", "idle", "limit"] = ""
 
     @property
     def ok(self) -> bool:
@@ -357,6 +360,7 @@ def run_gamdl(
     )
     pending = ""
     reason = ""
+    ended_for: Literal["", "stop", "idle", "limit"] = ""
     started = last_output = time.monotonic()
     ends_at: float | None = None
     killed = finished = False
@@ -383,11 +387,11 @@ def run_gamdl(
                     ends_at = now + kill_grace
                 continue
             if stop_event is not None and stop_event.is_set():
-                reason = "stopped"
+                ended_for, reason = "stop", "stopped"
             elif idle_timeout and (now - last_output) > idle_timeout:
-                reason = f"no output for {int(now - last_output)}s"
+                ended_for, reason = "idle", f"no output for {int(now - last_output)}s"
             elif overall_timeout and (now - started) > overall_timeout:
-                reason = f"exceeded the {int(overall_timeout)}s limit"
+                ended_for, reason = "limit", f"exceeded the {int(overall_timeout)}s limit"
             elif not readable and proc.poll() is not None:
                 # gamdl has ended and something it started has not.
                 ends_at = now + kill_grace
@@ -416,6 +420,7 @@ def run_gamdl(
         lines=retained,
         track_total=total,
         track_current=current,
+        ended_for=ended_for,
     )
 
 
