@@ -7,6 +7,7 @@ import {
   type Match,
   type Pair,
   type Plan,
+  type Track,
 } from './bridge/types.ts'
 import { formatCount } from './format.ts'
 import type { PlaylistView } from './store.ts'
@@ -330,6 +331,9 @@ export function optionsSummary(options: {
 /** Whether the service withdrew the recording that was chosen. The engine's sentence says so. */
 export const recordingGone = (match: Match): boolean =>
   !match.target && Boolean(match.reason?.includes(' no longer has the recording “'))
+const notSearched = (match: Match) => Boolean(match.reason?.startsWith('Not searched'))
+/** How many tracks to add were not searched for, because the day's allowance was used up. */
+export const unsearched = (plan: Plan): number => plan.additions.filter(notSearched).length
 /** Why a track to add has no recording yet, and what the person can do about it. */
 export function waitingNote(match: Match): string {
   const { candidates, reason = '' } = match
@@ -339,7 +343,21 @@ export function waitingNote(match: Match): string {
     return 'Several recordings fit. Choose the right one.'
   if (candidates.length)
     return `No clear match was found. Choose ${candidates.length === 1 ? 'the recording if it is' : 'a recording if one is'} right, or select Search or Never add.`
-  if (reason.startsWith('Not searched'))
+  if (notSearched(match))
     return 'Not searched for yet: today’s search allowance is used up. The next check after it resets searches for it.'
   return 'No matching recording was found. Select Search to look for it by another name, or Never add.'
+}
+
+/** What a search for one row brought, by the recordings listed before and after it. */
+export function searchOutcome(
+  before: readonly Track[],
+  after: readonly Track[],
+  query?: string,
+): string {
+  const known = new Set(before.map((track) => track.id))
+  const added = after.filter((track) => !known.has(track.id)).length
+  const words = query ? ` for “${query}”` : ''
+  if (!added) return `Nothing${before.length ? ' new' : ''} was found${words}.`
+  const verb = added === 1 ? 'was' : 'were'
+  return `${formatCount(added, 'recording')} ${verb} ${before.length ? 'added to the list' : `found${words}`}.`
 }

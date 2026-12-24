@@ -49,12 +49,14 @@ import {
   type Comparison,
   type Pair,
   type Plan,
+  type Track,
 } from '@/lib/bridge/types'
 import {
   additionRows,
   entryStatus,
   mentionsReconnect,
   removalsByHand,
+  searchOutcome,
   toReview,
   waitingLabel,
   type Entry,
@@ -473,6 +475,27 @@ export function PairDetail({
       done,
     )
 
+  /** Search for one row, and say what came of it. Empty when the search failed. */
+  const search = async (
+    key: string,
+    name: string,
+    data: { query?: string } & Record<string, unknown>,
+    before: Track[],
+    listed: (result: Plan) => Track[] | undefined,
+  ) => {
+    let outcome = ''
+    await run(
+      key,
+      async () => {
+        const result = await action<Plan>(name, { id: plan?.id, ...data })
+        outcome = searchOutcome(before, listed(result) ?? [], data.query)
+      },
+      'The search did not finish.',
+      'review',
+    )
+    return outcome
+  }
+
   // A sync that was just created shows nothing useful until its first check.
   const isNew = params.get('new') === '1'
   React.useEffect(() => {
@@ -876,18 +899,20 @@ export function PairDetail({
                 },
               ),
             onFind: (issue, query) =>
-              decide(
+              search(
                 `find:${issue.id}`,
                 'find-replacements',
                 { issueId: issue.id, query },
-                'The search did not finish.',
+                issue.candidates,
+                (result) => result.issues?.find((item) => item.id === issue.id)?.candidates,
               ),
             onSearch: (match, index, query) =>
-              decide(
+              search(
                 `search:${rowNames[index]}`,
                 'search',
                 { sourceId: match.source.id, index, query },
-                'The search did not finish.',
+                match.candidates,
+                (result) => result.additions[index]?.candidates,
               ),
             onKeep: (issue) =>
               decide(

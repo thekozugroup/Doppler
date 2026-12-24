@@ -26,7 +26,14 @@ import {
   type Track,
   PLAN_MAX_AGE_MS,
 } from '@/lib/bridge/types'
-import { additionRows, applyLabel, readyToApply, removalsByHand, waitingNote } from '@/lib/entries'
+import {
+  additionRows,
+  applyLabel,
+  readyToApply,
+  removalsByHand,
+  unsearched,
+  waitingNote,
+} from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { useNow } from '../use-now'
 import { TrackText, VerdictNote } from './track'
@@ -79,10 +86,10 @@ export interface ReviewHandlers {
   onChoose(match: Match, index: number, targetId: string): void
   onAccept(match: Match, index: number): void
   onSkip(match: Match, index: number): void
-  /** With `query`, search for those words; without, for the track itself. */
-  onFind(issue: Issue, query?: string): void
+  /** With `query`, search for those words; without, for the track itself. Answers what came of it. */
+  onFind(issue: Issue, query?: string): Promise<string>
   /** Search again for the recording an addition should use. */
-  onSearch(match: Match, index: number, query?: string): void
+  onSearch(match: Match, index: number, query?: string): Promise<string>
   onKeep(issue: Issue): void
   onRepair(issue: Issue, targetId: string): void
 }
@@ -103,12 +110,15 @@ function RowSearch({
   busy,
   pending,
   onSearch,
+  onEdit,
 }: {
   title?: string
   service: string
   busy: boolean
   pending: boolean
   onSearch(query?: string): void
+  /** The words changed or the field was closed: what the last search brought no longer applies. */
+  onEdit(): void
 }) {
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState('')
@@ -121,6 +131,7 @@ function RowSearch({
     closed.current = false
   }, [open])
   const close = () => {
+    onEdit()
     closed.current = true
     setOpen(false)
   }
@@ -155,7 +166,10 @@ function RowSearch({
         id={id}
         value={query}
         autoFocus
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => {
+          onEdit()
+          setQuery(event.target.value)
+        }}
         placeholder="Song, artist or album"
         autoComplete="off"
         maxLength={200}
@@ -172,11 +186,30 @@ function RowSearch({
         </Button>
       </div>
       <p id={`${id}-help`} className="form-help basis-full">
-        Leave it empty to search for this track again, more widely. What is found is added to the
-        list above.
+        Leave it empty to search for this track again, more widely. What is found is listed above.
       </p>
     </form>
   )
+}
+
+/** What the last search of a row brought. It is there from the start, so that it is announced. */
+function useOutcome() {
+  const [text, setText] = React.useState('')
+  // After the first search of a problem track the row itself shows what came of it.
+  const [spokenOnly, setSpokenOnly] = React.useState(false)
+  return {
+    clear: () => setText(''),
+    show: async (search: Promise<string>, first = false) => {
+      setText('')
+      setSpokenOnly(first)
+      setText(await search)
+    },
+    line: (
+      <p role="status" className={spokenOnly ? 'sr-only' : 'text-footnote not-empty:mt-2'}>
+        {text}
+      </p>
+    ),
+  }
 }
 
 /** What an action on a row failed with, under the buttons of that row. */
@@ -217,6 +250,7 @@ function Addition({
   handlers: ReviewHandlers
 }) {
   const working = Boolean(busy)
+  const outcome = useOutcome()
   const selectId = React.useId()
   const suspect = match.verdict?.status === 'suspect' && !match.verdict.accepted
   // With more than one recording to pick from, the list shows the chosen one,
@@ -251,7 +285,10 @@ function Addition({
               </label>
               <Select
                 value={match.target?.id || ''}
-                onValueChange={(target) => handlers.onChoose(match, index, target)}
+                onValueChange={(target) => {
+                  outcome.clear()
+                  handlers.onChoose(match, index, target)
+                }}
               >
                 {/* Held while another action runs, as the buttons beside it are. */}
                 <SelectTrigger id={selectId} busy={working} className="review-select">
@@ -305,9 +342,11 @@ function Addition({
             service={service}
             busy={working}
             pending={busy === `search:${row}`}
-            onSearch={(query) => handlers.onSearch(match, index, query)}
+            onSearch={(query) => void outcome.show(handlers.onSearch(match, index, query))}
+            onEdit={outcome.clear}
           />
         </div>
+        {outcome.line}
         <RowFailure text={error} />
       </div>
     </li>
@@ -332,6 +371,7 @@ function Problem({
   // Replace track is pressed.
   const [choice, setChoice] = React.useState(issue.suggestedId || '')
   const [unchosen, setUnchosen] = React.useState(false)
+  const outcome = useOutcome()
   const suggested = issue.suggestedId
   React.useEffect(() => {
     setChoice((current) =>
@@ -379,6 +419,7 @@ function Problem({
                   onValueChange={(value) => {
                     setChoice(value)
                     setUnchosen(false)
+                    outcome.clear()
                   }}
                 >
                   <SelectTrigger
@@ -432,7 +473,7 @@ function Problem({
               variant="secondary"
               busy={working}
               pending={busy === `find:${issue.id}`}
-              onClick={() => handlers.onFind(issue)}
+              onClick={() => void outcome.show(handlers.onFind(issue), true)}
             >
               {busy === `find:${issue.id}` ? 'Searching…' : 'Find a replacement'}
               <For title={known.title} />
@@ -461,10 +502,12 @@ function Problem({
               busy={working}
               // The first search of a track has its own button, which shows the same progress.
               pending={busy === `find:${issue.id}`}
-              onSearch={(query) => handlers.onFind(issue, query)}
+              onSearch={(query) => void outcome.show(handlers.onFind(issue, query))}
+              onEdit={outcome.clear}
             />
           ) : null}
         </div>
+        {outcome.line}
         <RowFailure text={error} />
       </div>
     </li>
@@ -627,6 +670,7 @@ export function Review({
   // being applied it goes on saying so.
   const recheck = ready && !inProgress && (stale || aged || (byHand && !applying.additions))
   const hasBar = changes > 0 || recheck || inProgress
+  const limited = unsearched(plan)
   const barError = hasBar ? barFailure(plan, error, busy) : ''
   const recheckNote = inProgress
     ? 'These changes are being applied now. The list updates when it is done.'
@@ -856,12 +900,11 @@ export function Review({
             {plan.verifierError}
           </p>
         ) : null}
-        {plan.searchLimited ? (
+        {limited ? (
           <p className="inline-note">
-            {formatCount(plan.searchLimited, 'track')} could not be searched for: today’s search
-            allowance on <span translate="no">{destination}</span> is used up. It resets at midnight
-            Pacific time, and the next check after that searches for{' '}
-            {plan.searchLimited === 1 ? 'it' : 'them'}.
+            {formatCount(limited, 'track')} could not be searched for: today’s search allowance on{' '}
+            <span translate="no">{destination}</span> is used up. It resets at midnight Pacific
+            time, and the next check after that searches for {limited === 1 ? 'it' : 'them'}.
           </p>
         ) : null}
       </div>

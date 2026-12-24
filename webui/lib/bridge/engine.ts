@@ -45,6 +45,7 @@ import {
   type Track,
   type Verdict,
 } from './types.ts'
+import { recordingGone } from '../entries.ts'
 
 export type ProviderFactory = (provider: Provider) => Promise<MusicProvider>
 export interface AnalyseOptions {
@@ -578,14 +579,6 @@ const issueKey = (issue: Issue): string | undefined => {
 }
 type SavedSearch = NonNullable<Memory['searches']>[string]
 const without = (tracks: Track[], id: string) => tracks.filter((track) => track.id !== id)
-/** Take a recording the service no longer has out of a saved search. */
-function dropFound(memory: Memory, key: string | undefined, id: string): void {
-  const saved = key ? memory.searches?.[key] : undefined
-  if (!saved) return
-  saved.candidates = without(saved.candidates, id)
-  // Nobody has searched since the recording went.
-  delete saved.asked
-}
 /** Whether an add was answered with "not found": for the recording, or for the whole playlist. */
 const notFound = (error: unknown) => error instanceof ServiceError && error.status === 404
 /** Whether the playlist can still be read. If so, what was not found is the recording. */
@@ -596,7 +589,7 @@ const stillThere = (provider: MusicProvider, playlistId: string) =>
   )
 /**
  * Whether a saved search still stands. Where searching costs nothing, a
- * search the app made itself that found nothing is asked again after a day:
+ * search for a track to add that found nothing is made again after a day:
  * the catalogue may have the recording by then.
  */
 const searchFresh = (entry: SavedSearch | undefined, free = false) =>
@@ -685,7 +678,7 @@ export async function analyse(
   const additions: Plan['additions'] = []
   // Once the service's daily allowance is spent, the remaining tracks are
   // listed without candidates and searched for by a later check.
-  let searchLimited = 0
+  let outOfSearches = false
   // A skipped track, an old entry that waits to be removed and an
   // unidentified dead entry (it cannot be searched for; it is reported only)
   // ask for nothing on the other playlist.
@@ -738,7 +731,7 @@ export async function analyse(
     let limited = false
     if (cached) candidates = cached.candidates
     // What a person chose needs no search.
-    else if (searchLimited) limited = !picked(track)
+    else if (outOfSearches) limited = !picked(track)
     else
       try {
         candidates = await destination.search(track)
@@ -748,7 +741,7 @@ export async function analyse(
         limited = !picked(track)
       }
     if (limited) {
-      searchLimited++
+      outOfSearches = true
       additions.push({
         source: track,
         candidates: [],
@@ -997,7 +990,6 @@ export async function analyse(
     emptied: emptied || undefined,
     sourceEmptied: before.source.length > 0 || undefined,
     verifierError,
-    searchLimited: searchLimited || undefined,
     state: 'pending',
     blocked: removals.length && !destination.canRemove ? blockedText(pair, removals) : undefined,
   }
@@ -1448,6 +1440,9 @@ export async function findReplacements(
     return plan
   })
 }
+/** Why a track to add has no recording, by the recordings listed for it. */
+const waitingReason = (match: Match, rules: Rules) =>
+  chooseMatch(match.source, match.candidates, rules).reason ?? 'No clear match'
 /**
  * Search again for the recording an addition should use: for words a person
  * typed, or with the wider search when there are none. The results join the
@@ -1500,8 +1495,7 @@ export async function searchMatch(
     } else if (!match.target && ranked.target) {
       match.target = ranked.target
       delete match.reason
-    } else if (!match.target)
-      match.reason = chooseMatch(match.source, match.candidates, rules).reason ?? 'No clear match'
+    } else if (!match.target) match.reason = waitingReason(match, rules)
     if (match.candidates.length) delete match.searched
     else match.searched = true
     // What was found is kept for the recording, so every copy lists it.
@@ -1619,17 +1613,10 @@ export async function repairIssue(
     } catch (error) {
       let reason = explain(error, 'The service did not answer.')
       if (!added && notFound(error) && (await stillThere(provider, playlistId))) {
-        // The recording is not offered again for any track, by this check or the next.
-        reason = `${providerName(service)} no longer has that recording, so the playlist was not changed. ${issue.candidates.length > 1 ? 'Choose another recording, or search for one.' : 'Select Search to look for another.'}`
+        reason = `${providerName(service)} no longer has that recording, so the playlist was not changed.${issue.candidates.length > 1 ? ' Choose another recording, or search for one.' : ''}`
         const rules = await readRules()
         const memory = await readMemory(pair.id)
-        for (const item of plan.issues || []) {
-          if (item.side !== issue.side) continue
-          const rest = without(item.candidates, target.id)
-          if (item.suggestedId === target.id) rankReplacements(item, [], rules, rest)
-          else item.candidates = rest
-          dropFound(memory, issueKey(item), target.id)
-        }
+        forget(plan, memory, issue.side, target, providerName(service), rules)
         await saveMemory(pair.id, memory)
         plan.id = randomUUID()
       }
@@ -1891,21 +1878,48 @@ export interface Applied {
   missed?: string
 }
 /**
- * The service no longer has the recording `match` would use. It is not
- * proposed again: the track waits for another one, and the next check makes
- * its choice without it.
+ * The service on `side` no longer has a recording. It is not offered again for
+ * any track, by this list or the next check: a track that would use it waits
+ * for another one, and the saved searches lose it.
  */
-function dropRecording(match: Match, memory: Memory, service: string): void {
-  const { id, title } = match.target as Track
-  match.candidates = without(match.candidates, id)
-  match.reason = `${service} no longer has the recording “${title}”`
-  delete match.target
-  delete match.verdict
-  delete match.pickedByModel
-  delete match.searched
-  if (memory.links[match.source.id] === id) delete memory.links[match.source.id]
+function forget(
+  plan: Plan,
+  memory: Memory,
+  side: Issue['side'],
+  { id, title }: Track,
+  service: string,
+  rules: Rules,
+): void {
+  for (const item of plan.issues || []) {
+    if (item.side !== side) continue
+    const rest = without(item.candidates, id)
+    if (item.suggestedId === id) rankReplacements(item, [], rules, rest)
+    else item.candidates = rest
+  }
+  // Tracks are added to the playlist that is copied to, so only that service counts.
+  for (const match of side === 'destination' ? plan.additions : []) {
+    const listed = match.candidates.length
+    match.candidates = without(match.candidates, id)
+    if (match.target?.id === id) {
+      match.reason = `${service} no longer has the recording “${title}”`
+      delete match.target
+      delete match.verdict
+      delete match.pickedByModel
+      delete match.searched
+      if (memory.links[match.source.id] === id) delete memory.links[match.source.id]
+    } else if (!match.target && match.candidates.length < listed && !recordingGone(match))
+      match.reason = waitingReason(match, rules)
+  }
   setPicked(memory, memory.picked || {})
-  dropFound(memory, match.source.id, id)
+  for (const [key, saved] of Object.entries(memory.searches || {})) {
+    const other = key.startsWith('issue:')
+      ? !key.startsWith(`issue:${side}:`)
+      : side !== 'destination'
+    if (other || !saved.candidates.some((track) => track.id === id)) continue
+    saved.candidates = without(saved.candidates, id)
+    // Nobody has searched since the recording went.
+    delete saved.asked
+  }
 }
 function missedText(missed: Match[], service: string): string | undefined {
   if (!missed.length) return undefined
@@ -2028,7 +2042,9 @@ export async function applyPlan(
       if (missed.length) {
         held ||= removals.length
         removals = []
-        for (const match of missed) dropRecording(match, memory, service)
+        const rules = await readRules()
+        for (const match of missed)
+          if (match.target) forget(plan, memory, 'destination', match.target, service, rules)
       }
       for (const track of removals) {
         await destination.remove(pair.destinationId, track)

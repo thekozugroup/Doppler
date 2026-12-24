@@ -502,7 +502,7 @@
   tools that apply to it in `tools`, apart from `decisions`. `list_playlists`
   and `get_status` count the changes of a synced playlist the same way
   ("7 changes, 5 need a decision"). Every id argument says where the id comes
-  from, and the search tools say that a YouTube Music search costs 100 units.
+  from, and the search tools say that a YouTube Music search uses the daily allowance.
 - **Cross-site check behind a reverse proxy.** A request whose `Origin` is the
   address in `WEBUI_BASE_URL` is accepted as the web UI's own, so a proxy that
   rewrites `Host` no longer causes refusals.
@@ -843,6 +843,11 @@
 - A playlist that is deleted while changes are applied ends the apply at once.
 - "Several recordings fit" is said only of recordings that pass as the track.
   Otherwise the row says that no clear match was found.
+- A search in a row says what it brought: nothing new, or how many recordings.
+- A withdrawn recording leaves every list of its service, not only the one of the
+  track it was chosen for.
+- "Learn to Live" and "Long Live" are not read as live albums.
+- When the YouTube allowance ends within a search, what was found so far is kept.
 - The cost of a YouTube Music search is given correctly: a search without words
   makes two searches and costs 200 units.
 - The page and agents warn before removals when the playlist that is copied from

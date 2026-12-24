@@ -1445,6 +1445,12 @@ test('YouTube search results are unescaped and filled in from the video details'
   const searches = urls.filter((url) => url.includes('/search?'))
   assert.equal(searches.length, 2)
   assert.match(decodeURIComponent(searches[1].replace(/\+/g, ' ')), /q=Artist Song First topic/)
+  // The allowance ends between the two: what the first one found is kept.
+  const { limit, used } = await readQuota()
+  await spendQuota(limit - 650 - used)
+  const kept = await new YoutubeProvider('token').search(wanted, { deep: true })
+  assert.ok(kept.length)
+  await assert.rejects(new YoutubeProvider('token').search(wanted, { deep: true }), /allowance/)
 })
 
 // --- Apple ----------------------------------------------------------------------
@@ -2197,8 +2203,68 @@ test('a withdrawn replacement that was the only one leads to Search', async () =
   const plan = await engine.findReplacements(first.id, id, factory)
   await assert.rejects(
     engine.repairIssue(plan.id, id, 'gone', factory),
-    /not changed\. Select Search to look for another\.$/,
+    /no longer has that recording, so the playlist was not changed\.$/,
   )
+})
+
+test('a withdrawn recording leaves every list of that service', async () => {
+  for (const by of ['apply', 'replacement']) {
+    await save({ auto: 'additions' })
+    await storage.removeMemory(pair.id)
+    const gone = track('gone', 'Alpha', { album: 'One', isrc: 'AAAAAAAAAAA1' })
+    const good = track('good', 'Alpha', { album: 'Two', isrc: 'BBBBBBBBBBB1' })
+    const destination = new Fake([track('live', 'Alpha (Live)', { entryId: 'e1' })], [gone, good])
+    destination.search = async () => destination.catalog
+    withoutRecordings(destination, ['gone'])
+    const source = new Fake([
+      track('a', 'Alpha', { entryId: 's1', isrc: 'AAAAAAAAAAA1' }),
+      track('b', 'Alpha', { entryId: 's2' }),
+    ])
+    const factory = factoryFor(source, destination)
+    const lists = (plan: Plan) => [
+      plan.issues?.map((item) => [item.suggestedId, item.candidates.map(({ id }) => id)]),
+      plan.additions.map((match) => [match.target?.id, match.candidates.map(({ id }) => id)]),
+    ]
+    const first = await engine.previewPair(pair.id, factory)
+    const id = first.issues![0].id
+    let plan = await engine.findReplacements(first.id, id, factory)
+    plan = await engine.resolveMatch(plan.id, 'a', 'gone')
+    assert.equal(plan.issues![0].candidates.length, 2)
+    if (by === 'apply') await engine.applyPlan(plan.id, factory, { auto: true })
+    else await assert.rejects(engine.repairIssue(plan.id, id, 'gone', factory))
+    const [now] = (await readState()).plans
+    const want = [[['good', ['good']]], Array(2).fill([undefined, ['good']])]
+    assert.deepEqual(lists(now), want, by)
+    assert.match(now.additions[0].reason!, /no longer has the recording “Alpha”/)
+    const memory = await readMemory(pair.id)
+    assert.doesNotMatch(JSON.stringify([memory.searches, memory.links, memory.picked]), /"gone"/)
+  }
+})
+
+test('a recording withdrawn from the leading service says nothing about the other', async () => {
+  await save()
+  await storage.removeMemory(pair.id)
+  const same = [track('gone', 'Alpha', { album: 'One' }), track('good', 'Alpha', { album: 'Two' })]
+  const source = new Fake([
+    track('live', 'Alpha (Live)', { entryId: 's1' }),
+    track('b', 'Alpha', { entryId: 's2' }),
+  ])
+  source.search = async () => same
+  const destination = new Fake([track('n', 'Other', { entryId: 'e1' })])
+  destination.search = async () => same
+  withoutRecordings(source, ['gone'])
+  const factory = factoryFor(source, destination)
+  const first = await engine.previewPair(pair.id, factory)
+  const id = first.issues!.find((item) => item.side === 'source')!.id
+  const plan = await engine.findReplacements(first.id, id, factory)
+  const before = plan.additions.map((match) => match.candidates.length)
+  await assert.rejects(engine.repairIssue(plan.id, id, 'gone', factory), /no longer has that/)
+  const [now] = (await readState()).plans
+  assert.deepEqual(
+    now.additions.map((match) => match.candidates.length),
+    before,
+  )
+  assert.equal(now.issues!.find((item) => item.side === 'source')!.candidates.length, 1)
 })
 
 test('a playlist deleted before a replacement keeps its candidates', async () => {
