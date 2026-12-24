@@ -1185,3 +1185,169 @@ test('the recording of a saved replacement is kept only when it can be read', as
     ])
   }
 })
+
+/**
+ * Readings of `service` that are late in one of two ways: `nothing` new is
+ * listed, or what was added is and what was removed is still there too.
+ */
+const lateReadings = (service: Service, kind: 'nothing' | 'additions') => {
+  const before = service.records.map((item) => ({ ...item }))
+  const read = service.tracks.bind(service)
+  service.tracks = async () => {
+    const now = await read()
+    const added = now.filter((item) => !before.some((old) => old.entryId === item.entryId))
+    return kind === 'nothing' ? before.map((item) => ({ ...item })) : [...before, ...added]
+  }
+  return () => {
+    service.tracks = read
+  }
+}
+const songs = ['Alpha', 'Beta', 'Gamma', 'Delta']
+/** Four songs on both playlists. The first two are live on the `side` playlist, and are to be replaced. */
+async function fourSongs(side: 'source' | 'destination', leading: Provider) {
+  const list = (prefix: string, live: boolean) =>
+    songs.map((title, at) =>
+      track(`${prefix}${at}`, live && at < 2 ? `${title} (Live)` : title, {
+        entryId: `${prefix}e${at}`,
+        album: title,
+      }),
+    )
+  const right = (prefix: string) =>
+    songs.map((title, at) => track(`${prefix}n${at}`, title, { album: title }))
+  const begun = await start(
+    leading,
+    list('s', side === 'source'),
+    list('d', side === 'destination'),
+    { source: right('s'), destination: right('d') },
+    { mode: 'mirror', auto: 'all' },
+  )
+  await saveMemory('pair', { ...(await readMemory('pair')), links: { s0: 'd0', s1: 'd1' } })
+  await engine.previewPair('pair', begun.factory)
+  const replaceSong = async (at: number) => {
+    const prefix = side === 'source' ? 's' : 'd'
+    const plan = await savedPlan()
+    const issue = plan.issues!.find((item) => item.entryId === `${prefix}e${at}`)!
+    const found = await engine.findReplacements(plan.id, issue.id, begun.factory, songs[at])
+    return engine.repairIssue(found.id, issue.id, `${prefix}n${at}`, begun.factory)
+  }
+  return { ...begun, replaceSong }
+}
+
+for (const side of ['source', 'destination'] as const)
+  for (const kind of ['nothing', 'additions'] as const)
+    test(`tracks replaced one after the other during late readings keep their counterparts (${side}, ${kind})`, async () => {
+      // YouTube Music is the service that can remove, and so lists what is gone.
+      const { from, to, factory, replaceSong } = await fourSongs(
+        side,
+        side === 'source' ? 'youtube' : 'apple',
+      )
+      const service = side === 'source' ? from : to
+      const caughtUp = lateReadings(service, kind)
+      await replaceSong(0)
+      await replaceSong(1)
+      const { links } = await readMemory('pair')
+      for (const at of [0, 1])
+        assert.equal(
+          links[side === 'source' ? `sn${at}` : `s${at}`],
+          side === 'source' ? `d${at}` : `dn${at}`,
+        )
+      const plan = await savedPlan()
+      assert.deepEqual([plan.additions, plan.removals, plan.unmatchedDestination], [[], [], []])
+      // What is removed already is not shown either.
+      const shown = engine.compare(await readMemory('pair')).rows
+      assert.ok(
+        !shown.some((row) => /\(Live\)/.test(`${row.source?.title}${row.destination?.title}`)),
+      )
+      await engine.runScheduled('pair', factory)
+      caughtUp()
+      for (let run = 0; run < 2; run++) await engine.runScheduled('pair', factory)
+      for (const list of [from.records, to.records])
+        assert.deepEqual(list.map((item) => item.title).sort(), [...songs].sort())
+    })
+
+test('a recording that is only still listed is added when it is chosen for another track', async () => {
+  const { to, factory } = await start(
+    'apple',
+    [track('s1', 'Alpha', { entryId: 'se1', ...alpha }), track('s2', 'Alpha', { entryId: 'se2' })],
+    [liveAlpha, track('dy', 'Alpha (Live)', { entryId: 'de2', album: 'Tour' })],
+    { destination: [...releases, liveAlpha] },
+    { auto: 'additions' },
+  )
+  await engine.previewPair('pair', factory)
+  lagging(to)
+  await replaceLive(factory, 'dc')
+  await replaceLive(factory, 'dx', 'de2')
+  assert.deepEqual(ids(to.records).sort(), ['dc', 'dx'])
+})
+
+test('the counterpart of a late replacement on the leading playlist is not removed', async () => {
+  const { from, to, factory } = await start(
+    'youtube',
+    [{ ...liveAlpha, id: 'sx', entryId: 'se1' }, track('s2', 'Beta', { entryId: 'se2' })],
+    [track('dd', 'Alpha', { entryId: 'de1' }), track('db', 'Beta', { entryId: 'de2' })],
+    { source: [track('sc', 'Alpha', alpha)] },
+    { mode: 'mirror' },
+  )
+  assert.deepEqual(ids((await engine.previewPair('pair', factory)).removals), ['dd'])
+  lagging(from)
+  await replaceLive(factory, 'sc', 'se1')
+  assert.deepEqual((await savedPlan()).removals, [])
+  assert.deepEqual(ids(to.records), ['dd', 'db'])
+})
+
+test('a late track on the leading playlist follows its counterpart when that is replaced', async () => {
+  const { from, factory, replaceSong } = await fourSongs('source', 'youtube')
+  const { to } = { to: await factory('apple') }
+  const caughtUp = lateReadings(from, 'nothing')
+  await replaceSong(0)
+  // Its counterpart now turns out to be another version, and is replaced too.
+  const service = to as Service
+  service.records[0].title = 'Alpha (Live)'
+  await engine.previewPair('pair', factory)
+  const plan = await savedPlan()
+  const issue = plan.issues!.find((item) => item.entryId === 'de0')!
+  const found = await engine.findReplacements(plan.id, issue.id, factory, 'Alpha')
+  await engine.repairIssue(found.id, issue.id, 'dn0', factory)
+  assert.equal((await readMemory('pair')).links.sn0, 'dn0')
+  caughtUp()
+  const after = await engine.previewPair('pair', factory)
+  assert.deepEqual(after.additions, [])
+})
+
+test('an entry counts as removed only on its playlist, by its own id, and for 10 minutes', () => {
+  const old = track('dx', 'Beta', { entryId: 'e1' })
+  const shown = (record: object, minutes = 0) => {
+    const at = new Date(Date.now() - minutes * 60_000).toISOString()
+    const { rows } = engine.compare({
+      source: [track('s1', 'Alpha', { entryId: 'e1' })],
+      destination: [old, track('dc', 'Alpha', { entryId: 'e2' })],
+      links: {},
+      verdicts: {},
+      replaced: [{ side: 'destination', id: 'dx', by: 'dc', removed: true, at, ...record }],
+    })
+    return rows.map((row) => [row.source?.id, row.destination?.id])
+  }
+  const counterpart = ['s1', 'dc']
+  const extra = [undefined, 'dx']
+  assert.deepEqual(shown({ entryId: 'e1' }), [counterpart])
+  assert.deepEqual(shown({ entryId: 'e1' }, 11), [counterpart, extra])
+  assert.deepEqual(shown({}), [counterpart, extra])
+})
+
+test('a late track keeps its recording while another entry holds it', async () => {
+  const { factory } = await start(
+    'youtube',
+    [track('s1', 'Alpha (Live)', { entryId: 'se1' })],
+    [liveAlpha, { ...liveAlpha, entryId: 'de2' }],
+    { destination: releases },
+  )
+  const late = { side: 'source', entryId: 'se9', id: 'sx', by: 'sn', removed: true }
+  await saveMemory('pair', {
+    ...(await readMemory('pair')),
+    links: { sn: 'dx' },
+    replaced: [{ ...late, at: new Date().toISOString() }],
+  } as never)
+  await engine.previewPair('pair', factory)
+  await replaceLive(factory, 'dc')
+  assert.equal((await readMemory('pair')).links.sn, 'dx')
+})

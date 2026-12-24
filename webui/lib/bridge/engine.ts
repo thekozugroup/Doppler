@@ -232,14 +232,19 @@ function align(
   return { own, also }
 }
 
-/** Whether `track` is the old entry of a replacement that is still in its playlist. */
+/**
+ * Whether `track` is the old entry of a replacement: one that waits to be
+ * removed by hand, or one the service has removed but still lists for a while
+ * (`item.removed`). It is nobody's counterpart, and nothing is asked of it. It
+ * keeps its place in the lists, so that places in a reading and in the memory
+ * of it stay the same.
+ */
 const isReplaced = (item: Replaced, side: Replaced['side'], track: Track) =>
-  !item.removed &&
   item.side === side &&
-  (item.entryId ? track.entryId === item.entryId : track.id === item.id)
+  (item.entryId ? track.entryId === item.entryId : !item.removed && track.id === item.id)
 /** Whether `track` is an old entry the service has removed, but still lists. */
 const isRemoved = (item: Replaced, side: Replaced['side'], track: Track) =>
-  Boolean(item.removed && item.entryId) && item.side === side && track.entryId === item.entryId
+  Boolean(item.removed) && isReplaced(item, side, track)
 /** Whether the recording that took the old entry's place is in `tracks`. */
 const replacementListed = (item: Replaced, tracks: Track[]) =>
   tracks.some((track) => track.id === item.by && !isReplaced(item, item.side, track))
@@ -255,8 +260,8 @@ const replacementListed = (item: Replaced, tracks: Track[]) =>
  * So for a few minutes after a replacement, a reading without the new
  * recording does not end the wait, and the recording is taken to be there
  * (see `lagging`) whether or not the old entry is. An old entry that was
- * removed and is listed all the same is taken to be gone (see `isRemoved`). A record made at a time
- * still to come, or at none, gets no such trust.
+ * removed and is listed all the same is taken to be gone (see `isRemoved`). A
+ * record made at a time still to come, or at none, gets no such trust.
  */
 function standing(
   memory: Memory,
@@ -269,8 +274,9 @@ function standing(
     const listed = replacementListed(item, tracks)
     const age = item.at ? now - Date.parse(item.at) : Infinity
     const recent = age >= 0 && age < REPLACEMENT_GRACE
-    if (tracks.some((track) => isReplaced(item, item.side, track))) return listed || recent
-    return recent && (!listed || tracks.some((track) => isRemoved(item, item.side, track)))
+    return tracks.some((track) => isReplaced(item, item.side, track))
+      ? recent || (listed && !item.removed)
+      : recent && !listed
   })
 }
 /** The replacements among `replaced` that the reading of their playlist does not list yet. */
@@ -316,7 +322,7 @@ const setShared = (memory: Memory, shared: Set<string>) => {
   if (shared.size) memory.shared = [...shared]
   else delete memory.shared
 }
-/** The places in `tracks` of old entries that wait to be removed by hand. */
+/** The places in `tracks` of old entries: they wait to be removed, or are removed (see `isReplaced`). */
 const waitingAt = (replaced: Replaced[], side: Replaced['side'], tracks: Track[]) =>
   tracks
     .map((_, at) => at)
@@ -385,7 +391,7 @@ function settled(pair: Pair, memory: Memory) {
   return {
     /** The places in the other playlist that are some track's own entry. */
     taken: new Set(own.filter((at): at is number => at !== undefined)),
-    /** The places of old entries that wait to be removed by hand. */
+    /** The places of old entries (see `isReplaced`). */
     hand: new Set(hand),
     /** By track, as the saved reading holds it: the place of its own entry. */
     entry: new Map(wanted.map((track, index) => [track, own[index]])),
@@ -531,7 +537,10 @@ export function compare(memory: Memory, skipped: string[] = []): Comparison {
       (!track.unavailable || track.title !== 'Unavailable track') &&
       !replaced.some((item) => isReplaced(item, 'source', track)),
   )
-  const { destination } = memory
+  // An old entry that is removed already is not shown.
+  const destination = memory.destination.filter(
+    (track) => !replaced.some((item) => isRemoved(item, 'destination', track)),
+  )
   const wanted = source.filter((track) => !skipped.includes(track.id))
   // Nor is a destination entry that waits to be removed anyone's counterpart.
   const lined = align(
@@ -699,24 +708,17 @@ export async function analyse(
         })
       return track
     })
-  // An old entry the service has removed, but still lists for a while, is left
-  // out. As an entry of its own it could stand for a track, and the entry that
-  // track has would be listed for removal instead.
-  const present = (tracks: Track[], side: Issue['side']) =>
-    tracks.filter((track) => !replaced.some((item) => isRemoved(item, side, track)))
-  const sourceTracks = restore(present(sourceRaw, 'source'), lastHeld(old, 'source'), 'source')
-  const destinationTracks = restore(
-    present(destinationRaw, 'destination'),
-    lastHeld(old, 'destination'),
-    'destination',
-  )
+  const sourceTracks = restore(sourceRaw, lastHeld(old, 'source'), 'source')
+  const destinationTracks = restore(destinationRaw, lastHeld(old, 'destination'), 'destination')
 
   const skipped = new Set(pair.skipped || [])
   const links = { ...old.links }
   const searches: NonNullable<Memory['searches']> = {}
   const searched = options.searched || {}
   const hand = waitingAt(replaced, 'destination', destinationTracks)
-  const byHand = hand.map((at) => destinationTracks[at])
+  const byHand = hand
+    .map((at) => destinationTracks[at])
+    .filter((track) => !replaced.some((item) => isRemoved(item, 'destination', track)))
   const additions: Plan['additions'] = []
   // Once the service's daily allowance is spent, the remaining tracks are
   // listed without candidates and searched for by a later check.
@@ -824,10 +826,16 @@ export async function analyse(
       if (search) searches[track.id] = search
     }
   }
+  // What a late replacement on the playlist copied from belongs with stays: the
+  // recording it is linked to, or else the entry it is paired with by name.
   for (const item of unlisted)
     if (item.side === 'source') {
-      const at = spare(links[item.by])
-      if (at >= 0) taken.add(at)
+      const linked = spare(links[item.by])
+      const at =
+        linked < 0 && item.recording
+          ? align([item.recording], destinationTracks, {}, [...taken, ...hand]).own[0]
+          : linked
+      if (at !== undefined && at >= 0) taken.add(at)
     }
   const remaining = destinationTracks.filter((_, at) => !taken.has(at) && !hand.includes(at))
 
@@ -1638,6 +1646,8 @@ export async function repairIssue(
     const copies = current
       .map((track, at) => ({ track, at }))
       .filter((item) => item.at !== position && item.track.id === target.id)
+      // One that is removed, and only still listed, is not there to use.
+      .filter((item) => !waiting.some((record) => isRemoved(record, issue.side, item.track)))
     const existing = copies.find(
       (item) => !waiting.some((record) => isReplaced(record, issue.side, item.track)),
     )
@@ -1761,6 +1771,12 @@ async function rememberReplacement(
     const counterparts = live
       .filter((_, index) => own[index] === position || also[index] === position)
       .map((index) => memory.source[index].id)
+    // So has a track that is on its way to the leading playlist and belongs
+    // with this entry, unless another entry holds the same recording.
+    const gone = new Set([position, ...waitingAt(waiting, 'destination', memory.destination)])
+    if (old && !memory.destination.some((track, at) => track.id === old.id && !gone.has(at)))
+      for (const item of lagging(waiting, memory.source, memory.destination))
+        if (item.side === 'source' && memory.links[item.by] === old.id) counterparts.push(item.by)
     for (const id of counterparts) memory.links[id] = target.id
     setPicked(memory, {
       ...memory.picked,
