@@ -200,7 +200,7 @@ export function downloadFailure(error: string): { actor: 'agent' | 'user'; next:
   if (/activity log/i.test(error))
     return {
       actor: 'agent',
-      next: 'Call read_log with the name of the playlist as `contains` and tell the person the reason. Then call check_downloads for this url once.',
+      next: 'Call read_log with `contains` set to “error”: those lines name the playlist, the track and the reason. Tell the person the reason. Then call check_downloads for this url once.',
     }
   return {
     actor: 'agent',

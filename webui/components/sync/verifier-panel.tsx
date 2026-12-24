@@ -129,7 +129,7 @@ export function VerifierPanel({
           <DialogTitle>Decision model</DialogTitle>
           <DialogDescription>
             A language model that checks each recording against your library rules and suggests
-            replacements. You approve every change.
+            replacements. It never changes a playlist itself.
           </DialogDescription>
         </DialogHeader>
         <form

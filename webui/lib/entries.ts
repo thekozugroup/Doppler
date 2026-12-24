@@ -177,6 +177,8 @@ export interface EntryStatus {
   attention: boolean
   /** Set when the status of a synced playlist is about its download, which has a section of its own. */
   about?: 'download'
+  /** The other thing that waits, where the download failed and the sync has changes. */
+  also?: { label: string; about?: 'download' }
 }
 
 /** A download that is not running and has no result. One that was cut short by a restart has been downloaded before. */
@@ -214,13 +216,27 @@ export function entryStatus(
       label: applyFailed(pair || {}, plan) ? 'Last apply failed' : 'Last check failed',
       attention: true,
     }
+  const waiting = waitingLabel(plan, now)
   if (playlist?.status === 'failed')
-    return { tone: 'status-bad', label: 'Last download failed', attention: true, ...about }
+    return {
+      tone: 'status-bad',
+      label: 'Last download failed',
+      attention: true,
+      ...about,
+      ...(waiting ? { also: { label: waiting } } : {}),
+    }
   // An apply is writing these changes now: nothing waits, and nothing is in sync yet.
   if (plan?.state === 'applying')
     return { tone: 'status-busy', label: APPLYING_LABEL, attention: false }
-  const waiting = waitingLabel(plan, now)
-  if (waiting) return { tone: 'status-warn', label: waiting, attention: true }
+  if (waiting)
+    return {
+      tone: 'status-warn',
+      label: waiting,
+      attention: true,
+      ...(playlist?.status === 'partial' && playlist.lastError
+        ? { also: { label: 'some downloads failed', about: 'download' } }
+        : {}),
+    }
   if (playlist?.status === 'running')
     return downloaderOffline
       ? // The downloader being offline is said once, by the notice above the list.

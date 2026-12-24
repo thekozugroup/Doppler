@@ -277,7 +277,7 @@ html.dark .dialog { --secondary: rgb(128 128 128 / 0.16); --accent: rgb(128 128 
    * A section with its title beside its content on a wide screen: the title
    * stays in view at the left while the rows scroll at the right.
    */
-  .section-split { @apply grid gap-x-6 gap-y-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]; }
+  .section-split { @apply grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]; }
   .section-split-head { @apply lg:sticky lg:top-24 lg:self-start lg:pt-4; }
   .section-note { @apply text-footnote text-muted-foreground; }
 
@@ -661,6 +661,9 @@ nav a:not([aria-current='page']):focus-visible { outline: 2px solid var(--ring);
 
 /* The link among the facts under a playlist's name: its touch area is laid over the lines around it, so the focus ring is only as high as the words. */
 @media (pointer: coarse) {
+  /* Two links that can wrap onto two lines: each keeps its own line, so one does not cover the other. */
+  .status-links { row-gap: 0.5rem; }
+  .status-links .text-link { padding-block: 0.25rem; margin-block: -0.25rem; }
   .pair-facts .text-link { position: relative; display: inline; padding-block: 0; margin-block: 0; }
   .pair-facts .text-link::after { content: ''; position: absolute; inset: -0.875rem 0; }
 }

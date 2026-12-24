@@ -18,6 +18,7 @@ Design commitments worth stating out loud:
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import logging
 import re
@@ -300,14 +301,19 @@ class Daemon:
         targets = configured if targets is None else targets
         target_set = set(targets)
 
+        self.status.begin_cycle(configured)
         m3u_dir = Path(settings.playlist_m3u_dir)
-        m3u_dir.mkdir(parents=True, exist_ok=True)
-        Path(settings.output_location).mkdir(parents=True, exist_ok=True)
-        Path(settings.temp_path).mkdir(parents=True, exist_ok=True)
+        try:
+            for folder in (m3u_dir, Path(settings.output_location), Path(settings.temp_path)):
+                folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            log.error("nothing was downloaded, a folder cannot be used: %s", exc)
+            for url in targets:
+                self.status.mark_finished(url, "failed", error=_explain_exception(exc))
+            return
 
         # What a run that was cut short left behind.
         shutil.rmtree(Path(settings.output_location) / STAGING_DIRNAME, ignore_errors=True)
-        self.status.begin_cycle(configured)
         self.names.prune(configured)
 
         overrides = self._read_overrides()
@@ -349,9 +355,16 @@ class Daemon:
             plan.append((url, unique, title))
             log.debug("resolved %s -> %r (via %s)", url, unique, source)
 
-        self._rename_published(m3u_dir, output_root=Path(settings.output_location), plan=plan)
+        # A playlist whose file could not be moved is not downloaded either: its
+        # tracks would be missing from the file under the new name.
+        stuck = self._rename_published(
+            m3u_dir, output_root=Path(settings.output_location), plan=plan
+        )
+        for url, exc in stuck.items():
+            if url in target_set:
+                self.status.mark_finished(url, "failed", error=_explain_exception(exc))
 
-        work = [item for item in plan if item[0] in target_set]
+        work = [item for item in plan if item[0] in target_set and item[0] not in stuck]
         if len(work) != len(plan):
             log.info("syncing %d of %d playlist(s) this cycle", len(work), len(plan))
 
@@ -403,7 +416,15 @@ class Daemon:
             outcome = self.sync_one(settings, url, name, title or name)
         except Exception as exc:
             log.exception("unhandled error syncing %s (%s)", name, url)
-            outcome = SyncOutcome(status="failed", name=name, error=_explain_exception(exc))
+            # The file that was there still is, so its number of tracks stays.
+            self.status.mark_finished(
+                url,
+                "failed",
+                name=name,
+                duration_seconds=time.monotonic() - started,
+                error=_explain_exception(exc),
+            )
+            return
 
         self.status.mark_finished(
             url,
@@ -518,7 +539,7 @@ class Daemon:
             # No playlist file this cycle. Keep whatever is already published so
             # the library does not lose a playlist because of one bad run.
             existing = _first_existing(target, m3u_dir / f"{name}.m3u")
-            counts = _count_entries(existing) if existing is not None else 0
+            counts = len(read_entries(existing)) if existing is not None else 0
             offered = len(report.started) - len(report.not_offered)
             if stopped:
                 status, error = "idle", ""
@@ -564,23 +585,23 @@ class Daemon:
 
         # A run that died partway leaves a partial file. Publishing it would
         # replace a complete playlist with a truncated one, so an incomplete
-        # result is only accepted when it is not a regression.
+        # result is only accepted when it has every track that is there now.
         if not finished:
-            existing_count = _count_entries(target) if target.is_file() else 0
-            if existing_count > repaired.available:
+            published = self._tracks_on_disk(target, output_root=output_root)
+            lacking = published - {str(e.absolute_path) for e in repaired.entries}
+            if lacking:
                 log.warning(
-                    "%s: gamdl failed and produced only %d of %d known track(s) — "
+                    "%s: the download was cut short and %d known track(s) are not in it — "
                     "keeping the previous playlist file",
                     name,
-                    repaired.available,
-                    existing_count,
+                    len(lacking),
                 )
                 return SyncOutcome(
                     status="idle" if stopped else "partial",
                     name=name,
                     playlist_file=str(target),
-                    total=existing_count,
-                    available=existing_count,
+                    total=len(published),
+                    available=len(published),
                     error="" if stopped else error,
                 )
 
@@ -638,54 +659,85 @@ class Daemon:
 
     def _rename_published(
         self, m3u_dir: Path, *, output_root: Path, plan: list[tuple[str, str, str]]
-    ) -> None:
+    ) -> dict[str, Exception]:
         """Give each published playlist file the name and folder it has now.
 
         Before anything is downloaded, so a playlist whose download then fails,
         or that is not part of this cycle, has its tracks under the new name.
+        Returns the playlists that could not be moved. Their file stays.
         """
         status = self.status.read()
-        moves: list[tuple[str, Path, Path, str]] = []
+        moves: dict[str, _Move] = {}
+        failed: dict[str, Exception] = {}
+        stay: list[Path] = []
         for url, name, title in plan:
             recorded = (status.get(url) or {}).get("playlistFile")
             target = m3u_dir / f"{name}.m3u8"
-            if not recorded or Path(recorded) == target or not Path(recorded).is_file():
+            if not recorded or Path(recorded) == target:
                 continue
-            old = Path(recorded)
-            # Read before anything is written: two playlists can swap names.
-            text = repair_playlist(
-                old,
-                m3u_dir=m3u_dir,
-                output_root=output_root,
-                title=title,
-                prune_missing=False,
-                source_dir=old.parent,
-                tag_cache=self.tags,
-            ).text
-            moves.append((url, old, target, text))
-
-        leaving = [old for _, old, _, _ in moves]
-        for url, old, target, text in moves:
+            move = _Move(Path(recorded), target, m3u_dir / f".{name}.new")
             try:
-                if target.is_file() and not _is_one_of(target, leaving):
-                    # Of a playlist that is no longer listed.
-                    self._to_trash(target)
-                m3u_dir.mkdir(parents=True, exist_ok=True)
-                atomic_write_text(target, text)
+                if not move.old.is_file():
+                    continue
+                # Raises for a file that cannot be read, which would look empty.
+                move.old.read_text(encoding="utf-8", errors="replace")
+                text = repair_playlist(
+                    move.old,
+                    m3u_dir=m3u_dir,
+                    output_root=output_root,
+                    title=title,
+                    prune_missing=False,
+                    source_dir=move.old.parent,
+                    tag_cache=self.tags,
+                ).text
+                # Each is written before one is put in place: two can swap names.
+                atomic_write_text(move.staged, text)
             except OSError as exc:
-                log.warning("could not rename %s to %s: %s", old.name, target.name, exc)
+                failed[url] = exc
+                stay.append(move.old)
                 continue
-            self.status.update(url, playlistFile=str(target))
-            log.info("renamed playlist file %s to %s", old.name, target.name)
+            moves[url] = move
+
+        # The name of a file that stays is not free for another playlist.
+        while url := next((u for u, m in moves.items() if _is_one_of(m.target, stay)), ""):
+            move = moves.pop(url)
+            move.staged.unlink(missing_ok=True)
+            failed[url] = FileExistsError(f"{move.target.name} is still in use")
+            stay.append(move.old)
+
+        leaving = [move.old for move in moves.values()]
+        for url, move in moves.items():
+            try:
+                if move.target.is_file() and not _is_one_of(move.target, leaving):
+                    # Of a playlist that is no longer listed.
+                    self._to_trash(move.target)
+                move.staged.replace(move.target)
+            except OSError as exc:
+                failed[url] = exc
+                move.staged.unlink(missing_ok=True)
+                continue
+            self.status.update(url, playlistFile=str(move.target))
+            log.info("renamed playlist file %s to %s", move.old.name, move.target.name)
 
         # A file in another folder is left there: that folder is not ours now.
-        written = [target for _, _, target, _ in moves if target.is_file()]
+        written = [move.target for move in moves.values() if move.target.is_file()]
         recorded_now = self._recorded_files()
         for old in leaving:
             if old.parent != m3u_dir or old in recorded_now or _is_one_of(old, written):
                 continue
             with contextlib.suppress(OSError):
                 old.unlink(missing_ok=True)
+        for url, exc in failed.items():
+            log.warning("the playlist file of %s could not be renamed: %s", url, exc)
+        return failed
+
+    @staticmethod
+    def _tracks_on_disk(playlist: Path, *, output_root: Path) -> set[str]:
+        """The entries of a published playlist file whose track is on disk"""
+        entries = repair_playlist(
+            playlist, title="", m3u_dir=playlist.parent, output_root=output_root, read_tags=False
+        ).entries
+        return {str(entry.absolute_path) for entry in entries}
 
     def _recorded_files(self) -> set[Path]:
         """Where each playlist is published, as the status has it."""
@@ -821,20 +873,18 @@ def _first_existing(*candidates: Path) -> Path | None:
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class _Move:
+    """One published playlist file and the name it gets"""
+
+    old: Path
+    target: Path
+    staged: Path
+
+
 def _is_one_of(path: Path, others: Iterable[Path]) -> bool:
     """Also true for two spellings of one file, where the case does not count."""
     return any(path == other or (other.exists() and path.samefile(other)) for other in others)
-
-
-def _count_entries(path: Path) -> int:
-    try:
-        return sum(
-            1
-            for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
-            if line.strip() and not line.strip().startswith("#")
-        )
-    except OSError:
-        return 0
 
 
 UNUSABLE_GAMDL = (
@@ -857,6 +907,10 @@ _BY_STATUS = {
     "429": "Apple is limiting requests (429). Wait an hour, then check this playlist again.",
 }
 DISK_FULL = "The disk is full. Free some space, then check this playlist again."
+NAME_IN_USE = (
+    "The playlist file could not get its new name, because the file of another playlist "
+    "still has it. That playlist shows what is wrong."
+)
 NOT_ALLOWED = (
     "The downloader is not allowed to write to the music or playlist folder. "
     "Check the folder's permissions and the folders set in Settings."
@@ -925,10 +979,13 @@ def _tracks_failed(report: RunReport, settings: Settings, count: int) -> str:
 
 def _explain_exception(exc: Exception) -> str:
     """One sentence for a failure of the downloader itself, not of gamdl."""
-    if isinstance(exc, PermissionError):
+    code = exc.errno if isinstance(exc, OSError) else None
+    if isinstance(exc, PermissionError) or code == errno.EROFS:
         return NOT_ALLOWED
+    if isinstance(exc, FileExistsError):
+        return NAME_IN_USE
     if isinstance(exc, FileNotFoundError):
         return "A folder the downloader needs does not exist. Check the folders set in Settings."
-    if isinstance(exc, OSError) and exc.errno == 28:
+    if code in (errno.ENOSPC, errno.EDQUOT):
         return DISK_FULL
     return "The download stopped with an unexpected error. The activity log has the details."

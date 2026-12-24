@@ -180,7 +180,7 @@ test('every sentence of the downloader is given to who can act on it', async () 
   ).replace(/"\s*\n\s*"/g, '')
   const again = /^Call check_downloads for this url to try again/
   const wait = /^Wait an hour, then call/
-  const why = /^Call read_log with the name of the playlist/
+  const why = /^Call read_log with `contains` set to “error”/
   const cookies = /^Ask the person to upload a new cookies/
   const pass = /^Pass this on to the person/
   const sentences: [string, 'agent' | 'user', RegExp][] = [
@@ -196,6 +196,7 @@ test('every sentence of the downloader is given to who can act on it', async () 
     ['The downloader is not allowed to write to the music or playlist folder.', 'user', pass],
     ['A folder the downloader needs does not exist.', 'user', pass],
     ['The disk is full.', 'user', pass],
+    ['The playlist file could not get its new name', 'agent', again],
     ['The download stopped with an error.', 'agent', why],
     ['Apple lists no tracks in this playlist.', 'user', pass],
     ['Apple Music could not be reached.', 'agent', again],
@@ -879,6 +880,14 @@ test('a running check is told by get_status, list_playlists and the refusal of a
     )
     const refused = await callTool('check_sync', { pair_id: 'b' })
     assert.match(refused.content[0].text, /^“Mix” is being checked\. Try again when the check/)
+    // What the running check may replace is not offered for approval.
+    const state = await readState()
+    await saveState({ ...state, plans: [planOf({ pairId: 'b', removals: [song('r')] })] })
+    const decisions = JSON.parse(
+      (await callTool('get_decisions', { pair_id: 'b' })).content[0].text,
+    )
+    assert.equal(decisions.can_apply, false)
+    assert.match(decisions.cannot_apply_because, /^“Mix” is being checked/)
   }, 'a')
 })
 

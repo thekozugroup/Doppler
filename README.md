@@ -369,7 +369,7 @@ docker compose exec gamdl-downloader gamdl-sync doctor
 | Downloads stopped after working for weeks | Cookies expired | Re-export and upload. The UI warns a week ahead |
 | "Apple refused the request (403)" | Cookies no longer valid, no active subscription, or another storefront | Upload a fresh `cookies.txt` first. If it stays, check the account has Apple Music, and that the playlist is visible to it |
 | Files owned by `root` on the host | Container runs as root by default | Set `PUID`/`PGID` in `.env` and recreate |
-| Playlist file has fewer tracks than Apple shows | Some tracks are unavailable in your storefront, or failed to download | "N not available from Apple" on the playlist's page is expected. "Some tracks failed" comes with the reason and what to do; they are tried again at each check |
+| Playlist file has fewer tracks than Apple shows | Some tracks are unavailable in your storefront, or failed to download | "N not available from Apple" on the playlist's page is expected. "Some tracks failed" ("Some downloads failed" on a synced playlist) comes with the reason and what to do; they are tried again at each check |
 | Downloader keeps restarting | Look at the actual error | **Activity** tab, or `docker compose logs gamdl-downloader` |
 | UI loads but shows the notice "The downloader is not responding", and "Downloader offline" in the top bar | Downloader container is down | `docker compose ps`, then check its logs |
 | "This address is not one the web UI answers to" (HTTP 421) | No sign-in is set and the UI was opened under a host name it does not answer to | Add the host name to `WEBUI_ALLOWED_HOSTS`, or set `WEBUI_BASE_URL` to the address, then run `docker compose up -d`. See [Access without a sign-in](#access-without-a-sign-in) |

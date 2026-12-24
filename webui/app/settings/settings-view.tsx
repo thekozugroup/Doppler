@@ -443,8 +443,8 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
           label="Quality"
           description={
             <>
-              A track that Apple does not offer as Lossless or Atmos is downloaded as AAC. One that
-              Apple offers and then refuses fails: AAC is the most reliable.
+              A track that Apple does not offer as Lossless or Atmos is downloaded as AAC. If Apple
+              refuses a track in the chosen quality, its download fails. AAC is the most reliable.
             </>
           }
         >

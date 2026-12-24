@@ -48,7 +48,7 @@ function Row({
           {name}
         </p>
         <p className={cn('status mt-0.5 flex w-full min-w-0', tone)}>
-          <span className="truncate">{state}</span>
+          <span className="min-w-0 wrap-anywhere">{state}</span>
         </p>
       </div>
       {children}

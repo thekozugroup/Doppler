@@ -785,19 +785,30 @@
   found, sign-in expired, too many requests, no connection. gamdl ends without
   an error code in these cases, and the playlist was shown as up to date.
 - When some tracks of a playlist fail to download, the playlist reads "Some
-  tracks failed" with how many and why, and the ones that were downloaded before
-  stay in the playlist file, in their place, also after a folder pattern or the
-  tags of the files were changed. Before, the file lost them and the playlist was
+  tracks failed", or "Some downloads failed" when it is synced, with how many and
+  why. The ones that were downloaded before stay in the playlist file, in their
+  place, also after a folder pattern or the tags of the files were changed. Before, the file lost them and the playlist was
   shown as up to date.
 - A playlist that is renamed while its download fails, or is not part of the
   check, keeps its playlist file under the new name. Before, the file was moved
-  to `.trash`, or replaced by one with only the tracks that went through.
+  to `.trash`, or replaced by one with only the tracks that went through. When the
+  file cannot be moved, only that playlist is held up, and it says why.
+- A download that is stopped partway no longer replaces a playlist file that has
+  tracks the new one lacks. Only the number of tracks was compared.
 - `"truncate": 0` stays "no limit" when a setting is saved in the web UI. It
   became a limit of 20 characters.
 - With quality Atmos, a track without an Atmos version is downloaded as AAC, as
   documented. Lossless was tried first, which Apple usually refuses.
-- A full disk and missing permissions are named as the reason of a failed
-  download.
+- A full disk, missing permissions and a read-only folder are named as the reason
+  of a failed download, also when the folders cannot be created at all.
+- "Original releases only" also lists alternate versions, numbered takes, and
+  piano and orchestra versions.
+- Settings no longer scrolls sideways on a phone when a service has a long status.
+- While a check runs, the list of changes says so also when it is older than 30
+  minutes. It asked for a check. When the web UI cannot be reached, the page no
+  longer says that a check is running.
+- A failed download and waiting changes are both shown, each as a link to its own
+  section.
 - On the page of a synced playlist, a failed download is a link to the section
   with its reason and **Check download now**.
 - "Not available from Apple" counts only tracks that Apple does not offer. A
@@ -805,7 +816,8 @@
   that Apple does not offer were not counted.
 - The number of the track being downloaded is shown. gamdl does not say how many
   there are, so the total is that of the last check.
-- The activity log has gamdl's reason for each failure, without the traceback.
+- The activity log has gamdl's reason for each failure on the line of the track,
+  without the traceback.
 - A download that ends because the container is stopped is not shown as failed.
 - An odd or cut off answer or archive from GitHub no longer makes the tool update start
   again at every check.

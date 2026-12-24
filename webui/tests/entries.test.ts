@@ -180,6 +180,28 @@ test('a playlist is counted exactly when its status is a warning or a failure', 
     )[0],
   )
   assert.deepEqual([synced.label, synced.about], ['Some downloads failed', 'download'])
+  // With changes waiting too, both are said and each leads to its own section.
+  const both = (status: 'failed' | 'partial') =>
+    entryStatus(
+      buildEntries(
+        [playlist(URL_ONE, { status, lastError: 'x' })],
+        [pair({ id: 'a', downloadUrl: URL_ONE })],
+        [plan({ additions: [match(track('1'), track('2'))] })],
+      )[0],
+    )
+  assert.deepEqual(both('failed'), {
+    tone: 'status-bad',
+    label: 'Last download failed',
+    attention: true,
+    about: 'download',
+    also: { label: '1 ready to apply' },
+  })
+  assert.deepEqual(both('partial'), {
+    tone: 'status-warn',
+    label: '1 ready to apply',
+    attention: true,
+    also: { label: 'some downloads failed', about: 'download' },
+  })
   const running = (current: number, total: number) =>
     entryStatus(
       buildEntries(
