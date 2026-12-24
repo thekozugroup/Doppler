@@ -196,7 +196,7 @@ test('every sentence of the downloader is given to who can act on it', async () 
     ['The downloader is not allowed to write to the music or playlist folder.', 'user', pass],
     ['A folder the downloader needs does not exist.', 'user', pass],
     ['The disk is full.', 'user', pass],
-    ['The playlist file could not get its new name', 'agent', again],
+    ['The playlist file could not get its new name', 'agent', /Solve that one first/],
     ['The download stopped with an error.', 'agent', why],
     ['The download stood still for 15 minutes', 'agent', again],
     ['The download took longer than 6 hours', 'agent', again],

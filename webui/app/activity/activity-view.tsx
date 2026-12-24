@@ -8,11 +8,84 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
 import { api, errorMessage, whileRetrying } from '@/lib/api'
-import { LOG_HISTORY_LINES } from '@/lib/log'
+import { linesWith, LOG_HISTORY_LINES, LOG_MAX_LINES } from '@/lib/log'
 import { cn } from '@/lib/utils'
 
-const MAX_LINES = 2000
-// How much history the fallback read asks for. The stream sends the same amount when it opens.
+const MAX_LINES = LOG_MAX_LINES
+// The log is searched once typing pauses for this long.
+const SEARCH_DELAY_MS = 250
+
+// Bounds the DOM: an all-night sync would otherwise add tens of thousands of lines.
+const added = (previous: string[], more: string[]) => [...previous, ...more].slice(-MAX_LINES)
+const split = (text: string) => (text ? text.split('\n') : [])
+
+/**
+ * The lines of the whole log that contain a text, and each new one after that.
+ * The page itself holds only the end of the log, which can be too short to have
+ * the reason of a failure. Null while there is no filter, or no answer yet.
+ */
+function useSearch(filter: string, paused: boolean, polling: boolean): string[] | null {
+  const [found, setFound] = React.useState<{ filter: string; lines: string[] } | null>(null)
+  const pausedRef = React.useRef(paused)
+  const held = React.useRef<string[]>([])
+  React.useEffect(() => {
+    pausedRef.current = paused
+    if (paused || held.current.length === 0) return
+    const waiting = held.current
+    held.current = []
+    setFound((last) => last && { ...last, lines: added(last.lines, waiting) })
+  }, [paused])
+
+  React.useEffect(() => {
+    held.current = []
+    if (!filter.trim()) return
+    let source: EventSource | null = null
+    let timer: ReturnType<typeof setInterval> | undefined
+    let stopped = false
+    let first = true
+
+    // What is found is shown while paused as well. Only later lines wait for Resume.
+    const read = async () => {
+      if (!first && (pausedRef.current || document.hidden)) return
+      try {
+        const { logs } = await api.logs(MAX_LINES, filter)
+        if (stopped) return
+        first = false
+        setFound({ filter, lines: split(logs) })
+      } catch {
+        // The status of the page says that the log cannot be read. The lines
+        // the page holds are searched until then.
+      }
+    }
+    const open = () => {
+      if (polling) {
+        void read()
+        timer = setInterval(() => void read(), 10_000)
+        return
+      }
+      source = new EventSource(`/api/logs/stream?contains=${encodeURIComponent(filter)}`)
+      source.addEventListener('found', (event) => {
+        // Sent again when the browser had to connect again: it replaces the rest.
+        held.current = []
+        setFound({ filter, lines: split(String((event as MessageEvent).data)) })
+      })
+      source.addEventListener('log', (event) => {
+        const lines = split(String((event as MessageEvent).data))
+        if (pausedRef.current) held.current = added(held.current, lines)
+        else setFound((last) => last && { ...last, lines: added(last.lines, lines) })
+      })
+    }
+    const wait = setTimeout(open, SEARCH_DELAY_MS)
+    return () => {
+      stopped = true
+      clearTimeout(wait)
+      clearInterval(timer)
+      source?.close()
+    }
+  }, [filter, polling])
+
+  return found && found.filter === filter ? found.lines : null
+}
 
 /*
  * The log view.
@@ -45,7 +118,7 @@ export function ActivityPage() {
     if (paused || held.current.length === 0) return
     const waiting = held.current
     held.current = []
-    setLines((previous) => [...previous, ...waiting].slice(-MAX_LINES))
+    setLines((previous) => added(previous, waiting))
   }, [paused])
 
   // A failed playlist on the library page links here with its name as the filter.
@@ -104,12 +177,7 @@ export function ActivityPage() {
             held.current.splice(0, held.current.length - MAX_LINES)
           return
         }
-        setLines((previous) => {
-          const next = [...previous, ...String(event.data).split('\n')]
-          // Bound the DOM: an all-night sync would otherwise accumulate tens of
-          // thousands of nodes and make the page unresponsive.
-          return next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next
-        })
+        setLines((previous) => added(previous, String(event.data).split('\n')))
       }
 
       // The route emits named frames (`event: log`), each one or more whole lines.
@@ -132,11 +200,9 @@ export function ActivityPage() {
     }
   }, [])
 
-  const visible = React.useMemo(() => {
-    if (!filter.trim()) return lines
-    const needle = filter.toLowerCase()
-    return lines.filter((line) => line.toLowerCase().includes(needle))
-  }, [lines, filter])
+  // Until the whole log has been searched, the lines that are here are.
+  const found = useSearch(filter, paused, polling)
+  const visible = React.useMemo(() => found ?? linesWith(lines, filter), [found, lines, filter])
 
   React.useEffect(() => {
     if (!follow || paused) return
@@ -244,7 +310,9 @@ export function ActivityPage() {
               ) : lines.length === 0 && emptyReason ? (
                 // Nothing to filter: the reason there is no log comes first.
                 emptyReason
-              ) : filter ? (
+              ) : filter.trim() && !found && !stalled ? (
+                'Searching the log…'
+              ) : filter.trim() ? (
                 // A filter matching nothing is a settled state, not a loading one.
                 <>
                   No lines contain “{filter}”.{' '}

@@ -2,6 +2,7 @@
 // from `docker logs`, which would require mounting the docker socket.
 import { NextResponse } from 'next/server'
 import { readTextTail } from '@/lib/fsx'
+import { linesWith, LOG_MAX_LINES, WHOLE_LOG } from '@/lib/log'
 import { DOWNLOADER_LOG } from '@/lib/paths'
 import { errorDetail } from '@/lib/utils'
 
@@ -9,19 +10,21 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const MIN_LINES = 20
-const MAX_LINES = 2000
 const DEFAULT_LINES = 200
 
 function clampLines(value: string | null): number {
   const parsed = Number(value ?? DEFAULT_LINES)
   if (!Number.isFinite(parsed)) return DEFAULT_LINES
-  return Math.min(MAX_LINES, Math.max(MIN_LINES, Math.floor(parsed)))
+  return Math.min(LOG_MAX_LINES, Math.max(MIN_LINES, Math.floor(parsed)))
 }
 
 export async function GET(request: Request) {
-  const lines = clampLines(new URL(request.url).searchParams.get('lines'))
+  const query = new URL(request.url).searchParams
+  const lines = clampLines(query.get('lines'))
+  // Looked for in the whole log, not in its last lines only.
+  const contains = query.get('contains') || ''
   try {
-    const tail = await readTextTail(DOWNLOADER_LOG, lines)
+    const tail = await readTextTail(DOWNLOADER_LOG, contains ? WHOLE_LOG : lines)
     if (tail === null) {
       return NextResponse.json({
         logs: '',
@@ -31,7 +34,7 @@ export async function GET(request: Request) {
       })
     }
     return NextResponse.json({
-      logs: tail,
+      logs: contains ? linesWith(tail.split('\n'), contains).slice(-lines).join('\n') : tail,
       missing: false,
       lines,
       updatedAt: new Date().toISOString(),

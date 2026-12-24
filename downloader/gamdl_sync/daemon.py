@@ -30,6 +30,7 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from . import navidrome
 from .compat import apply_compat_patches
@@ -283,8 +284,11 @@ class Daemon:
             log.exception("cycle %d failed; retrying at the next interval", self.cycle)
             # Nothing was downloaded for these, which would not be seen otherwise.
             with contextlib.suppress(Exception):
+                known = self.status.read()
+                cached = self.names.read()
                 for url in [url for url in targets if url in self._unfinished]:
-                    self.status.mark_finished(url, "failed", error=_explain_exception(exc))
+                    name = (known.get(url) or {}).get("name")
+                    self._fail(url, name or resolve_playlist_title(url, name_cache=cached), exc)
 
         # Only when a playlist file actually changed: an idle hourly cycle
         # should not make the media server walk the whole library.
@@ -361,9 +365,10 @@ class Daemon:
         stuck = self._rename_published(
             m3u_dir, output_root=Path(settings.output_location), plan=plan
         )
+        names = {url: name for url, name, _ in plan}
         for url, exc in stuck.items():
             if url in target_set:
-                self.status.mark_finished(url, "failed", error=_explain_exception(exc))
+                self._fail(url, names[url], exc)
                 self._unfinished.discard(url)
 
         work = [item for item in plan if item[0] in target_set and item[0] not in stuck]
@@ -408,6 +413,17 @@ class Daemon:
         except Exception as exc:
             log.debug("tag cache not saved: %s", exc)
 
+    def _fail(self, url: str, name: str, exc: Exception, **fields: Any) -> None:
+        """Mark a playlist failed for an error of the downloader itself.
+
+        The log gets the reason on one line with the name the web UI shows, so
+        searching the log for either finds it.
+        """
+        reason = " ".join(str(exc).split())
+        log.error("%s | Error: %s: %s", name, type(exc).__name__, reason)
+        # The file that was there still is, so its number of tracks stays.
+        self.status.mark_finished(url, "failed", name=name, error=_explain_exception(exc), **fields)
+
     def _sync_guarded(self, settings: Settings, url: str, name: str, title: str = "") -> None:
         if self.stop_event.is_set() or self.cancel_event.is_set():
             return
@@ -418,14 +434,7 @@ class Daemon:
             outcome = self.sync_one(settings, url, name, title or name)
         except Exception as exc:
             log.exception("unhandled error syncing %s (%s)", name, url)
-            # The file that was there still is, so its number of tracks stays.
-            self.status.mark_finished(
-                url,
-                "failed",
-                name=name,
-                duration_seconds=time.monotonic() - started,
-                error=_explain_exception(exc),
-            )
+            self._fail(url, name, exc, duration_seconds=time.monotonic() - started)
             self._unfinished.discard(url)
             return
 
@@ -717,17 +726,26 @@ class Daemon:
                 broken[url] = exc
 
         failed: dict[str, Exception] = {}
+        done: list[_Move] = []
+        kept: list[_Move] = []
 
         def hold(url: str, exc: Exception) -> None:
             """Leave this file where it is, and so each one that was to replace it."""
             move = moves.pop(url)
             failed[url] = exc
             log.error("%s: the playlist file could not get its new name: %s", move.name, exc)
-            with contextlib.suppress(OSError):
-                move.staged.unlink(missing_ok=True)
+            if _is_one_of(move.old, [other.target for other in done]):
+                # Two were to swap names, and the other one has the place of this
+                # file by now. The new copy is the only one: the next cycle moves it.
+                self.status.update(url, playlistFile=str(move.staged))
+                return
+            kept.append(move)
+            if move.staged != move.old:
+                with contextlib.suppress(OSError):
+                    move.staged.unlink(missing_ok=True)
             for other in [u for u, m in moves.items() if _is_one_of(m.target, [move.old])]:
                 if other in moves:
-                    hold(other, broken.get(other) or _NameInUseError(f"{move.old.name} is in use"))
+                    hold(other, broken.get(other) or _NameInUseError(move.name))
 
         for url, exc in broken.items():
             if url in moves:
@@ -740,10 +758,18 @@ class Daemon:
                     self._to_trash(move.target)
             except OSError as exc:
                 hold(url, exc)
-        done: list[_Move] = []
-        for url, move in list(moves.items()):
-            if url not in moves:
-                continue
+        while moves:
+            # First one whose place is free, so a file is only replaced after its
+            # tracks are in place under their new name. Only a swap has none.
+            url = next(
+                (
+                    url
+                    for url, move in moves.items()
+                    if not _is_one_of(move.target, [m.old for u, m in moves.items() if u != url])
+                ),
+                next(iter(moves)),
+            )
+            move = moves[url]
             try:
                 move.staged.replace(move.target)
             except OSError as exc:
@@ -752,6 +778,15 @@ class Daemon:
             done.append(moves.pop(url))
             self.status.update(url, playlistFile=str(move.target))
             log.info("renamed playlist file %s to %s", move.old.name, move.target.name)
+
+        # A playlist without a file of its own must not be written over one that stayed.
+        for url, name, _ in plan:
+            target = m3u_dir / f"{name}.m3u8"
+            if url in failed or (status.get(url) or {}).get("playlistFile") == str(target):
+                continue
+            for move in kept:
+                if _is_one_of(target, [move.old]):
+                    failed[url] = _NameInUseError(move.name)
 
         # A file in another folder is left there: that folder is not ours now.
         written = [move.target for move in done]
@@ -919,6 +954,9 @@ class _Move:
 class _NameInUseError(Exception):
     """The name is that of another playlist's file, which could not be moved"""
 
+    def __str__(self) -> str:
+        return f"the file of “{self.args[0]}” still has it"
+
 
 def _takes_a_name(path: Path) -> bool:
     """Whether a new file cannot have this name. One that cannot be looked up does take it."""
@@ -961,8 +999,8 @@ _BY_STATUS = {
 }
 DISK_FULL = "The disk is full. Free some space, then check this playlist again."
 NAME_IN_USE = (
-    "The playlist file could not get its new name, because the file of another playlist "
-    "still has it. That playlist shows what is wrong."
+    "The playlist file could not get its new name, because the file of “{}” still has it. "
+    "That playlist shows what is wrong."
 )
 NOT_ALLOWED = (
     "The downloader is not allowed to write to the music or playlist folder. "
@@ -1069,7 +1107,7 @@ def _explain_exception(exc: Exception) -> str:
     if isinstance(exc, PermissionError) or code == errno.EROFS:
         return NOT_ALLOWED
     if isinstance(exc, _NameInUseError):
-        return NAME_IN_USE
+        return NAME_IN_USE.format(exc.args[0])
     if isinstance(exc, FileNotFoundError):
         return "A folder the downloader needs does not exist. Check the folders set in Settings."
     if code in (errno.ENOSPC, errno.EDQUOT):

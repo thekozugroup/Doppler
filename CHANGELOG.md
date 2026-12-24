@@ -814,10 +814,18 @@
   section.
 - "Applying changes…" is shown from the moment **Apply** is pressed, also on the
   playlist's card. For up to 15 seconds they were still called ready to apply.
+- When the web UI stops answering while changes are applied, the page says that it
+  is not known whether they were applied. The track list stays as it is until an
+  apply has ended, and an apply that fails after you left the page is reported.
 - What an apply did is said without zeros: "Added 2 tracks", not "Added 2 tracks,
   removed 0 tracks".
-- When a check of downloads ends early, the playlists it did not reach say so. They
-  were still shown as up to date.
+- When a check of downloads ends early, the playlists it did not reach are shown as
+  failed, with the reason. They were still shown as up to date.
+- Activity searches the whole current log for the text you enter. It searched the
+  last 600 lines, so **Show it in Activity** could find nothing after a few long
+  playlists.
+- The log has the reason of every failed playlist on one line with its name, also
+  for an unexpected error. gamdl's "Finished with 0 error(s)" is left out.
 - On the page of a synced playlist, a failed download is a link to the section
   with its reason and **Check download now**.
 - "Not available from Apple" counts only tracks that Apple does not offer. A

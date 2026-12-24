@@ -157,7 +157,7 @@ test('failed additions stop removals and persist the partial outcome', async () 
   destination.failAdd = true
   const factory = async (provider: string) => (provider === 'apple' ? source : destination)
   const plan = await previewPair(pair.id, factory)
-  await assert.rejects(applyPlan(plan.id, factory), /Stopped after adding 0 and removing 0/)
+  await assert.rejects(applyPlan(plan.id, factory), /^Error: Stopped at the first change\. /)
   assert.deepEqual(destination.removed, [])
   assert.equal((await readState()).plans[0].state, 'failed')
 })

@@ -2526,7 +2526,10 @@ test('applying a removal takes the problem about that entry off the list', async
     destination.removed.push(target.entryId)
     destination.records = destination.records.filter((item) => item.entryId !== 'e0')
   }
-  await assert.rejects(engine.applyPlan(plan.id, factory), /Stopped after adding 0 and removing 1/)
+  await assert.rejects(
+    engine.applyPlan(plan.id, factory),
+    /^Error: Removed 1 track, then stopped\. /,
+  )
   // After a full apply, no problem is left about an entry that is gone.
   await fs.rm(bridge, { recursive: true, force: true })
   await save()

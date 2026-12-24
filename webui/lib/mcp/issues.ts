@@ -196,6 +196,11 @@ export function downloadFailure(error: string): { actor: 'agent' | 'user'; next:
       actor: 'user',
       next: 'Pass this on to the person. Trying again will not help until it is done; then call check_downloads for this url.',
     }
+  if (/could not get its new name/i.test(error))
+    return {
+      actor: 'agent',
+      next: 'Another playlist failed too and is in this list. Solve that one first, then call check_downloads for this url.',
+    }
   // The sentence does not say why, so trying again blindly could go on forever.
   if (/activity log/i.test(error))
     return {

@@ -510,6 +510,8 @@ interface Failure {
 export function barFailure(plan: Plan | undefined, error: Failure | null, busy: string): string {
   if (error?.key === 'check') return error.text
   if (plan?.state === 'failed' && plan.error && busy !== 'apply') return plan.error
+  if (plan?.state === 'applying' && plan.lost)
+    return 'It is not known whether the changes were applied. The web UI cannot be reached.'
   return error?.key === 'apply' ? error.text : ''
 }
 
@@ -615,7 +617,8 @@ export function Review({
   // An apply is running, started here or by an hourly check. Nothing can be
   // checked or decided until it ends; the page reads the result by itself.
   // The new state can be read a moment before the page has the answer itself.
-  const inProgress = plan.state === 'applying' || (stale && busy === 'apply')
+  const lost = plan.state === 'applying' && Boolean(plan.lost)
+  const inProgress = (plan.state === 'applying' && !lost) || (stale && busy === 'apply')
   // The server refuses to apply changes older than this, so Apply is not
   // offered for them. The rows stay usable.
   const aged = !stale && !fresh
@@ -629,16 +632,18 @@ export function Review({
   const barError = hasBar ? barFailure(plan, error, busy) : ''
   const recheckNote = inProgress
     ? 'These changes are being applied now. The list updates when it is done.'
-    : stale
-      ? barError && error?.key !== 'check'
-        ? // Said by the server before it writes anything.
-          plan.error?.startsWith('A playlist has changed')
-          ? 'The changes were not applied.'
-          : 'Not every change was applied.'
-        : 'These changes are out of date. Select Check now to see what is left.'
-      : aged
-        ? 'These changes are more than 30 minutes old. Select Check now before applying.'
-        : ''
+    : lost
+      ? 'This page shows how it ended once the web UI answers.'
+      : stale
+        ? barError && error?.key !== 'check'
+          ? // Said by the server before it writes anything.
+            plan.error?.startsWith('A playlist has changed')
+            ? 'The changes were not applied.'
+            : 'Not every change was applied.'
+          : 'These changes are out of date. Select Check now to see what is left.'
+        : aged
+          ? 'These changes are more than 30 minutes old. Select Check now before applying.'
+          : ''
   // Whether the bar at the bottom reads "Remove the listed tracks in …, then select Check now."
   const removeOnBar = ready && !recheckNote && undecided === 0 && byHand && !applying.additions
   // Problems do not hold Apply back. Undecided additions do.

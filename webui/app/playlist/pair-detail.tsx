@@ -30,6 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useNow } from '@/components/use-now'
 import {
   applyEnded,
+  applyReported,
   applyStarted,
   checkEnded,
   checkStarted,
@@ -58,7 +59,7 @@ import {
 import { restoreLostFocus, showCheckFailure } from '@/lib/focus'
 import { changedText, formatCount, formatRelativeInline } from '@/lib/format'
 import { songRows, type SongRow } from '@/lib/lines'
-import { notifySuccess } from '@/lib/notify'
+import { notifyError, notifySuccess } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { DownloadSection } from './download-detail'
 import { BackLink, PlaylistHead } from './playlist-view'
@@ -216,6 +217,13 @@ export function PairDetail({
   const [busy, setBusy] = React.useState('')
   // One action at a time: the server does one thing at a time too.
   const running = React.useRef(false)
+  const shown = React.useRef(true)
+  React.useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
   // Set by a successful Apply: focus is given once the page shows what is left.
   const applied = React.useRef(false)
   // What the last action failed with, and where on the page it is said.
@@ -303,7 +311,8 @@ export function PairDetail({
   // does for one started here.
   const checking = busy === 'check' || Boolean(entry.checking)
   const elsewhere = checking && !busy
-  const working = Boolean(busy) || elsewhere
+  // The server refuses the rest while it applies changes, as it does during a check.
+  const working = Boolean(busy) || elsewhere || (plan?.state === 'applying' && !plan.lost)
   const status = entryStatus({ ...entry, checking }, false, useNow())
   // Changes with every check, apply and decision. A request that was cut off
   // may still have done its work: once the sync has moved on, what is shown
@@ -313,19 +322,24 @@ export function PairDetail({
     lastFailure?.unsure !== undefined && lastFailure.unsure !== mark ? null : lastFailure
 
   // Every check, apply and decision changes what the comparison holds.
+  // It is the same until an apply has ended, and so is what each track waits for.
+  const listed = React.useMemo(
+    () => (plan?.state === 'applying' ? { ...plan, state: 'pending' as const } : plan),
+    [plan],
+  )
   const comparison = useComparison(
     pair.id,
-    [pair.checkedAt, pair.syncedAt, plan?.id, plan?.state].join('|'),
+    [pair.checkedAt, pair.syncedAt, plan?.id, listed?.state].join('|'),
     // A check that failed sets the pair's time and leaves the comparison as it was.
     pair.error ? [] : [pair.checkedAt, pair.syncedAt].filter((at): at is string => Boolean(at)),
   )
   const rows = React.useMemo(
-    () => (comparison.data?.checkedAt ? songRows(comparison.data, plan, pair) : []),
-    [comparison.data, plan, pair],
+    () => (comparison.data?.checkedAt ? songRows(comparison.data, listed, pair) : []),
+    [comparison.data, listed, pair],
   )
   const items = React.useMemo(
-    () => rows.map((row, index) => trackItem(row, index, pair, removalsByHand(plan))),
-    [rows, pair, plan],
+    () => rows.map((row, index) => trackItem(row, index, pair, removalsByHand(listed))),
+    [rows, pair, listed],
   )
 
   // `done` is called after an action that went through, with the state read after it.
@@ -361,7 +375,7 @@ export function PairDetail({
       unsure = outcomeUnknown(err)
       lost = unsure && err instanceof ApiError && err.status === 0
     } finally {
-      if (key === 'apply') applyEnded()
+      if (key === 'apply') applyEnded(!failed)
       const latest = await refreshBridge()
       if (key === 'check' && !latest) checkEnded(pair.id)
       // Whether the server did it cannot be told yet, but this page can be read.
@@ -379,6 +393,8 @@ export function PairDetail({
           ? { text: failed, key, at, unsure: unsure ? sent : undefined }
           : null,
       )
+      // The page was left: nothing there can say it. A check that failed is said on the card.
+      if (failed && !shown.current && key !== 'check') notifyError(`${pair.name}: ${failed}`)
       // Under the name only the stored reason is counted: any other is a new element by itself.
       if (failed)
         setAttempts((last) => ({
@@ -511,7 +527,7 @@ export function PairDetail({
   // Changes that were applied without this page getting the answer: the
   // request was cut off, or an hourly check applies them. How it ended is said
   // here, as the list only leaves. A failure is said by its own reason.
-  const applying = React.useRef<{ syncedAt?: string } | null>(null)
+  const applying = React.useRef<{ syncedAt?: string; id?: string } | null>(null)
   const cutOff = lastFailure?.key === 'apply' ? lastFailure.unsure : undefined
   React.useEffect(() => {
     // Until its answer is here. One that went through is reported by the
@@ -519,15 +535,20 @@ export function PairDetail({
     // answer was lost, had done the work: that is then said.
     if (busy === 'apply') return
     if (plan?.state === 'applying' || cutOff === mark) {
-      applying.current ??= { syncedAt: pair.syncedAt }
+      applying.current ??= { syncedAt: pair.syncedAt, id: plan?.id }
       return
     }
-    const before = applying.current ?? (cutOff !== undefined ? {} : null)
+    const before: typeof applying.current = applying.current ?? (cutOff !== undefined ? {} : null)
     applying.current = null
     if (cutOff !== undefined) setFailure(null)
-    if (before && plan?.state !== 'failed' && pair.syncedAt !== before.syncedAt)
+    if (
+      before &&
+      !applyReported(before.id) &&
+      plan?.state !== 'failed' &&
+      pair.syncedAt !== before.syncedAt
+    )
       notifySuccess('The changes were applied.')
-  }, [busy, plan?.state, mark, cutOff, pair.syncedAt])
+  }, [busy, plan?.state, plan?.id, mark, cutOff, pair.syncedAt])
   // The same for hourly checks that were paused or resumed without an answer.
   const cutOffToggle = lastFailure?.key === 'toggle' ? lastFailure.unsure : undefined
   const wasEnabled = React.useRef(pair.enabled)
@@ -587,7 +608,7 @@ export function PairDetail({
         Tracks
       </h2>
       {comparison.error ? (
-        <div role="alert" className="space-y-3">
+        <div role="alert" className={cn('space-y-3', comparison.data && 'mb-6')}>
           <p className="form-error">{comparison.error}</p>
           <Button
             variant="secondary"
@@ -598,12 +619,16 @@ export function PairDetail({
             {comparison.loading ? 'Loading…' : 'Try again'}
           </Button>
         </div>
-      ) : !comparison.data ? (
-        <div className="space-y-2" aria-busy="true" aria-label="Loading tracks">
-          <Skeleton className="h-28" />
-          <Skeleton className="h-14" />
-          <Skeleton className="h-14" />
-        </div>
+      ) : null}
+      {/* Tracks that were read before stay on the page when reading them again fails. */}
+      {!comparison.data ? (
+        comparison.error ? null : (
+          <div className="space-y-2" aria-busy="true" aria-label="Loading tracks">
+            <Skeleton className="h-28" />
+            <Skeleton className="h-14" />
+            <Skeleton className="h-14" />
+          </div>
+        )
       ) : !comparison.data.checkedAt ? (
         <div className="empty-state" role="status">
           <p>
@@ -616,7 +641,7 @@ export function PairDetail({
         </div>
       ) : (
         <>
-          <TrackLegend rows={rows} byHand={removalsByHand(plan)} />
+          <TrackLegend rows={rows} byHand={removalsByHand(listed)} />
           <TrackList items={items} covers />
         </>
       )}
@@ -635,7 +660,7 @@ export function PairDetail({
               id="check-now"
               variant="secondary"
               // Held while changes are being applied, by this page or by an hourly check.
-              busy={working || !ready || plan?.state === 'applying'}
+              busy={working || !ready}
               pending={checking}
               aria-describedby={ready ? undefined : 'reconnect-note'}
               onClick={() => void check()}

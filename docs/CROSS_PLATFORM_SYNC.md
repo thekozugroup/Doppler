@@ -415,7 +415,7 @@ comparing titles. A YouTube "Topic" channel title is never split at a dash:
 Monday - 2011 Total Version" by New Order.
 
 When an automatic run applies nothing because every track to add waits for
-you, Activity says so once, for example "Nothing applied: 2 to decide, 1
+you, **Recent changes** on the playlist's page says so once, for example "Nothing applied: 2 to decide, 1
 removal waits until they are decided." If the playlist cannot be read again
 after part of the changes were applied, the changes are shown as failed with
 what is still waiting; select **Check now**.

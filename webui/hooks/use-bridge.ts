@@ -47,6 +47,8 @@ let lastText = ''
 // The last answer as it was, and the changes an apply was sent for.
 let answer: Snapshot | null = null
 let applyingPlan = ''
+// The changes whose end is said by the page that sent them, also after it was left.
+let reportedPlan = ''
 
 const corrected = (snapshot: Snapshot): Snapshot =>
   applyingPlan
@@ -84,7 +86,15 @@ async function readNow(): Promise<Snapshot | null> {
   } catch (err) {
     if (!reads.current(turn)) return state.snapshot
     // Whether a check still runs is not known now, so it is no longer said.
-    const snapshot = answer && { ...corrected(answer), checking: undefined }
+    // Nor is how an apply goes on, unless this browser still waits for its answer.
+    const known = answer && corrected(answer)
+    const snapshot = known && {
+      ...known,
+      checking: undefined,
+      plans: applyingPlan
+        ? known.plans
+        : known.plans.map((plan) => (plan.state === 'applying' ? { ...plan, lost: true } : plan)),
+    }
     set({ snapshot, error: errorMessage(err, 'Playlist sync could not be loaded.') })
     return null
   } finally {
@@ -120,14 +130,18 @@ export function checkEnded(id: string) {
  * has read both playlists again, so an answer from before that is corrected.
  */
 export function applyStarted(planId: string) {
-  applyingPlan = planId
+  applyingPlan = reportedPlan = planId
   if (state.snapshot) set({ ...state, snapshot: corrected(state.snapshot) })
   schedule()
 }
 
+/** Whether how these changes ended has been said, or will be, by the page that sent them. */
+export const applyReported = (planId?: string) => Boolean(planId) && planId === reportedPlan
+
 /** From here on the next read says what became of it, or that nothing is known. */
-export function applyEnded() {
+export function applyEnded(applied: boolean) {
   applyingPlan = ''
+  if (!applied) reportedPlan = ''
   lastText = ''
 }
 
