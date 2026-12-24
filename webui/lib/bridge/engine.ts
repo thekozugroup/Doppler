@@ -589,8 +589,8 @@ const stillThere = (provider: MusicProvider, playlistId: string) =>
   )
 /**
  * Whether a saved search still stands. Where searching costs nothing, a
- * search for a track to add that found nothing is made again after a day:
- * the catalogue may have the recording by then.
+ * search that found nothing is made again after a day, as the catalogue may
+ * have the recording by then. Not one for a replacement that was asked for.
  */
 const searchFresh = (entry: SavedSearch | undefined, free = false) =>
   Boolean(entry) &&
@@ -2009,6 +2009,11 @@ export async function applyPlan(
     let playlistSeen = false
     let added = 0
     let removed = 0
+    const forgetMissed = async () => {
+      const rules = await readRules()
+      for (const { target } of missed)
+        if (target) forget(plan, memory, 'destination', target, service, rules)
+    }
     try {
       // Add first. An unavailable recording can never cause a destructive removal.
       for (const match of additions) {
@@ -2042,9 +2047,7 @@ export async function applyPlan(
       if (missed.length) {
         held ||= removals.length
         removals = []
-        const rules = await readRules()
-        for (const match of missed)
-          if (match.target) forget(plan, memory, 'destination', match.target, service, rules)
+        await forgetMissed()
       }
       for (const track of removals) {
         await destination.remove(pair.destinationId, track)
@@ -2151,7 +2154,10 @@ export async function applyPlan(
     } catch (error) {
       noteEmpty(memory, lastHeld(memory, 'destination'), made, removed)
       plan.state = 'failed'
-      const reason = explain(error, 'The service stopped answering.')
+      await forgetMissed()
+      const reason = [missedText(missed, service), explain(error, 'The service stopped answering.')]
+        .filter(Boolean)
+        .join(' ')
       // Most reasons already end by saying to check again.
       const next = reason.includes('Check now')
         ? ''

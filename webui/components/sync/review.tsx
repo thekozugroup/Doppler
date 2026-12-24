@@ -33,6 +33,7 @@ import {
   removalsByHand,
   unsearched,
   waitingNote,
+  type SearchOutcome,
 } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { useNow } from '../use-now'
@@ -87,9 +88,9 @@ export interface ReviewHandlers {
   onAccept(match: Match, index: number): void
   onSkip(match: Match, index: number): void
   /** With `query`, search for those words; without, for the track itself. Answers what came of it. */
-  onFind(issue: Issue, query?: string): Promise<string>
+  onFind(issue: Issue, query?: string): Promise<SearchOutcome | undefined>
   /** Search again for the recording an addition should use. */
-  onSearch(match: Match, index: number, query?: string): Promise<string>
+  onSearch(match: Match, index: number, query?: string): Promise<SearchOutcome | undefined>
   onKeep(issue: Issue): void
   onRepair(issue: Issue, targetId: string): void
 }
@@ -102,7 +103,7 @@ const For = ({ title }: { title?: string }) => (
 /**
  * A search of the service for one row: closed, a single quiet button; open, a
  * field for a song, artist or album. Searching with the field empty looks
- * for the track itself again, more widely.
+ * for the track itself again, more widely, where its title is known.
  */
 function RowSearch({
   title,
@@ -112,6 +113,7 @@ function RowSearch({
   onSearch,
   onEdit,
 }: {
+  /** Missing for a track nobody can name. It can only be searched for by words. */
   title?: string
   service: string
   busy: boolean
@@ -122,6 +124,8 @@ function RowSearch({
 }) {
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState('')
+  const [missing, setMissing] = React.useState(false)
+  const field = React.useRef<HTMLInputElement>(null)
   const id = React.useId()
   // Closing the field removes what had focus, so focus goes back to the button that opened it.
   const opener = React.useRef<HTMLButtonElement>(null)
@@ -132,6 +136,7 @@ function RowSearch({
   }, [open])
   const close = () => {
     onEdit()
+    setMissing(false)
     closed.current = true
     setOpen(false)
   }
@@ -148,7 +153,10 @@ function RowSearch({
       role="search"
       onSubmit={(event) => {
         event.preventDefault()
-        onSearch(query.trim() || undefined)
+        const words = query.trim()
+        if (words || title) return onSearch(words || undefined)
+        setMissing(true)
+        field.current?.focus()
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
@@ -163,18 +171,26 @@ function RowSearch({
         <For title={title} />
       </label>
       <Input
+        ref={field}
         id={id}
         value={query}
         autoFocus
         onChange={(event) => {
           onEdit()
+          setMissing(false)
           setQuery(event.target.value)
         }}
         placeholder="Song, artist or album"
         autoComplete="off"
         maxLength={200}
-        aria-describedby={`${id}-help`}
+        aria-invalid={missing ? true : undefined}
+        aria-describedby={missing ? `${id}-error ${id}-help` : `${id}-help`}
       />
+      {missing ? (
+        <p id={`${id}-error`} role="alert" className="form-error basis-full">
+          Enter a song, artist or album.
+        </p>
+      ) : null}
       <div className="flex gap-2">
         <Button type="submit" size="field" variant="secondary" busy={busy} pending={pending}>
           {pending ? 'Searching…' : 'Search'}
@@ -186,26 +202,40 @@ function RowSearch({
         </Button>
       </div>
       <p id={`${id}-help`} className="form-help basis-full">
-        Leave it empty to search for this track again, more widely. What is found is listed above.
+        {title ? 'Leave it empty to search for this track again, more widely. ' : ''}What is found
+        is listed above.
       </p>
     </form>
   )
 }
 
 /** What the last search of a row brought. It is there from the start, so that it is announced. */
-function useOutcome() {
+function useOutcome(busy: string) {
   const [text, setText] = React.useState('')
   // After the first search of a problem track the row itself shows what came of it.
   const [spokenOnly, setSpokenOnly] = React.useState(false)
+  const edits = React.useRef(0)
+  // It is about the list as the search left it, so any later action ends it.
+  React.useEffect(() => {
+    if (busy) setText('')
+  }, [busy])
   return {
-    clear: () => setText(''),
-    show: async (search: Promise<string>, first = false) => {
+    clear: () => {
+      edits.current += 1
       setText('')
+    },
+    show: async (search: Promise<SearchOutcome | undefined>, first = false) => {
+      const asked = edits.current
       setSpokenOnly(first)
-      setText(await search)
+      const outcome = await search
+      // The words were changed meanwhile: that the old ones found nothing no longer matters.
+      if (outcome && (outcome.changed || asked === edits.current)) setText(outcome.text)
     },
     line: (
-      <p role="status" className={spokenOnly ? 'sr-only' : 'text-footnote not-empty:mt-2'}>
+      <p
+        role="status"
+        className={spokenOnly ? 'sr-only' : 'text-footnote wrap-anywhere not-empty:mt-2'}
+      >
         {text}
       </p>
     ),
@@ -250,7 +280,7 @@ function Addition({
   handlers: ReviewHandlers
 }) {
   const working = Boolean(busy)
-  const outcome = useOutcome()
+  const outcome = useOutcome(busy)
   const selectId = React.useId()
   const suspect = match.verdict?.status === 'suspect' && !match.verdict.accepted
   // With more than one recording to pick from, the list shows the chosen one,
@@ -285,10 +315,7 @@ function Addition({
               </label>
               <Select
                 value={match.target?.id || ''}
-                onValueChange={(target) => {
-                  outcome.clear()
-                  handlers.onChoose(match, index, target)
-                }}
+                onValueChange={(target) => handlers.onChoose(match, index, target)}
               >
                 {/* Held while another action runs, as the buttons beside it are. */}
                 <SelectTrigger id={selectId} busy={working} className="review-select">
@@ -371,7 +398,7 @@ function Problem({
   // Replace track is pressed.
   const [choice, setChoice] = React.useState(issue.suggestedId || '')
   const [unchosen, setUnchosen] = React.useState(false)
-  const outcome = useOutcome()
+  const outcome = useOutcome(busy)
   const suggested = issue.suggestedId
   React.useEffect(() => {
     setChoice((current) =>

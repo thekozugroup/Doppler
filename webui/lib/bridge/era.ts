@@ -76,9 +76,11 @@ const TITLE_RULES: Array<[RegExp, RuleId]> = [
 ]
 
 // "Live" as a verb at the end of a name: "Learn to Live", "Long Live", "The Way
-// We Live". Not after a numbered part: "Volume I Live".
+// We Live". Only where the words before it leave no doubt, because a missed
+// live album is added without a question: "Love You Live" and "All Night Long
+// Live" are live albums.
 const VERB_LIVE =
-  /\b(to|wanna|gonna|gotta|long|we|you|they|(?<!\b(vol(ume)?|part|pt|act|chapter)\.? )i) live\b(?=!?$)/
+  /(^long|\b(?:to|wanna|gonna|gotta|(?:how|where|when|while|way|as|if|why|because) (?:i|you|we|they))) live(?=!?$)/
 const withoutVerb = (text: string) => text.replace(VERB_LIVE, '$1')
 // "Live" is also a verb, so outside brackets it only counts with a form that
 // names a performance: "Song live at Wembley", "Song live in Paris 1987".

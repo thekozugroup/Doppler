@@ -846,7 +846,7 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
         : '',
       plan.verifierError ? `The decision model was not used: ${plan.verifierError}` : '',
       limited
-        ? `${limited} of the tracks to add were not searched for: the service’s daily search allowance is used up. A later check searches for them.`
+        ? `${limited} of the tracks to add ${limited === 1 ? 'was' : 'were'} not searched for: the service’s daily search allowance is used up. A later check searches for ${limited === 1 ? 'it' : 'them'}.`
         : '',
       open && !limited && bare.some((match) => !match.searched)
         ? 'For an addition with no candidates and no `searched: true`, call search_recordings before you ask the person. skip_track leaves the track out for good.'

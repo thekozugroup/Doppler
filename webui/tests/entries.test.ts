@@ -586,19 +586,33 @@ test('a track without a recording says why it waits', () => {
 })
 
 test('a search says what it brought', () => {
-  const found = (...ids: string[]) => ids.map((id) => ({ id, title: id, artist: 'A' }))
-  assert.equal(searchOutcome([], []), 'Nothing was found.')
-  assert.equal(searchOutcome([], [], 'zzz'), 'Nothing was found for “zzz”.')
-  assert.equal(searchOutcome(found('a'), found('a'), 'zzz'), 'Nothing new was found for “zzz”.')
-  assert.equal(searchOutcome([], found('a'), 'zzz'), '1 recording was found for “zzz”.')
-  assert.equal(searchOutcome([], found('a', 'b')), '2 recordings were found.')
+  const list = (...ids: string[]) => ({
+    candidates: ids.map((id) => ({ id, title: id, artist: 'A' })),
+  })
+  const said = (before: string[], after: string[], query?: string) => {
+    const { text, changed } = searchOutcome(list(...before), list(...after), query)
+    assert.equal(changed, !text.startsWith('Nothing'))
+    return text
+  }
+  assert.equal(said([], []), 'Nothing was found.')
+  assert.equal(said([], [], 'zzz'), 'Nothing was found for “zzz”.')
+  assert.equal(said(['a'], ['a'], 'zzz'), 'Nothing new was found for “zzz”.')
+  assert.equal(said([], ['a'], 'zzz'), '1 recording was found for “zzz”.')
+  assert.equal(said([], ['a', 'b']), '2 recordings were found.')
   // One that made room for a new one does not count.
+  assert.equal(said(['a', 'b'], ['c', 'a']), '1 recording was added to the list.')
+  assert.equal(said(['a'], ['b', 'c', 'a']), '2 recordings were added to the list.')
+  // The search can settle which one is meant.
+  const target = { id: 'a', title: 'Song', artist: 'A', album: 'First' }
+  const settled = searchOutcome(list('a', 'b'), { ...list('a', 'b'), target }, 'zzz')
+  assert.deepEqual(settled, { text: '“Song · First” is now chosen.', changed: true })
   assert.equal(
-    searchOutcome(found('a', 'b'), found('c', 'a')),
-    '1 recording was added to the list.',
+    searchOutcome(list(), { ...list('a'), target: { ...target, album: undefined } }).text,
+    '1 recording was found. “Song” is now chosen.',
   )
+  // One that was chosen before is not news.
   assert.equal(
-    searchOutcome(found('a'), found('b', 'c', 'a')),
-    '2 recordings were added to the list.',
+    searchOutcome({ ...list('a'), target }, { ...list('a'), target }).text,
+    'Nothing new was found.',
   )
 })

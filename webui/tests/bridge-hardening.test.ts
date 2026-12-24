@@ -2241,6 +2241,29 @@ test('a withdrawn recording leaves every list of that service', async () => {
   }
 })
 
+test('a withdrawn recording is forgotten also when a later add fails', async () => {
+  await save()
+  await storage.removeMemory(pair.id)
+  const destination = new Fake([], [track('yAlpha', 'Alpha'), track('yBeta', 'Beta')])
+  withoutRecordings(destination, ['yAlpha'])
+  const add = destination.add.bind(destination)
+  destination.add = async (id, target, position) => {
+    if (target.id === 'yBeta') throw new ServiceError('YouTube Music is having problems.', 500)
+    await add(id, target, position)
+  }
+  const factory = factoryFor(new Fake([track('a', 'Alpha'), track('b', 'Beta')]), destination)
+  const plan = await engine.previewPair(pair.id, factory)
+  await assert.rejects(
+    engine.applyPlan(plan.id, factory),
+    /^Error: Stopped at the first change\. “Alpha” was not added, because .* YouTube Music is having problems\./,
+  )
+  const next = await engine.previewPair(pair.id, factory)
+  assert.deepEqual(
+    next.additions.map((match) => match.target?.id),
+    [undefined, 'yBeta'],
+  )
+})
+
 test('a recording withdrawn from the leading service says nothing about the other', async () => {
   await save()
   await storage.removeMemory(pair.id)
