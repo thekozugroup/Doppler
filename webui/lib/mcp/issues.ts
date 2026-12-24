@@ -213,6 +213,16 @@ export function downloadFailure(error: string): { actor: 'agent' | 'user'; next:
   }
 }
 
+const NOT_FOUND = /could not find that playlist/i
+/**
+ * Why a check failed, for an agent. A playlist that is gone is not found by a
+ * new check either, so the sentence that asks for one gives way to `instead`.
+ */
+export const checkError = (error: string, instead = checkFailure(error).next): string =>
+  NOT_FOUND.test(error)
+    ? `${error.replace(/ Select Check now.*$/, '')} ${instead}`.trim()
+    : forAgent(error)
+
 /** Who can act on a failed check, and how. */
 export function checkFailure(error: string): { actor: 'agent' | 'user'; next: string } {
   if (QUOTA.test(error))
@@ -226,11 +236,11 @@ export function checkFailure(error: string): { actor: 'agent' | 'user'; next: st
       actor: 'user',
       next: 'Ask the person to reconnect the service under Settings, Sync services.',
     }
-  if (/could not find that playlist/i.test(error))
+  if (NOT_FOUND.test(error))
     // A deleted playlist answers the same at every check.
     return {
       actor: 'user',
-      next: 'Ask the person whether both playlists still exist. If one was deleted, they remove this sync on its page. If not, call check_sync.',
+      next: 'Ask the person whether both playlists still exist. If one was deleted, they remove this sync on its page. A new Apple Music playlist can need one track before it is found. Then call check_sync.',
     }
   if (AT_MACHINE.test(error))
     return {
@@ -241,13 +251,17 @@ export function checkFailure(error: string): { actor: 'agent' | 'user'; next: st
 }
 
 /**
- * For a plan that would fill a playlist that had tracks before and reads as
+ * For a plan that follows from a playlist that had tracks before and reads as
  * empty (see `Plan.emptied`). Empty where there is nothing to say.
  */
-export const emptiedNote = (plan?: Plan): string =>
-  plan?.state === 'pending' && plan.emptied && plan.additions.length
-    ? 'The playlist that is copied to had tracks at an earlier check and reads as empty now, so nothing is added automatically. Ask the person whether they emptied it. If they did not, do not apply: its tracks could be added twice.'
-    : ''
+export function emptiedNote(plan?: Plan): string {
+  if (plan?.state !== 'pending') return ''
+  if (plan.emptied && plan.additions.length)
+    return 'The playlist that is copied to had tracks at an earlier check and reads as empty now, so nothing is added automatically. Ask the person whether they emptied it. If they did not, do not apply, because its tracks could be added twice; call check_sync later.'
+  if (plan.sourceEmptied && plan.removals.length)
+    return 'The playlist that is copied from had tracks at an earlier check and reads as empty now. Ask the person whether they emptied it. If they did not, the tracks listed for removal should stay: do not apply, and call check_sync later.'
+  return ''
+}
 
 /** Removals of a pending plan that the service copied to cannot make (Apple Music). The person makes them. */
 export const byHandCount = (plan?: Plan) =>
@@ -379,7 +393,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         severity: 'error',
         ...checkFailure(pair.error),
         ...about,
-        message: `The last check of “${pair.name}” failed: ${forAgent(pair.error)}`,
+        message: `The last check of “${pair.name}” failed: ${checkError(pair.error, '')}`,
       })
     // The rules changed since the last check. Whatever a plan that was not
     // waiting says, the playlist needs a new check.
@@ -432,11 +446,13 @@ export function findIssues(input: IssueInput): SystemIssue[] {
     else if (byHand > 0)
       issues.push({
         kind: 'removals_by_hand',
-        severity: 'info',
+        severity: emptied ? 'warning' : 'info',
         actor: 'user',
         ...about,
-        message: `“${pair.name}” has ${reviewSummary(plan)}. Apple Music does not let apps remove playlist tracks, so there is nothing to apply.`,
-        next: 'Ask the person to remove the listed tracks in Apple Music, then call check_sync.',
+        message: `“${pair.name}” has ${reviewSummary(plan)}. Apple Music does not let apps remove playlist tracks, so there is nothing to apply.${emptied}`,
+        next: emptied
+          ? 'Ask the person whether they emptied the playlist. Only if they did, ask them to remove the listed tracks in Apple Music. Then call check_sync.'
+          : 'Ask the person to remove the listed tracks in Apple Music, then call check_sync.',
       })
   }
   return issues

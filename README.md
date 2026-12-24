@@ -335,7 +335,8 @@ which macOS and Windows treat as the same file — the second gets a short
 `(abc123)` suffix.
 
 **Staying current.** The file is rebuilt from scratch each cycle rather than
-patched, so a track removed from the playlist upstream is removed locally too.
+patched, so a track removed from the playlist upstream is removed locally too. If every
+track was removed, the last file is kept.
 A track without a file is left out (see `prunePlaylistEntries`) and counted in the
 UI, so players never show dead entries. A track that was downloaded before and
 fails now keeps its line. A playlist file no longer

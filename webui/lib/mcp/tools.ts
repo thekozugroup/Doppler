@@ -14,7 +14,7 @@ import {
 } from '../bridge/engine.ts'
 import { explain, Refusal } from '../bridge/errors.ts'
 import { eraIssues } from '../bridge/era.ts'
-import { providerFor } from '../bridge/providers.ts'
+import { providerFor, ServiceError } from '../bridge/providers.ts'
 import { describeRules, RULE_INFO, type Rules } from '../bridge/rules.ts'
 import {
   locked,
@@ -56,7 +56,7 @@ import {
   type CookieStatus,
 } from '../store.ts'
 import { readMcpConfig } from './config.ts'
-import { emptiedNote, findIssues, forAgent, reviewSummary } from './issues.ts'
+import { checkError, emptiedNote, findIssues, forAgent, reviewSummary } from './issues.ts'
 import { applyFailed } from '../bridge/outcome.ts'
 import type { ToolDefinition, ToolResult } from './rpc.ts'
 import { checkArguments } from './validate.ts'
@@ -1127,7 +1127,7 @@ export async function callTool(
             playlist: pair.name,
             plan_id: null,
             message: pair.error
-              ? `The last check failed: ${forAgent(pair.error)}`
+              ? `The last check failed: ${checkError(pair.error)}`
               : !pair.checkedAt
                 ? 'This playlist has not been checked yet. Call check_sync.'
                 : pair.stale === 'rules'
@@ -1164,9 +1164,12 @@ export async function callTool(
       }
       case 'check_sync': {
         const { pair } = await pairAndPlan(str(args.pair_id))
-        return text(
-          describePlan(pair, await previewPair(pair.id, services), Date.now(), await readRules()),
-        )
+        const plan = await previewPair(pair.id, services).catch((error: unknown) => {
+          if (!(error instanceof ServiceError)) throw error
+          return checkError(error.message)
+        })
+        if (typeof plan === 'string') return refused(plan)
+        return text(describePlan(pair, plan, Date.now(), await readRules()))
       }
       case 'check_downloads': {
         const url = str(args.url)

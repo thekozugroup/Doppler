@@ -432,6 +432,9 @@ and it still lines up with its counterpart. If an unavailable track on the
 playlist that is copied from cannot be identified, removals are held back for
 that check.
 
+A recording you chose for a track is used again if the playlist loses it, also
+when a new search does not find it. A match the checks made is made anew then.
+
 Search results are remembered for a week and matches indefinitely, so a repeat
 check costs YouTube quota only for tracks it has not seen. A first check of a
 long playlist can still exhaust the daily quota (a search costs 100 units of

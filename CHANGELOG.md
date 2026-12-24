@@ -831,6 +831,10 @@
   and is empty now, also when it reads as empty right after an apply. The changes
   wait for you, and an agent is told to ask you first. What you decided, and the
   names of withdrawn tracks, last over such a reading of either playlist.
+- A recording you chose for a track is no longer replaced with the first search
+  result when the playlist loses it or the search is more than a week old.
+- The page and agents warn before removals when the playlist that is copied from
+  had tracks at an earlier check and is empty now.
 - A new Apple Music playlist without tracks can be synced, also when Apple answers
   "not found" for its tracks. It counts as empty only if Apple says so.
 - What a search of the log found is announced to screen readers, and a search that

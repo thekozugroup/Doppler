@@ -43,7 +43,7 @@ test('an empty Apple playlist is not taken for a deleted one', async () => {
     globalThis.fetch = async (input) =>
       String(input).includes('/tracks') ? new Response('{}', { status: 404 }) : playlist()
   }
-  const one = (attributes: object, tracks?: { data?: object[]; next?: string }) => () =>
+  const one = (attributes: object, tracks?: { data?: object; next?: string }) => () =>
     Response.json({
       data: [
         {
@@ -61,6 +61,7 @@ test('an empty Apple playlist is not taken for a deleted one', async () => {
   for (const other of [
     one({}),
     one({}, {}),
+    one({}, { data: {} }),
     one({ trackCount: 12 }),
     one({ trackCount: 12 }, { data: [] }),
     one({ trackCount: 0 }, { data: [{ id: 'i.1' }] }),

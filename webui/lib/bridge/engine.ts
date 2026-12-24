@@ -17,6 +17,7 @@ import {
   saveMemory,
   saveState,
   setBefore,
+  setPicked,
   type Memory,
   type Replaced,
 } from './storage.ts'
@@ -540,10 +541,14 @@ export function compare(memory: Memory, skipped: string[] = []): Comparison {
   }
 }
 
-/** What the entry was at the last check, unless it was already unidentified then. */
+/** An entry's recording, without its place in the playlist. */
+function recordingOf({ entryId: _entry, ...recording }: Track): Track {
+  return recording
+}
 /** The last reading of a playlist that had tracks. */
 const lastHeld = (memory: Memory, side: 'source' | 'destination'): Track[] =>
   memory[side].length ? memory[side] : memory.before?.[side] || []
+/** What the entry was at the last check, unless it was already unidentified then. */
 const remembered = (track: Track, before: Track[]): Track | undefined =>
   track.entryId
     ? before.find((item) => item.entryId === track.entryId && item.title !== 'Unavailable track')
@@ -680,8 +685,12 @@ export async function analyse(
       (candidate, at) => candidate.id === id && !candidate.unavailable && !hand.includes(at),
     )
     if (!entry) return undefined
-    const { entryId: _entry, ...recording } = entry
-    return recording
+    return recordingOf(entry)
+  }
+  /** The recording a person chose for `track`, unless the playlist has an entry of it that is no longer usable. */
+  const picked = (track: Track): Track | undefined => {
+    const choice = old.picked?.[track.id]
+    return choice && !destinationTracks.some((entry) => entry.id === choice.id) ? choice : undefined
   }
   // Tracks that share an entry, or whose replacement is not listed yet, are
   // there as well.
@@ -704,14 +713,15 @@ export async function analyse(
     let candidates: Track[] = []
     let limited = false
     if (cached) candidates = cached.candidates
-    else if (searchLimited) limited = true
+    // What a person chose needs no search.
+    else if (searchLimited) limited = !picked(track)
     else
       try {
         candidates = await destination.search(track)
         searched[track.id] = { at: new Date().toISOString(), candidates }
       } catch (error) {
         if (!(error instanceof QuotaError)) throw error
-        limited = true
+        limited = !picked(track)
       }
     if (limited) {
       searchLimited++
@@ -729,7 +739,8 @@ export async function analyse(
     // whatever the search ranks first today.
     const chosen =
       match.candidates.find((candidate) => candidate.id === links[track.id]) ||
-      held(links[track.id])
+      held(links[track.id]) ||
+      picked(track)
     if (chosen) {
       if (!match.candidates.includes(chosen))
         match.candidates = [chosen, ...match.candidates].slice(0, MAX_CANDIDATES)
@@ -746,7 +757,8 @@ export async function analyse(
       unchanged++
     } else {
       additions.push(match)
-      searches[track.id] = cached || searched[track.id]
+      const search = cached || searched[track.id]
+      if (search) searches[track.id] = search
     }
   }
   for (const item of unlisted)
@@ -958,6 +970,7 @@ export async function analyse(
     outOfOrder: outOfSequence(order).size,
     removalsHeld: removalsHeld || undefined,
     emptied: emptied || undefined,
+    sourceEmptied: before.source.length > 0 || undefined,
     verifierError,
     searchLimited: searchLimited || undefined,
     state: 'pending',
@@ -996,12 +1009,18 @@ export async function analyse(
     links,
     verdicts,
     rulesKey: key,
-    searches,
+    // A playlist that reads as empty asks for no recording. What was found is
+    // still needed when its tracks are back.
+    searches:
+      before.source.length || before.destination.length
+        ? { ...old.searches, ...searches }
+        : searches,
     // What a person decided about entries that are gone only because the
     // whole playlist reads as empty is kept: they can be back at the next check.
     replaced: decided.length ? decided : undefined,
     shared: emptied ? old.shared : stillShared.length ? stillShared : undefined,
   }
+  setPicked(memory, old.picked || {})
   setBefore(memory, before)
   return { plan, verifierError, memory }
 }
@@ -1260,6 +1279,7 @@ export async function resolveMatch(
     const shared = sharedIn(memory)
     shared.delete(sourceId)
     memory.links[sourceId] = targetId
+    setPicked(memory, { ...memory.picked, [sourceId]: recordingOf(target) })
     if (!plan.unmatchedDestination.some((track) => track.id === targetId)) {
       // The recording is in the playlist as another track's counterpart.
       // Choosing it means "use the one that is there", as for a replacement:
@@ -1635,6 +1655,10 @@ async function rememberReplacement(
       .filter((_, index) => own[index] === position || also[index] === position)
       .map((index) => memory.source[index].id)
     for (const id of counterparts) memory.links[id] = target.id
+    setPicked(memory, {
+      ...memory.picked,
+      ...Object.fromEntries(counterparts.map((id) => [id, recordingOf(target)])),
+    })
     // An entry that stays may already be another track's counterpart: the
     // tracks then share it, and none is added again. All but the first of
     // several that came with the old entry share whatever took its place.
@@ -1676,6 +1700,8 @@ async function rememberReplacement(
     const mine = existingAt === undefined ? undefined : own[live.indexOf(existingAt)]
     if (counterpart && mine === undefined) {
       memory.links[target.id] = counterpart
+      const choice = old && memory.picked?.[old.id]
+      if (choice) setPicked(memory, { ...memory.picked, [target.id]: choice })
       // The copy that shared its entry hands the share on with the link. Any
       // other copy of it was not sharing, and does not start to.
       if (old && sharing) {
@@ -1782,8 +1808,11 @@ function noteNothingApplied(
  * take it for a new one and fill it again. `had`: what it held before.
  */
 function noteEmpty(memory: Memory, had: Track[], added: Match[], removed: number): void {
+  // Everything was removed: the tracks of the last reading are gone too.
+  const cleared = removed > 0 && had.length + added.length <= removed
+  if (cleared) memory.destination = []
   const held =
-    memory.destination.length || had.length + added.length <= removed
+    memory.destination.length || cleared
       ? []
       : had.length
         ? had
@@ -1858,6 +1887,13 @@ export async function applyPlan(
     plan.state = 'applying'
     await saveState(state)
     const memory = await readMemory(pair.id)
+    // A process that is stopped midway saves nothing more. What was being
+    // written to a playlist without tracks is noted first (see `noteEmpty`).
+    if (additions.length && !lastHeld(memory, 'destination').length) {
+      const noted = { ...memory }
+      noteEmpty(noted, [], additions, 0)
+      await saveMemory(pair.id, noted)
+    }
     let added = 0
     let removed = 0
     try {

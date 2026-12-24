@@ -129,10 +129,13 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
   const load = React.useCallback(async () => {
     try {
       const loaded = await api.settings()
+      // Another request for them was answered first. The form may have been edited since.
+      if (stored.current) return
       remember(loaded)
       setSettings(loaded)
       setLoadError('')
     } catch (err) {
+      if (stored.current) return
       // `settings` stays null, so nothing can be saved over a configuration
       // that was never read.
       setLoadError(errorMessage(err, 'The web UI did not answer.'))
