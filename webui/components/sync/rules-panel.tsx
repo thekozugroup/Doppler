@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+
+import { Reason } from '@/components/reason'
 import { Plus, Xmark } from '@/components/icons'
 import { SettingSwitch } from '@/components/setting-row'
 import { Button } from '@/components/ui/button'
@@ -319,7 +321,11 @@ export function RulesPanel({
                 </Button>
               ) : null}
             </fieldset>
-            {error ? <DialogError className="form-error">{error}</DialogError> : null}
+            {error ? (
+              <DialogError className="form-error">
+                <Reason>{error}</Reason>
+              </DialogError>
+            ) : null}
           </DialogBody>
           <DialogFooter>
             <Button variant="secondary" busy={busy} onClick={onClose}>

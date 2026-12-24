@@ -98,6 +98,12 @@ test('a stream opened again after a new log was started sends that one', async (
   await fsp.writeFile(LOG, line('Rock', 'new file'))
   const [next] = await listen(`?after=${first.id}`, 1)
   assert.deepEqual([next.event, next.data], ['found', 'gamdl | Rock | new file'])
+  // The same when the new log is already longer than the old one was.
+  await fsp.rename(LOG, `${LOG}.1`)
+  await fsp.writeFile(LOG, line('Rock', 'longer') + mixed.repeat(2).slice(0, 200_000))
+  const [longer] = await listen(`?after=${next.id}`, 1)
+  assert.equal(longer.event, 'found')
+  assert.match(longer.data, /^gamdl \| Mix \| fine\n/)
   // One that has much to catch up on gets the end of the log.
   const [start] = await listen('', 1)
   await fsp.appendFile(LOG, line('Mix', 'x'.repeat(200)).repeat(3000))
@@ -113,6 +119,31 @@ test('a log that is started anew while it is read is read from its top', async (
     await fsp.writeFile(LOG, line('Rock', 'first of the new file') + line('Rock', 'second'))
   })
   assert.match(sent[1].data, /first of the new file/)
+  // Nothing comes twice: this waits until the stream is cut off.
+  await fsp.writeFile(LOG, line('Mix', 'old'))
+  const all = await listen('', 9, async () => {
+    await fsp.rename(LOG, `${LOG}.1`)
+    await fsp.writeFile(LOG, line('Rock', 'new') + line('Rock', 'second'))
+  })
+  assert.deepEqual(
+    all.map(({ data }) => data),
+    ['gamdl | Mix | old', 'gamdl | Rock | new\ngamdl | Rock | second'],
+  )
+})
+
+test('a line comes once, when it is whole, and an emptied log is read from its top', async () => {
+  await fsp.writeFile(LOG, line('Mix', 'the first line of the log'))
+  const later = (ms: number, run: () => Promise<void>) => setTimeout(() => void run(), ms)
+  const sent = await listen('', 9, async () => {
+    await fsp.appendFile(LOG, line('Rock', 'whole') + 'gamdl | Rock | ha')
+    later(1500, () => fsp.appendFile(LOG, 'lf\n'))
+    // The same file, emptied where it is.
+    later(2700, () => fsp.writeFile(LOG, line('Pop', 'x')))
+  })
+  assert.deepEqual(
+    sent.slice(1).map(({ data }) => data),
+    ['gamdl | Rock | whole', 'gamdl | Rock | half', 'gamdl | Pop | x'],
+  )
 })
 
 test('without a log the stream says so, and the whole log can be saved', async () => {

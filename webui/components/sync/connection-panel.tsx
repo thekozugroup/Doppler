@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+
+import { Reason } from '@/components/reason'
 import { flushSync } from 'react-dom'
 import { ArrowUpRight, LinkXmark } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -233,7 +235,7 @@ export function ConnectionPanel({
           ) : null}
           {error ? (
             <p role="alert" className="form-error">
-              {error}
+              <Reason>{error}</Reason>
             </p>
           ) : null}
         </DialogBody>

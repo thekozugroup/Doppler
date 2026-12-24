@@ -32,6 +32,32 @@ test('Apple pagination reads all pages and rejects external next URLs', async ()
     Response.json({ data: [], next: 'https://untrusted.example/credentials' })
   await assert.rejects(provider.listPlaylists(), /That Apple Music request is not allowed/)
 })
+test('an empty Apple playlist is not taken for a deleted one', async () => {
+  const provider = new AppleProvider({
+    developerToken: 'test-developer',
+    userToken: 'test-user',
+    storefront: 'us',
+  })
+  // What Apple says of the playlist itself, when its tracks are "not found".
+  const answer = (playlist: () => Response) => {
+    globalThis.fetch = async (input) =>
+      String(input).includes('/tracks') ? new Response('{}', { status: 404 }) : playlist()
+  }
+  const one = (attributes: object) => () =>
+    Response.json({ data: [{ id: 'p.one', attributes: { name: 'New', ...attributes } }] })
+  answer(one({}))
+  assert.deepEqual(await provider.tracks('p.one'), [])
+  answer(one({ trackCount: 0 }))
+  assert.deepEqual(await provider.tracks('p.one'), [])
+  answer(one({ trackCount: 12 }))
+  await assert.rejects(provider.tracks('p.one'), /could not find that playlist/)
+  answer(() => Response.json({ data: [] }))
+  await assert.rejects(provider.tracks('p.one'), /could not find that playlist/)
+  answer(() => new Response('{}', { status: 404 }))
+  await assert.rejects(provider.tracks('p.one'), /could not find that playlist/)
+  answer(() => new Response('{}', { status: 401 }))
+  await assert.rejects(provider.tracks('p.one'), /refused access/)
+})
 test('YouTube follows pagination and uses playlist entry IDs for deletion', async () => {
   const calls: { url: string; method?: string }[] = []
   globalThis.fetch = async (input, init) => {

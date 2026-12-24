@@ -94,7 +94,8 @@ with `ls` on the host.
 
 **"The playlist file could not get its new name".** A playlist was given the name of
 another one, whose own file could not be moved. The message names that playlist, and
-its page shows the reason, for example a full disk. Both files are kept, and it is tried again at each check.
+its page shows the reason, for example a full disk. Both files are kept, and it is
+tried again at each check.
 
 **A playlist file vanished.** Files no configured playlist claims are moved to a
 `.trash` folder inside the playlist directory, never deleted. Look there.

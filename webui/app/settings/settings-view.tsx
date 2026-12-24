@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+
+import { useReachable } from '@/components/reason'
 import {
   AgentsGroup,
   ServicesGroup,
@@ -22,7 +24,7 @@ import {
   SettingRow,
   SettingSwitch,
 } from '@/components/setting-row'
-import { api, type Settings, errorMessage, actionError } from '@/lib/api'
+import { api, type Settings, errorMessage, actionError, outcomeUnknown } from '@/lib/api'
 import { formatInterval } from '@/lib/format'
 import { restoreLostFocus } from '@/lib/focus'
 import { cn } from '@/lib/utils'
@@ -154,6 +156,39 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
     heading.focus({ preventScroll: true })
   }, [loaded])
 
+  // Values whose save got no answer. What was stored is read once the web UI answers.
+  const unanswered = React.useRef<Partial<Settings>>({})
+  const answers = useReachable()
+  React.useEffect(() => {
+    if (!answers) return
+    queue.current = queue.current.then(async () => {
+      const asked = Object.entries(unanswered.current) as [keyof Settings, unknown][]
+      if (!asked.length) return
+      const saved = await api.settings().catch(() => null)
+      if (!saved) return
+      unanswered.current = {}
+      remember(saved)
+      const done = asked
+        .filter(([key, value]) => JSON.stringify(saved[key]) === JSON.stringify(value))
+        .map(([key]) => key)
+      if (!done.length) return
+      setSettings((current) => {
+        if (!current) return current
+        const next = { ...current }
+        // Text that was edited since stays. It is saved when the field is left.
+        for (const key of done) if (!TYPED.has(key)) Object.assign(next, { [key]: saved[key] })
+        return next
+      })
+      setErrors((current) => {
+        const next = { ...current }
+        for (const key of done) delete next[key]
+        return next
+      })
+      setSavedOnce(true)
+    })
+    // `pending`: a save can fail after another request was answered.
+  }, [answers, pending])
+
   const persist = (requested: Partial<Settings>, typed = false) => {
     const changes = Object.fromEntries(
       Object.entries(requested).filter(
@@ -177,6 +212,7 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
         // normalises, and the form should never differ from what is stored.
         const { reloadRequested: _reload, ...saved } = await api.saveSettings(changes)
         remember(saved)
+        for (const key of Object.keys(changes) as (keyof Settings)[]) delete unanswered.current[key]
         const shown = unreplaced(changes)
         setSettings((current) => {
           if (!current) return saved
@@ -202,6 +238,7 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
         setSavedOnce(true)
       } catch (err) {
         const said = actionError(err, 'Not saved.')
+        if (outcomeUnknown(err)) Object.assign(unanswered.current, unreplaced(changes))
         // A typed value stays in its field, and there is no button to press again.
         const reason = typed
           ? said

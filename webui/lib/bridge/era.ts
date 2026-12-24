@@ -56,7 +56,7 @@ const TITLE_RULES: Array<[RegExp, RuleId]> = [
   [
     // "Take 4, Master Take", "Take 1 / Mono", "Take 2 Mono". Take 6 is also a
     // group, and "Take 5, Pt. 2" a part of the piece.
-    /^(alternate|(?!take 5, (pt|part)\b)take \d+(\s*[/;].*|(?<!take 6)\s*,.*|[\s,:–-]+(mono|stereo|alternate|outtake|demo|mix|complete|remake|rehearsal|false|breakdown|insert|master|remaster(ed)?|instrumental|take \d+|\d{4})\b.*)?)$/,
+    /^(alternate|(?!take 5, (pt|part)\b)take \d+((?<!take 6)\s*[/;,].*|(?<!take 6)[\s:–-]+version\b.*|[\s/;,:–-]+(mono|stereo|alternate|outtake|demo|mix|complete|remake|rehearsal|false|breakdown|insert|master|remaster(ed)?|instrumental|take \d+|\d{4})\b.*)?)$/,
     'demo',
   ],
   [

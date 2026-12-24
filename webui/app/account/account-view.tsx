@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+
+import { Reason } from '@/components/reason'
 import Link from 'next/link'
 import { toast } from 'sonner'
 
@@ -224,7 +226,7 @@ export function AccountPage() {
                 </DialogHeader>
                 {removeError ? (
                   <p role="alert" className="form-error">
-                    {removeError}
+                    <Reason>{removeError}</Reason>
                   </p>
                 ) : null}
                 <DialogFooter>
@@ -241,7 +243,7 @@ export function AccountPage() {
         </div>
         {uploadError ? (
           <p role="alert" className="form-error">
-            {uploadError}
+            <Reason>{uploadError}</Reason>
           </p>
         ) : null}
         {/* Always on the page, so a result that appears later is announced. */}

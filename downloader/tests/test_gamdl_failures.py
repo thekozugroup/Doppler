@@ -1854,6 +1854,7 @@ def test_a_file_that_cannot_be_looked_up_keeps_its_name(daemon, monkeypatch, lib
     [
         ("401", 0, "Status code: 401"),
         ("refused_after_two", 0, "Status code: 403"),
+        ("no_subscription", 0, "No active Apple Music subscription"),
         ("ok", 3, "Error: the download stopped"),
     ],
 )
@@ -1882,3 +1883,64 @@ def test_a_check_of_one_playlist_marks_the_one_that_is_in_its_way(
     assert "Jazz | Error: the file of “Jazz 2” still has it" in caplog.messages
     assert (status[JAZZ]["name"], status[JAZZ]["status"]) == ("Jazz 2", "failed")
     assert status[POP]["status"] == "complete"
+
+
+def test_a_playlist_that_waited_for_a_name_is_not_failed_once_it_has_it(
+    daemon, tool, three, monkeypatch
+):
+    _, rock, jazz, _ = three
+    everything = [ROCK, JAZZ, POP]
+    daemon._run_cycle(daemon.settings, everything)
+    daemon.names.set_name(ROCK, "Jazz")
+    daemon.names.set_name(JAZZ, "Jazz 2")
+    with monkeypatch.context() as patch:
+        refuse_stat(patch, jazz)
+        daemon._run_cycle(daemon.settings, everything)
+        # Still in its way: the reason stays.
+        daemon._run_cycle(daemon.settings, everything, [POP])
+        assert daemon.status.read()[ROCK]["lastError"] == NAME_IN_USE.format("Jazz 2")
+    # The one that was in the way is checked, as the message says.
+    daemon._run_cycle(daemon.settings, everything, [JAZZ])
+    status = daemon.status.read()
+    assert (status[ROCK]["status"], status[ROCK]["lastError"]) == ("complete", "")
+    assert Path(status[ROCK]["playlistFile"]) == jazz and not rock.exists()
+
+
+@pytest.mark.parametrize(
+    ("entry", "state"),
+    [
+        ({"playlistFile": "/m/a.m3u8", "missingCount": 2}, "partial"),
+        ({"playlistFile": "/m/a.m3u8", "missingCount": 0}, "complete"),
+        ({}, "idle"),
+    ],
+)
+def test_what_a_playlist_is_after_it_waited(daemon, entry, state):
+    daemon.status.update(ROCK, status="failed", lastError=NAME_IN_USE.format("x"), **entry)
+    daemon.status.update(JAZZ, status="failed", lastError="The disk is full.")
+    daemon._forget_solved([ROCK, JAZZ, POP])
+    status = daemon.status.read()
+    assert (status[ROCK]["status"], status[ROCK]["lastError"]) == (state, "")
+    assert status[JAZZ]["lastError"] == "The disk is full." and POP not in status
+
+
+@pytest.mark.parametrize("output", ["no_tool", "refused_after_two", "404"])
+def test_the_reason_that_is_shown_is_in_the_log(daemon, tool, library, caplog, output: str):
+    songs, _ = library
+    tool(replay(output, *songs[:2]))
+    with caplog.at_level("ERROR"):
+        daemon._run_cycle(daemon.settings, [ROCK])
+    shown = daemon.status.read()[ROCK]
+    assert shown["lastError"]
+    said = [text for text in caplog.messages if shown["name"] in text]
+    assert said
+    if "activity log" not in shown["lastError"]:
+        assert f"{shown['name']} | Error: {shown['lastError']}" in said
+
+
+def test_an_empty_playlist_is_in_the_log(daemon, tool, library, caplog):
+    tool("print('[INFO     12:00:00] Finished with 0 error(s)')")
+    daemon._run_cycle(daemon.settings, [ROCK])
+    shown = daemon.status.read()[ROCK]
+    assert (
+        shown["lastError"] and f"{shown['name']} | Error: {shown['lastError']}" in caplog.messages
+    )

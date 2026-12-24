@@ -69,6 +69,35 @@ export class ApiError extends ShownError {
 /** Said whenever a request gets no answer at all. */
 const UNREACHABLE = 'The web UI cannot be reached. Check that it is running, then try again.'
 
+/*
+ * Whether the web UI answered the last request. What failed because it could not
+ * be reached is shown until something is done about it, which is often longer
+ * than that is true: see `reasonNow`.
+ */
+let reachable = true
+const watching = new Set<() => void>()
+function reached(now: boolean) {
+  if (reachable === now) return
+  reachable = now
+  for (const tell of watching) tell()
+}
+export const isReachable = () => reachable
+export function onReachable(tell: () => void) {
+  watching.add(tell)
+  return () => void watching.delete(tell)
+}
+
+/** A reason as it is said once the web UI answers again: it no longer cannot be reached. */
+export const reasonNow = (reason: string, answers: boolean) =>
+  answers
+    ? reason
+        .replace(UNREACHABLE, 'No answer came. Try again.')
+        .replace(
+          'The web UI cannot be reached. Check that it is running, then press Enter',
+          'No answer came. Press Enter',
+        )
+    : reason
+
 /** The session ended while the page was open: go back to sign-in, and return here after it. */
 function sessionEnded(): string {
   window.location.assign(
@@ -144,6 +173,7 @@ export async function request<T>(path: string, init?: RequestInit, fallback?: st
   } catch {
     // A rejected fetch means the browser could not reach the server at all,
     // usually because the container is restarting.
+    reached(false)
     throw new ApiError(UNREACHABLE, 0)
   }
 
@@ -152,8 +182,10 @@ export async function request<T>(path: string, init?: RequestInit, fallback?: st
     text = await response.text()
   } catch {
     // The connection was lost in the middle of the answer.
+    reached(false)
     throw new ApiError(UNREACHABLE, 0)
   }
+  reached(true)
   let payload: unknown = null
   let foreign = false
   if (text) {

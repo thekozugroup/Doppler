@@ -825,13 +825,22 @@
   last 600 lines, so **Show it in Activity** could find nothing after a few long
   playlists.
 - **Download log** saves the whole current log, not only the lines on the page.
+- A playlist that waited for another one to give up its file name is no longer
+  shown as failed once it has the name.
+- A new Apple Music playlist without tracks can be synced. Apple can answer "not
+  found" for its tracks, which was read as a deleted playlist.
 - What a search of the log found is announced to screen readers, and a search that
   could not be made is no longer shown as one without a match.
-- A message that the web UI cannot be reached is replaced when it answers again.
+- A message that the web UI cannot be reached is replaced when it answers again, on
+  every page and in every dialog. Settings then shows what was saved.
+- The highlighted option of a list can be read in a light high-contrast theme.
+- The track list of a playlist that is only downloaded stays when it could not be
+  read again.
 - An Activity tab in the background holds no connection. Several of them could keep
   the web UI from loading in that browser.
 - The log has the reason of every failed playlist on one line with its name, also
-  for an unexpected error and with `LOG_LEVEL=ERROR`. gamdl's "Finished with 0 error(s)" is left out.
+  for an unexpected error and with `LOG_LEVEL=ERROR`. gamdl's "Finished with 0
+  error(s)" is left out.
 - On the page of a synced playlist, a failed download is a link to the section
   with its reason and **Check download now**.
 - "Not available from Apple" counts only tracks that Apple does not offer. A
