@@ -183,3 +183,19 @@ def test_scan_failure_leaves_all_published_files_alone(env, monkeypatch):
     assert not synced
     assert {p: p.read_bytes() for p in playlists.iterdir()} == before
     assert "could not index" in daemon.status.read()[ROCK]["lastError"]
+
+
+def test_three_same_titles_and_short_ids_keep_distinct_files_on_every_cycle(env):
+    daemon, settings, playlists, _ = env
+    urls = [f"https://music.apple.com/us/playlist/mix/pl.u-{key}ABC123" for key in "xyz"]
+    daemon.paths.name_cache.write_text(json.dumps({url: {"name": "Mix"} for url in urls}))
+    daemon._run_cycle(settings, urls)
+    expected = ["Mix", "Mix (ABC123)", "Mix (ABC123-2)"]
+    assert [daemon.status.read()[url]["name"] for url in urls] == expected
+    for url, name in zip(urls, expected, strict=True):
+        (playlists / f"{name}.m3u8").write_text(f"#EXTM3U\n#PLAYLIST:{url}\n")
+    for order in (urls, [urls[0], urls[2], urls[1]]):
+        daemon._run_cycle(settings, order, [urls[2]])
+        assert [daemon.status.read()[url]["name"] for url in urls] == expected
+        for url, name in zip(urls, expected, strict=True):
+            assert url in (playlists / f"{name}.m3u8").read_text()

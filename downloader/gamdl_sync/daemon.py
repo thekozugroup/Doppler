@@ -390,17 +390,9 @@ class Daemon:
         overrides = self._read_overrides()
         name_cache = self.names.read()
 
-        # Two separate sets, because they mean different things.
-        #
-        # `on_disk` is what already exists in the folder. A playlist finding its
-        # own file there is not a collision, so that entry gets cleared as it is
-        # matched — otherwise every playlist would gain a suffix on the second run.
-        #
-        # `claimed` is what playlists earlier in this plan have taken. Those are
-        # real collisions and must never be cleared. Keeping both in one set let
-        # the clear-my-own-file step erase an earlier playlist's reservation, so
-        # two playlists with the same title both resolved to the same filename
-        # and silently overwrote each other every cycle.
+        # Each playlist can reclaim its own suffix but never a name already
+        # assigned to another playlist in this plan.
+        previous = self.status.read()
         on_disk: set[str] = {
             path.stem.casefold() for path in m3u_dir.glob("*.m3u*") if _takes_a_name(path)
         }
@@ -418,11 +410,10 @@ class Daemon:
                 url, overrides=overrides, name_cache=name_cache, safe=settings.safe_filenames
             )
             title = resolve_playlist_title(url, overrides=overrides, name_cache=name_cache)
-            lowered = resolved.casefold()
-            if lowered not in claimed:
-                on_disk.discard(lowered)
-            unique = uniquify(resolved, url, claimed | on_disk)
-            claimed.add(unique.casefold())
+            recorded = (previous.get(url) or {}).get("playlistFile")
+            old = Path(recorded) if isinstance(recorded, str) else None
+            own = old.stem if old and old.parent == m3u_dir else ""
+            unique = uniquify(resolved, url, claimed, reserved=on_disk, previous=own)
             plan.append((url, unique, title))
             log.debug("resolved %s -> %r (via %s)", url, unique, source)
 
