@@ -93,7 +93,9 @@ def test_lyrics_disabled_passes_the_switch():
 
 
 def test_cover_options_only_appear_when_enabled():
-    assert "--save-cover" not in args_for(Settings(save_cover=False))
+    embedded = args_for(Settings(save_cover=False, cover_size=2048))
+    assert "--save-cover" not in embedded and "--file-cover-size" not in embedded
+    assert value_after(embedded, "--embedded-cover-size") == "2048"
     args = args_for(Settings(save_cover=True, cover_format="png", cover_size=3000))
     assert "--save-cover" in args
     assert value_after(args, "--cover-format") == "png"

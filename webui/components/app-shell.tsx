@@ -64,7 +64,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
           className="pointer-events-none sticky top-0 z-30 px-4 pb-2 short:static lg:px-6"
           style={{ paddingTop: 'calc(0.5rem + env(safe-area-inset-top))' }}
         >
-          <div className="dark panel pointer-events-auto mx-auto flex h-12 w-full max-w-[68rem] items-center gap-3 pr-2 pl-4 sm:gap-5">
+          <div className="dark panel pointer-events-auto mx-auto flex h-12 w-full max-w-[68rem] items-center gap-3 pr-2 pl-4 max-[24rem]:gap-1 max-[24rem]:pl-3 sm:gap-5">
             <Link
               href="/"
               className="inline-flex min-h-8 shrink-0 items-center pointer-coarse:min-h-11"
@@ -95,7 +95,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
               })}
             </nav>
 
-            <div className="ml-auto flex min-w-0 items-center gap-2">
+            <div className="ml-auto flex min-w-0 items-center gap-2 max-[24rem]:gap-1">
               <DownloaderStatus bridge={bridge} />
               <ThemeToggle />
             </div>
@@ -188,7 +188,7 @@ function DownloaderStatus({ bridge }: { bridge: ReturnType<typeof useBridge> }) 
 
   let tone = ''
   let label = 'Connecting…'
-  // What a screen under 352 px wide shows instead, so the wordmark fits beside it.
+  // What a screen under 384 px wide shows instead, so the wordmark fits beside it.
   let short = 'Connecting…'
   // Where the next question gets answered: the log, or the sign-in page.
   let target = { href: '/activity', name: 'Activity' }
@@ -220,7 +220,12 @@ function DownloaderStatus({ bridge }: { bridge: ReturnType<typeof useBridge> }) 
           : data.downloadAccount === 'unavailable'
             ? 'Sign-in unavailable'
             : 'Sign-in required'
-      short = 'Sign in'
+      short =
+        data.downloadAccount === 'unavailable'
+          ? 'Unavailable'
+          : data.downloadAccount === 'expired'
+            ? 'Expired'
+            : 'Sign in'
       target = { href: '/account', name: 'Apple Music sign-in' }
     } else if (running > 0) {
       tone = 'status-busy'
@@ -253,14 +258,14 @@ function DownloaderStatus({ bridge }: { bridge: ReturnType<typeof useBridge> }) 
         aria-label={`${label.replace(/…$/, '')}. Open ${target.name}.`}
         className={cn(
           // As wide as “Downloader ready” from the start, so the first answer does not resize it.
-          // Under 352 px the shorter text is shown, and the width is that of “Downloading”.
-          'status status-center min-h-8 min-w-[9.5rem] rounded-sm px-2.5 hover:bg-accent max-[22rem]:min-w-[6.75rem] pointer-coarse:min-h-11',
+          // Under 384 px the shorter text is shown, and the width is that of “Downloading”.
+          'status status-center min-h-8 min-w-[9.5rem] rounded-sm px-2.5 hover:bg-accent max-[24rem]:min-w-[6.5rem] max-[24rem]:px-1 pointer-coarse:min-h-11',
           tone,
         )}
       >
         {/* The link's name is its aria-label, the full text at every width. */}
-        <span className="truncate max-[22rem]:hidden">{label}</span>
-        <span className="hidden truncate max-[22rem]:block">{short}</span>
+        <span className="truncate max-[24rem]:hidden">{label}</span>
+        <span className="hidden truncate max-[24rem]:block">{short}</span>
       </Link>
       {/* Changes are announced from outside the link, so its name stays its text. */}
       <span role="status" className="sr-only">

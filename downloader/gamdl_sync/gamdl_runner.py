@@ -265,11 +265,11 @@ def build_args(
     else:
         add_switch("--no-lyrics-file", True)
 
+    add("--embedded-cover-size", str(settings.cover_size))
     if settings.save_cover:
         add_switch("--save-cover", True)
         add("--cover-format", "jpg" if settings.cover_format == "raw" else settings.cover_format)
         add("--file-cover-size", str(settings.cover_size))
-        add("--embedded-cover-size", str(settings.cover_size))
 
     add_switch("--overwrite", settings.overwrite)
     if settings.truncate:
