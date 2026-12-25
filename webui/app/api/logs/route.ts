@@ -2,9 +2,8 @@
 // from `docker logs`, which would require mounting the docker socket.
 import { NextResponse } from 'next/server'
 import { readTextTail } from '@/lib/fsx'
-import { linesWith, LOG_MAX_LINES, WHOLE_LOG } from '@/lib/log'
+import { linesWith, redactLog, LOG_MAX_LINES, WHOLE_LOG } from '@/lib/log'
 import { DOWNLOADER_LOG } from '@/lib/paths'
-import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -22,7 +21,7 @@ function clampLines(value: string | null): number {
 async function wholeFile() {
   const log = await readTextTail(DOWNLOADER_LOG, WHOLE_LOG)
   if (log === null) return NextResponse.json({ error: 'There is no log yet.' }, { status: 404 })
-  return new NextResponse(`${log}\n`, {
+  return new NextResponse(`${redactLog(log)}\n`, {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
       'Content-Disposition': 'attachment; filename="gamdl-downloader.log"',
@@ -47,18 +46,18 @@ export async function GET(request: Request) {
         updatedAt: new Date().toISOString(),
       })
     }
+    const clean = redactLog(tail)
     return NextResponse.json({
-      logs: contains ? linesWith(tail.split('\n'), contains).slice(-lines).join('\n') : tail,
+      logs: contains ? linesWith(clean.split('\n'), contains).slice(-lines).join('\n') : clean,
       missing: false,
       lines,
       updatedAt: new Date().toISOString(),
     })
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       {
         error:
           'The log file could not be read. Check that the config folder is readable, then try again.',
-        detail: errorDetail(error),
       },
       { status: 500 },
     )

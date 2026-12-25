@@ -145,3 +145,9 @@ test('wholeLines frames only complete lines', async () => {
   assert.deepEqual(wholeLines(Buffer.from('\n'), 100), { text: '', bytes: 1 })
   assert.deepEqual(wholeLines(Buffer.from('abcd'), 4), { text: 'abcd', bytes: 4 })
 })
+
+test('a tail starting inside a long line never gives just the secret at its end', async () => {
+  const file = path.join(await tmpDir(), 'log')
+  await fsp.writeFile(file, 'password=' + 'x'.repeat(2000) + 'sample-private')
+  assert.equal(await readTextTail(file, 1), '')
+})

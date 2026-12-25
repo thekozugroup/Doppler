@@ -3567,3 +3567,21 @@ test('a refused replacement tells an agent how to go on', () => {
   )
   assert.match(none, /not changed\. No other recording is listed\. .* find_replacements/)
 })
+
+test('read_log removes credentials before matching, including in old logs', async () => {
+  const file = path.join(directory, 'logs', 'downloader.log')
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(
+    file,
+    'gamdl | WEBUI_PASSWORD=sample-private\ngamdl | verification code: sample-private\ngamdl | Disk full\n',
+  )
+  try {
+    const raw = (await callTool('read_log', {})).content[0].text
+    assert.doesNotMatch(raw, /sample-private/)
+    assert.match(raw, /Disk full/)
+    const match = await callTool('read_log', { contains: 'sample-private' })
+    assert.match(match.content[0].text, /None of the last/)
+  } finally {
+    await fs.rm(file)
+  }
+})

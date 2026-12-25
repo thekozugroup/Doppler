@@ -63,3 +63,8 @@ def test_process_environment_is_scoped(monkeypatch):
         monkeypatch.setenv(name, "private-value")
     assert "private-value" not in gamdl_env().values()
     assert "private-value" not in gamdl_env(interactive=True).values()
+
+
+def test_a_title_cannot_expire_the_session():
+    assert not parse("✗ Track: HTTP 401: Apple Music request failed (HTTP 403)").needs_login
+    assert parse("✗ Track: Song: Apple Music request failed (HTTP 401)").needs_login

@@ -47,7 +47,7 @@ import {
   type Entry,
   unsearched,
 } from '../entries.ts'
-import { linesWith, WHOLE_LOG } from '../log.ts'
+import { linesWith, redactLog, WHOLE_LOG } from '../log.ts'
 import { readTextTail } from '../fsx.ts'
 import { DOWNLOADER_LOG } from '../paths.ts'
 import { readSettings } from '../settings.ts'
@@ -1171,7 +1171,9 @@ export async function callTool(
         // Read more than asked for when filtering, so a filter still finds lines.
         const tail = await readTextTail(DOWNLOADER_LOG, contains ? WHOLE_LOG : count)
         if (tail === null) return text('The downloader has not written a log yet.')
-        const lines = tail.split('\n').filter((line) => line.trim())
+        const lines = redactLog(tail)
+          .split('\n')
+          .filter((line) => line.trim())
         const kept = linesWith(lines, contains)
         const cut =
           contains && kept.length > count

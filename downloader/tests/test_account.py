@@ -124,6 +124,21 @@ def test_non_tty_is_rejected_without_touching_session(tmp_path, monkeypatch):
     assert account.status(tmp_path) == "signed-in"
 
 
+def test_signing_in_clears_only_the_account_pause(tmp_path):
+    app = daemon.Daemon(daemon.Paths(tmp_path))
+    app.status.mark_finished(URL, "complete", song_count=9, playlist_file="Example.m3u8")
+    app.status.mark_paused([URL], "Apple rejected the sign-in (401). " + account.SIGN_IN_REQUIRED)
+    app.status.mark_paused([OTHER], daemon.DISK_FULL)
+    other = app.status.read()[OTHER]
+    login(tmp_path)
+    account.signed_in(tmp_path)
+    entries = app.status.read()
+    assert entries[OTHER] == other
+    assert entries[URL]["status"] == "idle" and not entries[URL]["lastError"]
+    assert "failedAt" not in entries[URL]
+    assert entries[URL]["songCount"] == 9 and entries[URL]["playlistFile"] == "Example.m3u8"
+
+
 def test_missing_sign_in_leaves_every_playlist_and_cookie_in_place(tmp_path, monkeypatch, caplog):
     paths = daemon.Paths(tmp_path)
     music = tmp_path / "music"

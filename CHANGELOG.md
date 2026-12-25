@@ -22,6 +22,9 @@
 - **Private files.** The build uses only the files each image needs. Compose
   passes each service its own variables. The UI reads the music folder through
   a read-only mount.
+- **Activity.** New logs are owner-only. Activity, downloaded logs and MCP
+  remove lines with credentials or links before showing or searching them.
+  Signing in again clears the account warning without clearing other errors.
 - **Container updates.** Removed the optional Watchtower profile and Docker
   socket mount. See [Upgrading](docs/MIGRATION.md) for the rebuild commands.
 - **Python.** The downloader now uses Python 3.14 and Mutagen 1.48.1 or later.
