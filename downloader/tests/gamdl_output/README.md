@@ -7,6 +7,13 @@ No media service is contacted. The missing sign-in case uses the real
 noninteractive prompt with an empty, temporary home. The script lists each
 expected exit code. Handwritten edge cases are inline in the Python tests.
 
+The same script runs Doppler's sign-in and logout commands through the
+installed gamdl CLI. A fake account calls the real prompt callbacks with
+temporary random responses. The check verifies password and code masking,
+file permissions, cancellation and logout. No response may appear in
+the command, environment, captured output or saved files. No sign-in
+transcript is recorded.
+
 The parallel case holds the first item until another has started. It runs
 again against those files with a warm SQLite index and with the index
 disabled. Both reruns start with no playlist file. The script checks every

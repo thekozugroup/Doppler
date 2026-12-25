@@ -7,16 +7,19 @@ Only --record writes snapshots. Never use a real configuration directory.
 from __future__ import annotations
 
 import asyncio
+import io
 import os
+import secrets
 import struct
 import sys
 import tempfile
 import threading
+from contextlib import redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from gamdl_sync import daemon
+from gamdl_sync import account, daemon
 from gamdl_sync.config import Settings
 from gamdl_sync.gamdl_runner import GamdlCapabilities, GamdlResult, build_args
 from gamdl_sync.media_index import index_library
@@ -53,6 +56,77 @@ SCENARIOS = {
 def deny_network(event, _args):
     if event in {"socket.connect", "socket.getaddrinfo", "socket.sendto"}:
         raise AssertionError("Network access in offline test")
+
+
+def exercise_auth(config: Path) -> None:
+    """Exercise the installed Click commands and masked callbacks without Apple."""
+    from click.testing import CliRunner
+    from gamdl.api import AppleMusicApi
+    from gamdl.cli import session
+    from gamdl.cli.main import main
+
+    private = config / ".gamdl"
+    snapshot = private / "apple-auth.json"
+    prompts = []
+    responses = [secrets.token_hex(12) for _ in range(3)]
+    cancelled = False
+
+    async def ask(label, *, password):
+        prompts.append((label, password))
+        if cancelled and password:
+            raise KeyboardInterrupt
+        return responses[len(prompts) - 1]
+
+    async def connect(path, *, get_credentials, get_2fa_code, sign_in_again, **_):
+        assert Path(path) == snapshot and sign_in_again
+        snapshot.write_text('{"device":true}')
+        assert await get_credentials() == tuple(responses[:2])
+        assert await get_2fa_code() == responses[2]
+        return AsyncMock()
+
+    async def logout(path):
+        assert Path(path) == snapshot and snapshot.is_file()
+        return True
+
+    def invoke(args, *, env, check):
+        assert args[0] == "gamdl" and not check
+        result = CliRunner().invoke(main, args[1:], prog_name="gamdl", catch_exceptions=False)
+        for response in responses:
+            assert response not in result.output and response not in args
+            assert response not in env.values()
+        return SimpleNamespace(returncode=result.exit_code)
+
+    with (
+        redirect_stderr(io.StringIO()) as errors,
+        patch.object(sys.stdin, "isatty", return_value=True),
+        patch.object(sys.stdout, "isatty", return_value=True),
+        patch.object(account, "subprocess", SimpleNamespace(run=invoke)),
+        patch.object(AppleMusicApi, "from_apple_auth", connect),
+        patch.object(AppleMusicApi, "logout_apple_auth", logout),
+        patch.object(session, "ask_text", ask),
+    ):
+        assert account.authenticate(config) == 0
+        assert account.status(config) == "signed-in"
+        assert prompts == [
+            ("Apple Account email:", False),
+            ("Password:", True),
+            ("Two-factor authentication code:", True),
+        ]
+        assert str(snapshot) in (private / "auth.yml").read_text()
+        assert account.authenticate(config, logout=True) == 0
+        assert snapshot.exists() and account.status(config) == "required"
+        prompts.clear()
+        cancelled = True
+        assert account.authenticate(config) == 1
+        assert len(prompts) == 2 and account.status(config) == "required"
+        assert all(response not in errors.getvalue() for response in responses)
+
+    assert private.stat().st_mode & 0o777 == 0o700
+    for path in config.rglob("*"):
+        if path.is_file():
+            assert path.stat().st_mode & 0o777 == 0o600
+            assert all(value.encode() not in path.read_bytes() for value in responses)
+    print("auth, logout and cancellation passed")
 
 
 def exercise(case: str, root: Path, record: bool) -> None:
@@ -275,6 +349,7 @@ if __name__ == "__main__":
         os.environ.update(
             PATH=executable_path, HOME=directory, NO_COLOR="1", TERM="dumb", COLUMNS="1024"
         )
+        exercise_auth(root / "account")
         for case in SCENARIOS:
             folder = root / ("parallel" if case in {"indexed", "unindexed"} else case)
             folder.mkdir(exist_ok=True)
