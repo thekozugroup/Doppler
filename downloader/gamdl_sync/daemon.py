@@ -236,7 +236,9 @@ class Daemon:
             except ConfigReadError as exc:
                 log.error("%s", exc)
                 self._beat("settings-unavailable")
-                self._sleep(EMPTY_RETRY_SECONDS)
+                # _sleep wakes immediately on a pending request. Keep that
+                # request queued without spinning while the file is broken.
+                self.stop_event.wait(EMPTY_RETRY_SECONDS)
                 continue
             self._beat("starting-cycle", force=True)
 
@@ -261,7 +263,7 @@ class Daemon:
             except ConfigReadError as exc:
                 log.error("%s", exc)
                 self._beat("playlists-unavailable")
-                self._sleep(EMPTY_RETRY_SECONDS)
+                self.stop_event.wait(EMPTY_RETRY_SECONDS)
                 continue
             targets = configured
             if self._requested_urls and not self._requested_all:

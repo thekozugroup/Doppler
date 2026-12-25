@@ -115,6 +115,15 @@ def test_required_locks_prevent_writes_when_busy(tmp_path: Path):
         pytest.fail("unlocked write")
 
 
+def test_unremovable_stale_lock_cannot_spin_forever(tmp_path: Path):
+    path = tmp_path / "settings.json"
+    lock = tmp_path / "settings.json.lock"
+    lock.mkdir()
+    os.utime(lock, (1, 1))
+    with pytest.raises(IsADirectoryError), FileLock(path, timeout=0, required=True):
+        pytest.fail("unlocked write")
+
+
 # --------------------------------------------------------------------------- #
 # StatusStore
 # --------------------------------------------------------------------------- #
