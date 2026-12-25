@@ -19,7 +19,7 @@ export const maxDuration = 300
  * allows.
  */
 const host = {
-  name: 'gamdl',
+  name: 'doppler',
   version: pkg.version,
   instructions: INSTRUCTIONS,
   tools: TOOLS,

@@ -407,7 +407,7 @@ export async function proxy(request: NextRequest) {
   }
 
   const headers: Record<string, string> = {}
-  if (basicConfigured) headers['WWW-Authenticate'] = 'Basic realm="gamdl", charset="UTF-8"'
+  if (basicConfigured) headers['WWW-Authenticate'] = 'Basic realm="Doppler", charset="UTF-8"'
   return NextResponse.json(
     {
       error:

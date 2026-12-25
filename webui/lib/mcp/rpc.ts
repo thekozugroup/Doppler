@@ -65,7 +65,7 @@ export interface ToolResult {
 }
 
 /** The name of this server as a client shows it to a person. */
-export const SERVER_TITLE = 'Gamdl'
+export const SERVER_TITLE = 'Doppler'
 
 export interface RpcHost {
   name: string

@@ -131,7 +131,7 @@ export function ConnectionPanel({
           )
         const music = await window.MusicKit.configure({
           developerToken: developerToken.trim(),
-          app: { name: 'Gamdl', build: '2.0' },
+          app: { name: 'Doppler', build: '2.0' },
         })
         // Closing Apple's window, or declining in it, rejects without a useful reason.
         const userToken = await music.authorize().catch(() => {
@@ -174,7 +174,7 @@ export function ConnectionPanel({
           </DialogTitle>
           <DialogDescription>
             {leave
-              ? 'Disconnecting removes the saved sign-in from the config folder. Your playlists and syncs are not changed, but they cannot be checked until you connect again. To revoke access completely, also remove Gamdl in your account’s connected-apps settings.'
+              ? 'Disconnecting removes the saved sign-in from the config folder. Your playlists and syncs are not changed, but they cannot be checked until you connect again. To revoke access completely, also remove Doppler in your account’s connected-apps settings.'
               : provider === 'apple'
                 ? 'Playlist access uses MusicKit and is separate from the sign-in for downloads. You need a paid Apple Developer Program membership and an Apple Music subscription.'
                 : 'Sign in with Google to read your YouTube Music playlists and apply the changes you approve.'}

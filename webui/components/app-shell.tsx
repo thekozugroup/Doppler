@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
 import { Activity, Playlist, Settings } from '@/components/icons'
+import { Wordmark } from '@/components/wordmark'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { playlistsWaiting, useBridge } from '@/hooks/use-bridge'
@@ -66,10 +67,9 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
           <div className="dark panel pointer-events-auto mx-auto flex h-12 w-full max-w-[68rem] items-center gap-3 pr-2 pl-4 sm:gap-5">
             <Link
               href="/"
-              className="wordmark inline-flex min-h-8 items-center pointer-coarse:min-h-11"
-              translate="no"
+              className="inline-flex min-h-8 shrink-0 items-center pointer-coarse:min-h-11"
             >
-              Gamdl
+              <Wordmark />
             </Link>
 
             <nav aria-label="Main" className="hidden items-center gap-1.5 lg:flex">

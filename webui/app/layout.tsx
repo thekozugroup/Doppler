@@ -32,12 +32,11 @@ const lexendExa = localFont({
 
 export const metadata: Metadata = {
   title: {
-    default: 'Gamdl',
-    template: '%s · Gamdl',
+    default: 'Doppler',
+    template: '%s · Doppler',
   },
-  description:
-    'Keep your playlists in step across Apple Music, YouTube Music and your local library.',
-  applicationName: 'Gamdl',
+  description: 'Sync Apple Music and YouTube Music playlists and manage a local music library.',
+  applicationName: 'Doppler',
   // The UI is entirely private state behind an optional token; nothing here
   // belongs in a search index.
   robots: { index: false, follow: false },

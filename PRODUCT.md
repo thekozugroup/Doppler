@@ -1,6 +1,6 @@
-# Gamdl
+# Doppler
 
-Gamdl is a self-hosted music tool for people who keep Apple Music playlists in
+Doppler is a self-hosted music tool for people who keep Apple Music playlists in
 a local library and want selected playlists available on both Apple Music and
 YouTube Music. The downloader, web UI and playlist watcher share configuration
 files; they do not need direct service-to-service communication or Docker-socket
@@ -34,8 +34,8 @@ access.
   Apple playlist are listed but require manual action in Apple Music.
 - A synced playlist can hand its Apple Music playlist to the downloader, which keeps the
   files and `.m3u8` playlist current and asks Navidrome to rescan.
-- Connections use MusicKit authorization and Google OAuth. Downloader cookies
-  are separate; live integrations require the user's own configured accounts.
+- Connections use MusicKit authorization and Google OAuth. The downloader uses
+  a separate Apple session. Live integrations require the owner’s accounts.
 
 See [Cross-platform sync](docs/CROSS_PLATFORM_SYNC.md) for setup, supported
 changes, storage, matching rules and API limitations.
@@ -74,4 +74,4 @@ Interface rules, applied to every screen:
 - Every control is keyboard-reachable with a visible focus ring; icon-only
   buttons carry a label; controls are at least 44 px tall on touch screens;
   layouts are checked at 390 px wide. Sample music in visual tests
-must be labelled and must never be represented as a connected live account.
+  must be labelled and must never be represented as a connected live account.

@@ -37,7 +37,7 @@ const { ServiceError } = await import('../lib/bridge/providers.ts')
 after(() => fs.rm(directory, { recursive: true, force: true }))
 
 const host: RpcHost = {
-  name: 'gamdl',
+  name: 'doppler',
   version: '1.0.0',
   instructions: 'Start with get_status.',
   tools: [
@@ -64,12 +64,16 @@ test('initialize agrees on a protocol version and offers tools', async () => {
   assert.equal(known?.result?.protocolVersion, '2025-03-26')
   assert.deepEqual(known?.result?.capabilities, { tools: {} })
   // The title is what a client shows a person; the name stays the identifier.
-  assert.deepEqual(known?.result?.serverInfo, { name: 'gamdl', title: 'Gamdl', version: '1.0.0' })
+  assert.deepEqual(known?.result?.serverInfo, {
+    name: 'doppler',
+    title: 'Doppler',
+    version: '1.0.0',
+  })
   const titled = (await handleMessage(
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
     { ...host, title: 'Music' },
   )) as { result: { serverInfo: unknown } }
-  assert.deepEqual(titled.result.serverInfo, { name: 'gamdl', title: 'Music', version: '1.0.0' })
+  assert.deepEqual(titled.result.serverInfo, { name: 'doppler', title: 'Music', version: '1.0.0' })
   // A version this server does not know is answered with the newest it does.
   const unknown = await rpc('initialize', { protocolVersion: '2099-01-01' })
   assert.equal(unknown?.result?.protocolVersion, PROTOCOL_VERSIONS[0])

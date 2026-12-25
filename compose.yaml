@@ -1,4 +1,4 @@
-# Gamdl — Apple Music playlist sync.
+# Doppler — Apple Music playlist sync.
 #
 #   cp .env.example .env
 #   docker compose up -d --build
