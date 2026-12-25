@@ -155,7 +155,7 @@ jobs:
             # Run the same TypeScript entry point as the playlist-sync service.
             worker="$(docker run -d --network none "${{ matrix.image }}:ci" node lib/bridge/worker.ts)"
             for _ in $(seq 1 15); do
-              if docker logs "$worker" 2>&1 | grep -q 'Playlist sync watcher started'; then
+              if docker logs "$worker" 2>&1 | grep -F 'Playlist sync watcher started' > /dev/null; then
                 break
               fi
               sleep 1

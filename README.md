@@ -39,8 +39,9 @@ playlist to copy from and review the proposed changes before applying them.
 ## What you can do
 
 - **Playlists** shows downloads, syncs and tracks that need a decision.
-  Doppler checks for original album recordings. Compilations, remixes and
-  covers need review unless your rules allow them.
+  Sync checks for original album recordings. Compilations, remixes and
+  covers need review unless your rules allow them. Downloads follow the
+  recordings on the Apple Music playlist.
 - **Activity** shows progress and errors. Search the log or download a copy.
 - **Settings** manages sign-ins, audio quality, schedules and library rules.
   An optional OpenAI-compatible model can suggest matches. You decide.

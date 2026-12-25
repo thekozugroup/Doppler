@@ -14,6 +14,9 @@ or later and a free port 3300. Run it on a private computer. This local
 test uses no web login. It has its own containers, images, temporary volume
 and `trial/` folder. It ignores your installation's `.env` and Compose overrides.
 
+When testing a branch before it reaches `main`, add `--branch upgrade/gamdl-5`
+immediately after `git clone` in the first command.
+
 ```sh
 git clone https://github.com/thekozugroup/Doppler.git Doppler-test
 cd Doppler-test
