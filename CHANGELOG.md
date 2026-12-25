@@ -41,6 +41,8 @@
   replacing a file or dropping a track. Moving files with the same name to
   the trash within one second keeps each copy.
 - **Node.js.** The web UI and playlist sync now run on Node.js 26 LTS.
+- **Startup.** The sync worker reports its own health so Compose can wait
+  for all three services without connecting to music accounts.
 - **Web UI.** Updated Next.js to 16.5.3 and the controls for dialogs, menus,
   lists, switches, tabs and tooltips. The layout and themes stay the same.
 - **Downloader image.** gamdl 5 handles downloads and muxing. Removed

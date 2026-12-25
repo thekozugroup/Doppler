@@ -1,5 +1,24 @@
+import path from 'node:path'
+import { atomicWriteText } from '../fsx.ts'
+import { CONFIG_DIR } from '../paths.ts'
 import { readState } from './storage.ts'
 import { runScheduled } from './engine.ts'
+
+// Report a responsive worker even during a long sync. No HTTP listener or
+// service credentials are needed by the Compose health check.
+const heartbeat = path.join(CONFIG_DIR, '.playlist-sync-heartbeat')
+let writing = false
+async function beat() {
+  if (writing) return
+  writing = true
+  try {
+    await atomicWriteText(heartbeat, String(Date.now()), 0o600)
+  } catch {
+    console.error('Cannot write the playlist sync heartbeat. Check config folder permissions.')
+  } finally {
+    writing = false
+  }
+}
 
 let stopping = false
 process.on('SIGTERM', () => {
@@ -8,6 +27,9 @@ process.on('SIGTERM', () => {
 process.on('SIGINT', () => {
   stopping = true
 })
+await beat()
+const timer = setInterval(() => void beat(), 30_000)
+timer.unref()
 console.log(
   'Playlist sync watcher started. Synced playlists set to automatic apply verified changes. Everything else waits for you.',
 )
@@ -33,14 +55,15 @@ while (!stopping) {
       ) {
         try {
           await runScheduled(pair.id)
-        } catch (error) {
-          console.error(error instanceof Error ? error.message : 'Playlist check failed.')
+        } catch {
+          console.error('Playlist check failed. Check Activity in Doppler.')
         }
       }
     }
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : 'Watcher could not read sync state.')
+  } catch {
+    console.error('Watcher could not read sync state. Check the config folder.')
   }
   for (let second = 0; second < 30 && !stopping; second++)
     await new Promise((resolve) => setTimeout(resolve, 1000))
 }
+clearInterval(timer)
