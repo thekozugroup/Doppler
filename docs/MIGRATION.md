@@ -131,8 +131,11 @@ the next download. Sign out with `docker compose exec gamdl-downloader doppler l
   **Re-download existing files** off. A first scan reads existing Apple
   track IDs into `config/.gamdl/media-v5.sqlite3`. Older indexes stay
   untouched. A failed scan pauses downloads. Allow time for large libraries.
-- Files with missing tags and changed paths may be impossible to identify.
-  Keep the old templates and verify the trial before changing filenames.
+- Keep old filenames and templates. Catalog songs with Apple track IDs can
+  be recognized at changed paths. A private library playlist can use
+  different IDs from the catalog tags. Its existing tracks can be reused
+  at their original paths. A renamed private or untagged file may download
+  again. Check your backup before changing folders or filenames.
 - Compare the playlist entries and audio modification times with your backup.
   An incomplete download keeps the previous playlist. A complete one can
   remove entries that were removed upstream. Unclaimed playlist files can

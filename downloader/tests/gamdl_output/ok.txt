@@ -5,6 +5,6 @@ Created database at /sample/.gamdl/media-v5.sqlite3
 ✓ Song 1: downloaded → /sample/music/Artist/Album/01 Song 1.m4a
 ✓ Song 2: downloaded → /sample/music/Artist/Album/02 Song 2.m4a
 ✓ Song 3: downloaded → /sample/music/Artist/Album/03 Song 3.m4a
-✓ Song 4: downloaded → /sample/music/Artist/Album/04 Song 4.m4a
 ✓ Song 5: downloaded → /sample/music/Artist/Album/05 Song 5.m4a
+✓ Song 4: downloaded → /sample/music/Artist/Album/04 Song 4.m4a
 Finished: 5 downloaded, 0 overwritten, 0 skipped, 0 failed, 0 finalization failures (5 discovered)

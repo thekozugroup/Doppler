@@ -181,3 +181,22 @@ def test_write_then_load_round_trips(tmp_path: Path):
     urls = [BASE, "https://music.apple.com/us/playlist/b/pl.u-BBBBBB"]
     write_playlist_urls(path, urls)
     assert load_playlist_urls(path) == urls
+
+
+def test_legacy_and_private_links_do_not_change_the_stored_key(tmp_path):
+    path = tmp_path / "playlists.txt"
+    base = "https://music.apple.com/library/playlist/p.AbC"
+    original = f"{base}?i=123&other=pl.Wrong#private"
+    alternate = base.replace("p.AbC", "p.abc")
+    path.write_text(f"{original}\n{alternate}\n{base}")
+    assert load_playlist_urls(path) == [original, alternate]
+    assert canonical_key(original) == "p.AbC"
+    assert canonical_key(base.replace("/library", "/gb/library")) == "p.AbC"
+    assert is_playlist_url(original)
+    assert not is_playlist_url("https://music.apple.com/us/playlist/example?item=pl.abc")
+
+
+@pytest.mark.parametrize("prefix", ["beta.", "embed.", "www."])
+def test_gamdl_receives_a_canonical_host_and_no_track_or_sharing_data(prefix):
+    url = f"https://{prefix}music.apple.com/us/playlist/example/pl.u-AbC?i=7&token=sample#top"
+    assert normalize_url(url) == "https://music.apple.com/us/playlist/example/pl.u-AbC"

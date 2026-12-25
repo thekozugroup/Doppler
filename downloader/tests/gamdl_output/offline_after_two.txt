@@ -7,5 +7,5 @@ Created database at /sample/.gamdl/media-v5.sqlite3
 Finished: 2 downloaded, 0 overwritten, 0 skipped, 3 failed, 0 finalization failures (5 discovered)
 Errors (3):
   ✗ Song 3: Network request failed
-  ✗ Song 4: Network request failed
   ✗ Song 5: Network request failed
+  ✗ Song 4: Network request failed

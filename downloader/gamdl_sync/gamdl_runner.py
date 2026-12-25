@@ -30,6 +30,7 @@ from typing import Literal
 from .config import Settings
 from .gamdl_output import read_summary
 from .naming import escape_for_gamdl_template
+from .playlists import normalize_url
 
 log = logging.getLogger(__name__)
 
@@ -275,7 +276,9 @@ def build_args(
     if settings.truncate:
         add("--truncate", str(settings.truncate))
 
-    args.append(url)
+    # Old hand-edited URLs remain the keys for local status and names. The
+    # CLI takes the playlist URL without track selectors or sharing metadata.
+    args.append(normalize_url(url))
     return args
 
 

@@ -42,7 +42,8 @@ storage problem and try again. Keep the old index and your backup.
 
 **An existing track downloads again.** Confirm **Re-download existing
 files** is off. Keep the same folder and file templates. Check the original
-file for an Apple track ID. A renamed, untagged file can be hard to identify.
+file for an Apple track ID. A private library ID can differ from that tag.
+Keep the original paths for private or untagged files.
 If many files start downloading again, stop the downloader with
 `docker compose stop gamdl-downloader` and check the mount before continuing.
 

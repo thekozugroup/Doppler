@@ -6,7 +6,8 @@ import { artworkUrl } from './bridge/artwork.ts'
 
 // Case-sensitive on purpose: Apple's playlist ids are case-sensitive, and the
 // daemon's regex has no IGNORECASE flag.
-const PLAYLIST_ID_RE = /pl\.[A-Za-z0-9][A-Za-z0-9._-]*/
+const PLAYLIST_ID_RE = /(?:^|\/)(pl\.[A-Za-z0-9][A-Za-z0-9._-]*)$/
+const LIBRARY_ID_RE = /\/library\/playlist\/(p\.[A-Za-z0-9]+)$/
 
 const APPLE_HOSTS = new Set(['music.apple.com', 'beta.music.apple.com', 'embed.music.apple.com'])
 
@@ -40,17 +41,15 @@ export function normalizeUrl(url: string): string {
 
   let host = parsed.host.toLowerCase()
   if (host.startsWith('www.')) host = host.slice(4)
+  if (APPLE_HOSTS.has(host)) host = 'music.apple.com'
   const path = parsed.pathname.replace(/\/+$/, '')
   return `https://${host}${path}`
 }
 
 export function canonicalKey(url: string): string {
-  // Only the pl.* id identifies a playlist; storefront and slug are noise. A
-  // URL without an id falls back to its normalized form, so a URL that is a
-  // strict prefix of another still produces a distinct key.
-  const match = PLAYLIST_ID_RE.exec(url || '')
-  if (match) return match[0]
-  return normalizeUrl(url).toLowerCase()
+  const normalized = normalizeUrl(url)
+  const match = PLAYLIST_ID_RE.exec(normalized) ?? LIBRARY_ID_RE.exec(normalized)
+  return match?.[1] ?? normalized.toLowerCase()
 }
 
 export function isPlaylistUrl(url: string): boolean {
@@ -58,7 +57,10 @@ export function isPlaylistUrl(url: string): boolean {
   if (!parsed) return false
   if (!APPLE_HOSTS.has(parsed.host.toLowerCase())) return false
   const parts = parsed.pathname.split('/').filter(Boolean)
-  return parts.includes('playlist') && PLAYLIST_ID_RE.test(url || '')
+  return (
+    parts.includes('playlist') &&
+    (PLAYLIST_ID_RE.test(parsed.pathname) || LIBRARY_ID_RE.test(parsed.pathname))
+  )
 }
 
 function safeDecode(value: string): string {
@@ -156,10 +158,14 @@ export async function fetchPlaylistMetadata(
   url: string,
   timeoutMs = 5000,
 ): Promise<ResolvedPlaylistMeta> {
+  // A private playlist has no public metadata page. Only the downloader
+  // has the Apple session, and sync already knows the title of linked pairs.
+  if (!isPlaylistUrl(url) || LIBRARY_ID_RE.test(normalizeUrl(url))) return {}
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const response = await fetch(normalizeUrl(url), {
+      redirect: 'error',
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',

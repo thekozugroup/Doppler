@@ -15,3 +15,9 @@ position, including the duplicate, and checks that media files were untouched.
 The legacy case creates metadata-only MP4 containers with Apple track IDs
 and unrelated paths. It calls the real database scanner. As in both reruns,
 any attempt to prepare new media fails the test.
+
+The private playlist cases use library song IDs with different catalog
+tags and the original file paths. The CLI reuses every file with the
+index on and off. The upstream URL parser checks each catalog and library
+address after removing link parameters. Completion order in the recorded
+console can vary between runs. The playlist order must stay the same.
