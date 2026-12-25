@@ -18,7 +18,7 @@ For the pre-release trial, use the upgrade branch. Once it reaches
 `main`, omit `--branch upgrade/gamdl-5`.
 
 ```sh
-git clone --branch upgrade/gamdl-5 https://github.com/thekozugroup/Gamdldocker.git Doppler-test
+git clone --branch upgrade/gamdl-5 https://github.com/thekozugroup/Doppler.git Doppler-test
 cd Doppler-test
 ./scripts/trial.sh build --pull
 ./scripts/trial.sh up -d --wait
@@ -74,10 +74,10 @@ for Compose commands.
 ## Upgrade
 
 After the upgrade reaches `main`, run this from the original checkout
-on `main`. If the repository address changes, use the URL under **Code**
-on GitHub to update your remote with `git remote set-url origin <URL>`.
+on `main`. If you use SSH, set the remote to `git@github.com:thekozugroup/Doppler.git` instead of the HTTPS address below.
 
 ```sh
+git remote set-url origin https://github.com/thekozugroup/Doppler.git
 git pull --ff-only
 ```
 
