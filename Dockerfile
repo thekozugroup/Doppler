@@ -37,7 +37,7 @@ FROM python:3.14-slim
 
 LABEL org.opencontainers.image.title="Doppler downloader" \
       org.opencontainers.image.description="Scheduled Apple Music playlist downloads" \
-      org.opencontainers.image.source="https://github.com/thekozugroup/Gamdldocker" \
+      org.opencontainers.image.source="https://github.com/thekozugroup/Doppler" \
       org.opencontainers.image.licenses="MIT"
 
 RUN apt-get update \

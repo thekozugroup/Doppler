@@ -33,6 +33,6 @@ It compares the newest stable, non-yanked gamdl 5.x release on PyPI with
 [the recorded version](../gamdl-version.txt). A change triggers a pinned
 downloader build, CLI checks and the offline playlist tests.
 
-The workflow reports the result on [gamdl update watch](https://github.com/thekozugroup/Gamdldocker/issues/14)
+The workflow reports the result on [gamdl update watch](https://github.com/thekozugroup/Doppler/issues/14)
 and commits the reported version. That file records the last report.
 It does not pin installations. See [update settings](../../docs/CONFIGURATION.md#updates-and-optional-services).
