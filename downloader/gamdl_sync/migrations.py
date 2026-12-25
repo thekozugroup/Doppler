@@ -10,7 +10,9 @@ write non-idempotently.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
+import stat
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -159,9 +161,53 @@ def _secure_legacy_files(paths: Paths) -> None:
                 log.debug("could not chmod %s: %s", name, exc)
 
 
+def _secure_config(paths: Paths) -> None:
+    """Tighten existing live state, leaving examples and unrelated files alone."""
+    sensitive = [
+        paths.settings,
+        paths.playlists,
+        paths.status,
+        paths.name_cache,
+        paths.overrides,
+        paths.heartbeat,
+        paths.update_state,
+        paths.tag_cache,
+        paths.config_dir / ".download-account.json",
+        paths.config_dir / ".session-key",
+        paths.config_dir / "mcp.json",
+        paths.config_dir / "cookies.txt",
+        paths.config_dir / "music.apple.com_cookies.txt",
+    ]
+    if not paths.logs.is_symlink():
+        sensitive.extend(
+            paths.logs / f"downloader.log{suffix}" for suffix in ("", ".1", ".2", ".3")
+        )
+    if not paths.control.is_symlink():
+        sensitive.extend(paths.control / cmd for cmd in ("sync-now", "cancel", "reload"))
+    for path in sensitive:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            continue
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            current = os.fstat(fd)
+            if (
+                current.st_uid == os.geteuid()
+                and current.st_nlink == 1
+                and os.path.samestat(current, info)
+            ):
+                os.fchmod(fd, PRIVATE_FILE_MODE)
+        finally:
+            os.close(fd)
+
+
 _MIGRATIONS: list[tuple[str, Callable[[Paths], None]]] = [
     ("2024.legacy-playlists-folder", _move_legacy_playlist_folder),
     ("2024.name-cache-dict-shape", _upgrade_name_cache),
     ("2024.remove-webui-env", _drop_dead_webui_env),
     ("2024.secure-config-permissions", _secure_legacy_files),
+    ("2026.private-config-files", _secure_config),
 ]

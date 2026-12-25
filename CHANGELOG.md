@@ -42,6 +42,8 @@
 - **Private files.** The build uses only the files each image needs. Compose
   passes each service its own variables. The UI reads the music folder through
   a read-only mount.
+- **File permissions.** Settings, playlist links, commands and status files
+  are owner-only. Published playlists remain readable by your music server.
 - **Activity.** New logs are owner-only. Activity, downloaded logs and MCP
   remove lines with credentials or links before showing or searching them.
   Signing in again clears the account warning without clearing other errors.

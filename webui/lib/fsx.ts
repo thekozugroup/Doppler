@@ -27,7 +27,7 @@ async function acquireLock(target: string): Promise<string> {
   const deadline = Date.now() + LOCK_TIMEOUT_MS
   for (;;) {
     try {
-      const handle = await fsp.open(lockPath, 'wx')
+      const handle = await fsp.open(lockPath, 'wx', 0o600)
       await handle.writeFile(`${process.pid} ${new Date().toISOString()}\n`)
       await handle.close()
       return lockPath
@@ -85,15 +85,16 @@ export async function atomicWriteText(
     dir,
     `.${path.basename(filePath)}.${crypto.randomBytes(6).toString('hex')}.tmp`,
   )
-  const handle = await fsp.open(tmp, 'w', mode ?? 0o644)
+  // Private from creation, including when the host's umask is permissive.
+  const handle = await fsp.open(tmp, 'wx', 0o600)
   try {
-    await handle.writeFile(text, 'utf-8')
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
-  try {
-    if (mode !== undefined) await fsp.chmod(tmp, mode)
+    try {
+      await handle.writeFile(text, 'utf-8')
+      if (mode !== undefined) await handle.chmod(mode)
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
     await fsp.rename(tmp, filePath)
     await fsyncDir(dir)
   } catch (error) {

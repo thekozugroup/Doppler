@@ -28,7 +28,7 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 __all__ = [
-    "DEFAULT_FILE_MODE",
+    "PLAYLIST_FILE_MODE",
     "PRIVATE_FILE_MODE",
     "FileLock",
     "NameCache",
@@ -105,7 +105,7 @@ def FileLock(path: Path, *, timeout: float = 30.0) -> Iterator[None]:  # noqa: N
 
     while True:
         try:
-            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, PRIVATE_FILE_MODE)
         except FileExistsError:
             if _lock_is_stale(lock_path):
                 log.warning("breaking a stale lock on %s", path.name)
@@ -159,13 +159,10 @@ def read_json(path: Path | str, default: Any = None) -> Any:
         return default
 
 
-# Files in /config are read by the web container as well as written here, so
-# they need to be group- and world-readable. mkstemp creates at 0600 and the
-# mode survives os.replace, which silently made every state file unreadable to
-# the web UI.
-DEFAULT_FILE_MODE = 0o644
-#: For anything that is, or sits beside, a credential.
+# The three services share one UID. Only playlists published for the music
+# server need to be readable by another account.
 PRIVATE_FILE_MODE = 0o600
+PLAYLIST_FILE_MODE = 0o644
 
 
 def atomic_write_text(
@@ -189,7 +186,7 @@ def atomic_write_text(
             handle.flush()
             if durable:
                 os.fsync(handle.fileno())
-        tmp.chmod(DEFAULT_FILE_MODE if mode is None else mode)
+        tmp.chmod(PRIVATE_FILE_MODE if mode is None else mode)
         tmp.replace(path)
         if durable:
             _fsync_dir(path.parent)
