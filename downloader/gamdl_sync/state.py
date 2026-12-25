@@ -258,6 +258,20 @@ class StatusStore:
             atomic_write_json(self.path, data, durable=durable)
         return entry
 
+    def mark_paused(self, urls: list[str], reason: str) -> None:
+        """Record one account or index failure in one durable write."""
+        with FileLock(self.path):
+            data = self.read()
+            when = _utcnow()
+            for url in urls:
+                self._forget_progress(url)
+                previous = data.get(url)
+                entry = previous if isinstance(previous, dict) else {}
+                entry.update(status="failed", lastError=reason, failedAt=when)
+                entry.pop("progress", None)
+                data[url] = entry
+            atomic_write_json(self.path, data)
+
     def mark_running(self, url: str, name: str | None = None) -> None:
         self._forget_progress(url)
         self.update(
@@ -310,14 +324,9 @@ class StatusStore:
     def set_progress(self, url: str, current: int, total: int) -> None:
         """Publish a progress tick, coalescing the ones nobody will see.
 
-        gamdl binds ``Track n/N`` onto its logger for the whole track, so every
-        line it emits while working carries the pattern — including the
-        "already exists" skip that fires for every track on a cycle where
-        nothing needs downloading. Writing on each one rewrote the entire status
-        map with two fsyncs per track: measured at 128 MB and 10,000 fsyncs per
-        cycle for a 5,000-track library that downloaded nothing. Worse, it
-        happened inline on the thread draining gamdl's stdout, so on slow
-        storage it stalled the download itself.
+        A large playlist can print thousands of updates for files that are
+        already on disk. Throttle progress writes so they never hold up the
+        process draining stdout. The final status is always written.
         """
         now = time.monotonic()
         with self._progress_lock:
@@ -400,8 +409,7 @@ class NameCache:
             entry = data.get(url) or {}
             entry["name"] = name
             data[url] = entry
-            # 0600: the cache is not secret, but it lives beside cookies.txt and
-            # inherits the same conservative posture.
+            # Personal playlist names stay private.
             atomic_write_json(self.path, data, mode=PRIVATE_FILE_MODE)
 
     def prune(self, keep: list[str]) -> None:

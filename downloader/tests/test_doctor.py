@@ -3,17 +3,6 @@ import os
 import pytest
 
 from gamdl_sync.__main__ import become_daemon_user, main
-from gamdl_sync.doctor import _soonest_expiry
-
-
-def _line(expiry: str) -> str:
-    return "\t".join([".apple.com", "TRUE", "/", "TRUE", expiry, "name", "value"])
-
-
-def test_soonest_expiry_skips_session_cookies_and_dates_not_in_seconds() -> None:
-    odd = ["0", "nan", "inf", "1930000000000", "13376000000000000", "soon"]
-    assert _soonest_expiry("\n".join(map(_line, odd))) is None
-    assert _soonest_expiry("\n".join(map(_line, [*odd, "2000000000", "1900000000"]))) == 1.9e9
 
 
 @pytest.fixture
@@ -49,7 +38,8 @@ def test_the_user_is_kept_without_puid_or_when_it_is_not_root(ids, monkeypatch):
 
 def test_a_puid_that_is_no_number_is_said(ids, monkeypatch, capsys):
     monkeypatch.setenv("PUID", "me")
-    become_daemon_user()
+    with pytest.raises(SystemExit, match="1"):
+        become_daemon_user()
     assert ids == []
     assert "could not run as PUID me" in capsys.readouterr().err
 

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from gamdl_sync import account
 from gamdl_sync.config import Settings
 from gamdl_sync.daemon import Daemon, Paths
 
@@ -47,6 +48,8 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         (playlists / f"{name}.m3u8").write_text(f"#EXTM3U\n#PLAYLIST:{name}\n", encoding="utf-8")
 
     monkeypatch.setattr("gamdl_sync.daemon.index_library", lambda *_: True)
+    (account.private_folder(config) / "apple-auth.json").write_text("synthetic")
+    account.set_state(config, "signed-in")
     daemon = Daemon(Paths(config_dir=config))
     settings = Settings(
         output_location=str(music),

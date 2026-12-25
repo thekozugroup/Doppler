@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server'
 import type { StatusSnapshot } from '@/lib/api'
 import { jsonWithEtag } from '@/lib/etag'
 import { readSettings } from '@/lib/settings'
-import { buildPlaylistViews, heartbeatAlive, readCookieStatus, readHeartbeat } from '@/lib/store'
+import { buildPlaylistViews, heartbeatAlive, readDownloadAccount, readHeartbeat } from '@/lib/store'
 import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
@@ -14,10 +14,10 @@ export const dynamic = 'force-dynamic'
 export async function GET(request: Request) {
   try {
     const settings = await readSettings()
-    const [playlists, beat, cookies] = await Promise.all([
+    const [playlists, beat, downloadAccount] = await Promise.all([
       buildPlaylistViews(settings.playlistM3uDir),
       readHeartbeat(),
-      readCookieStatus(),
+      readDownloadAccount(),
     ])
 
     const summary = {
@@ -45,7 +45,7 @@ export async function GET(request: Request) {
         cycle: beat.cycle ?? null,
         detail: beat.detail || '',
       },
-      cookies,
+      downloadAccount,
       settings: {
         frequency: settings.frequency,
         outputLocation: settings.outputLocation,

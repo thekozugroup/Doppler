@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from gamdl_sync import account
 from gamdl_sync import daemon as module
 from gamdl_sync.control import CANCEL, RELOAD, SYNC_NOW, ControlChannel
 from gamdl_sync.daemon import Daemon, Paths, SyncOutcome
@@ -29,6 +30,8 @@ class Loop:
         self.synced: list[tuple[int, str]] = []
         self.during: dict[int, object] = {}
         self.frequency = 3600
+        (account.private_folder(self.config) / "apple-auth.json").write_text("synthetic")
+        account.set_state(self.config, "signed-in")
         self.daemon = Daemon(Paths(config_dir=self.config))
         real = module.load_settings
 

@@ -167,7 +167,7 @@ function templatesFromOutputStructure(structure: string): Partial<SettingsV2> {
 
 /** Defaults with the environment overlaid — the base every layer above builds on.
  *
- * config.py reads TEMP_PATH, COOKIES_PATH, NM3U8DLRE_PATH and FFMPEG_PATH too,
+ * config.py reads TEMP_PATH, NM3U8DLRE_PATH and FFMPEG_PATH too,
  * but its `to_json()` has no key for any of them: they are daemon-only paths
  * that never appear in settings.json. Carrying them here would invent keys the
  * daemon neither writes nor reads back.

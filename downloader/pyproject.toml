@@ -21,6 +21,7 @@ dev = [
 ]
 
 [project.scripts]
+doppler = "gamdl_sync.__main__:main"
 gamdl-sync = "gamdl_sync.__main__:main"
 
 [tool.setuptools.packages.find]

@@ -7,9 +7,9 @@ import {
   type Provider,
 } from '../bridge/types.ts'
 import { toDecide, toReview } from '../entries.ts'
-import { COOKIES_EXPIRING_DAYS, formatCount, withoutNames } from '../format.ts'
+import { formatCount, withoutNames } from '../format.ts'
 import { downloadsMatter } from '../readiness.ts'
-import type { CookieStatus, PlaylistView } from '../store.ts'
+import type { DownloadAccount, PlaylistView } from '../store.ts'
 
 /*
  * Everything that is wrong or waiting, as one flat list an agent can read out.
@@ -21,7 +21,7 @@ export interface SystemIssue {
     | 'downloader_offline'
     | 'download_signin_missing'
     | 'download_signin_expired'
-    | 'download_signin_expiring'
+    | 'download_signin_unavailable'
     | 'service_not_connected'
     | 'download_failed'
     | 'tracks_missing'
@@ -48,7 +48,7 @@ export interface SystemIssue {
 export interface IssueInput {
   playlists: PlaylistView[]
   downloaderAlive: boolean
-  cookies: CookieStatus
+  downloadAccount: DownloadAccount
   pairs: Pair[]
   plans: Plan[]
   connections: Record<Provider, boolean>
@@ -194,13 +194,18 @@ export function downloadFailure(error: string): { actor: 'agent' | 'user'; next:
   error = withoutNames(error.replace(/^\d+ of \d+ tracks? failed\. /, ''))
   if (/limiting requests|\b429\b/i.test(error))
     return { actor: 'agent', next: 'Wait an hour, then call check_downloads for this url.' }
-  if (/sign-?in|cookie|\b40[13]\b|unauthori[sz]ed/i.test(error))
+  if (/(?:account|downloader) is busy/i.test(error))
+    return {
+      actor: 'agent',
+      next: 'Wait for the current operation to finish, then call check_downloads.',
+    }
+  if (/sign[ -]?in|\b401\b|unauthori[sz]ed/i.test(error))
     return {
       actor: 'user',
-      next: 'Ask the person to upload a new cookies.txt under Settings, Apple Music sign-in. Trying again will not help.',
+      next: 'Ask the person to sign in again under Settings, Apple Music sign-in for downloads. Never ask for a password or code.',
     }
   if (
-    /installed gamdl|N_m3u8DL-RE|lists no tracks|subscription|could not find|not allowed to write|does not exist|disk is full|memory was full|audio quality/i.test(
+    /installed gamdl|lists no (?:supported )?tracks|\b403\b|subscription|quality is unavailable|could not index|folder permissions|playlist file is incomplete|no playable files|private Apple session|could not find|not allowed to write|does not exist|disk is full|memory was full|audio quality/i.test(
       error,
     )
   )
@@ -326,7 +331,7 @@ export function reviewSummary(plan?: Plan): string {
 
 export function findIssues(input: IssueInput): SystemIssue[] {
   const issues: SystemIssue[] = []
-  const { cookies } = input
+  const { downloadAccount } = input
   const needsSwitch = input.writes === false ? ' (needs the switch under Settings → Agents)' : ''
   if (!input.downloaderAlive && input.playlists.length > 0)
     issues.push({
@@ -338,32 +343,27 @@ export function findIssues(input: IssueInput): SystemIssue[] {
     })
   // Someone who only syncs downloads nothing, so a sign-in for it is not missed.
   const downloads = downloadsMatter(input.playlists.length, input.pairs.length)
-  if (!downloads) {
-    // Nothing to report about the sign-in.
-  } else if (!cookies.exists)
+  if (downloads && downloadAccount !== 'signed-in') {
+    const expired = downloadAccount === 'expired'
+    const inaccessible = downloadAccount === 'unavailable'
     issues.push({
-      kind: 'download_signin_missing',
+      kind: inaccessible
+        ? 'download_signin_unavailable'
+        : expired
+          ? 'download_signin_expired'
+          : 'download_signin_missing',
       severity: 'error',
       actor: 'user',
-      message: 'There is no Apple Music sign-in for downloads (cookies.txt).',
-      next: 'Ask the person to open Settings, Apple Music sign-in, and upload a cookies.txt export from their browser.',
+      message: inaccessible
+        ? 'Doppler cannot access the Apple Music session.'
+        : expired
+          ? 'The Apple Music sign-in for downloads has expired.'
+          : 'Apple Music downloads need a new sign-in.',
+      next: inaccessible
+        ? 'Ask the person to check the owner and permissions of the config folder.'
+        : 'Ask the person to sign in again under Settings, Apple Music sign-in for downloads. Never ask for a password or code.',
     })
-  else if (cookies.expired)
-    issues.push({
-      kind: 'download_signin_expired',
-      severity: 'error',
-      actor: 'user',
-      message: 'The Apple Music sign-in for downloads has expired.',
-      next: 'Ask the person to sign in to music.apple.com in their browser, export cookies.txt again, and upload it under Settings, Apple Music sign-in.',
-    })
-  else if (cookies.daysUntilExpiry !== null && cookies.daysUntilExpiry < COOKIES_EXPIRING_DAYS)
-    issues.push({
-      kind: 'download_signin_expiring',
-      severity: 'warning',
-      actor: 'user',
-      message: `The Apple Music sign-in for downloads expires in ${cookies.daysUntilExpiry} ${cookies.daysUntilExpiry === 1 ? 'day' : 'days'}.`,
-      next: 'Tell the person, so they can upload a new cookies.txt under Settings before downloads stop.',
-    })
+  }
   if (input.pairs.length > 0)
     for (const provider of ['apple', 'youtube'] as const)
       if (!input.connections[provider])
@@ -376,6 +376,12 @@ export function findIssues(input: IssueInput): SystemIssue[] {
         })
 
   for (const playlist of input.playlists) {
+    // One account issue covers all paused playlists.
+    if (
+      downloadAccount !== 'signed-in' &&
+      /sign in to Apple Music again|private Apple session/i.test(playlist.lastError || '')
+    )
+      continue
     const about = { url: playlist.url, playlist: playlist.name }
     // A partial download with a reason was cut short: what is missing then is
     // not missing at Apple.

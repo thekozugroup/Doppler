@@ -141,44 +141,33 @@ export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
           {data ? (
             <Row
               name="Apple Music sign-in for downloads"
-              tone={
-                data.cookies.exists && !data.cookies.expired
-                  ? 'status-ok'
-                  : needed
-                    ? 'status-bad'
-                    : ''
-              }
+              tone={data.downloadAccount === 'signed-in' ? 'status-ok' : needed ? 'status-bad' : ''}
               state={
-                !data.cookies.exists
-                  ? needed
-                    ? 'Required'
-                    : needed === false
-                      ? 'Not set up · only needed for downloads'
-                      : 'Not set up'
-                  : data.cookies.expired
-                    ? 'Expired'
-                    : 'Signed in'
+                data.downloadAccount === 'signed-in'
+                  ? 'Session saved'
+                  : data.downloadAccount === 'expired'
+                    ? 'Expired. Sign in again.'
+                    : data.downloadAccount === 'unavailable'
+                      ? 'Check config folder permissions'
+                      : needed === false
+                        ? 'Only needed for downloads'
+                        : 'Sign in again to download music'
               }
             >
               <Button
                 asChild
                 variant={
-                  (data.cookies.exists && !data.cookies.expired) || needed === false
-                    ? 'ghost'
-                    : 'secondary'
+                  data.downloadAccount === 'signed-in' || needed === false ? 'ghost' : 'secondary'
                 }
                 size="sm"
               >
-                <Link
-                  href="/account"
-                  aria-label={
-                    data.cookies.exists
-                      ? 'Replace sign-in for Apple Music downloads'
-                      : 'Set up sign-in for Apple Music downloads'
-                  }
-                >
-                  {data.cookies.exists ? 'Replace sign-in' : 'Set up'}
-                </Link>
+                <a href="/account" target="_blank" rel="noopener noreferrer">
+                  {data.downloadAccount === 'signed-in' ? 'Manage sign-in' : 'Sign in'}
+                  <span className="sr-only">
+                    {' '}
+                    to Apple Music for downloads (opens a new window)
+                  </span>
+                </a>
               </Button>
             </Row>
           ) : null}

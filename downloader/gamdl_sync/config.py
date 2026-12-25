@@ -74,7 +74,6 @@ class Settings:
     output_location: str = "/data/music"
     playlist_m3u_dir: str = "/data/music/playlists"
     temp_path: str = "/data/temp"
-    cookies_path: str = "/config/cookies.txt"
     nm3u8dlre_path: str = "/usr/local/bin/N_m3u8DL-RE"
     ffmpeg_path: str = "ffmpeg"
 
@@ -236,8 +235,6 @@ def _from_env(base: Settings) -> Settings:
         values["playlist_m3u_dir"] = _as_path(raw, base.playlist_m3u_dir)
     if (raw := get("TEMP_PATH")) is not None:
         values["temp_path"] = _as_path(raw, base.temp_path)
-    if (raw := get("COOKIES_PATH")) is not None:
-        values["cookies_path"] = str(raw).strip()
     if (raw := get("NM3U8DLRE_PATH")) is not None:
         values["nm3u8dlre_path"] = str(raw).strip()
     if (raw := get("FFMPEG_PATH")) is not None:

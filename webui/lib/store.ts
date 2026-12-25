@@ -6,8 +6,7 @@ import path from 'path'
 // Relative .ts imports (not '@/lib/...') so these modules also load under
 // node --test's type stripping, which does not resolve tsconfig path aliases.
 import {
-  APPLE_COOKIES_FILE,
-  COOKIES_FILE,
+  DOWNLOAD_ACCOUNT_FILE,
   HEARTBEAT_FILE,
   NAME_CACHE_FILE,
   PLAYLISTS_FILE,
@@ -88,8 +87,7 @@ export async function writeNameCacheEntry(url: string, entry: NameCacheEntry): P
     if (entry.songCount !== undefined) merged.songCount = entry.songCount
     if (entry.artwork !== undefined) merged.artwork = entry.artwork
     data[url] = merged
-    // 0600 to match NameCache.set_name: not secret, but it lives beside
-    // cookies.txt and inherits the same posture.
+    // Personal playlist names stay private.
     await atomicWriteJson(NAME_CACHE_FILE, data, 0o600)
   })
 }
@@ -244,64 +242,22 @@ export async function scanM3uDir(dir: string): Promise<M3uInfo[]> {
 }
 
 // --------------------------------------------------------------------------
-// Cookies
+// Apple Music download sign-in
 // --------------------------------------------------------------------------
 
-export interface CookieStatus {
-  exists: boolean
-  activeFile: string | null
-  updatedAt: string | null
-  soonestExpiry: string | null
-  daysUntilExpiry: number | null
-  expired: boolean
-}
+export type DownloadAccount = 'signed-in' | 'required' | 'expired' | 'unavailable'
 
-// The year 5138. A date in milliseconds or microseconds is beyond it.
-const MAX_EPOCH_SECONDS = 1e11
-// Port of doctor._soonest_expiry: earliest non-session expiry in a Netscape
-// cookie jar, expressed in epoch seconds.
-export function soonestExpiry(netscapeText: string): number | null {
-  let soonest: number | null = null
-  for (const line of netscapeText.split('\n')) {
-    if (line.startsWith('#') || !line.trim()) continue
-    const fields = line.split('\t')
-    if (fields.length < 7) continue
-    const expiry = Number(fields[4])
-    if (!Number.isFinite(expiry)) continue
-    // An export in other units than seconds says nothing.
-    if (expiry <= 0 || expiry > MAX_EPOCH_SECONDS) continue
-    soonest = soonest === null ? expiry : Math.min(soonest, expiry)
-  }
-  return soonest
-}
-
-export async function readCookieStatus(): Promise<CookieStatus> {
-  // Same candidate order as doctor._check_cookies.
-  for (const [file, label] of [
-    [COOKIES_FILE, 'cookies.txt'],
-    [APPLE_COOKIES_FILE, 'music.apple.com_cookies.txt'],
-  ] as const) {
-    const stat = await fsp.stat(file).catch(() => null)
-    if (!stat || !stat.isFile() || stat.size === 0) continue
-    const text = await fsp.readFile(file, 'utf-8').catch(() => '')
-    const expiry = soonestExpiry(text)
-    const days = expiry === null ? null : (expiry - Date.now() / 1000) / 86400
-    return {
-      exists: true,
-      activeFile: label,
-      updatedAt: stat.mtime.toISOString(),
-      soonestExpiry: expiry === null ? null : new Date(expiry * 1000).toISOString(),
-      daysUntilExpiry: days === null ? null : Math.floor(days),
-      expired: days !== null && days < 0,
-    }
-  }
-  return {
-    exists: false,
-    activeFile: null,
-    updatedAt: null,
-    soonestExpiry: null,
-    daysUntilExpiry: null,
-    expired: false,
+export async function readDownloadAccount(): Promise<DownloadAccount> {
+  // Never open gamdl's account or accept credentials from a status file.
+  // The SDK keeps a device file even after logout and cancelled sign-ins.
+  const data = await readJson<{ state?: unknown } | null>(DOWNLOAD_ACCOUNT_FILE, null)
+  switch (data?.state) {
+    case 'signed-in':
+    case 'expired':
+    case 'unavailable':
+      return data.state
+    default:
+      return 'required'
   }
 }
 

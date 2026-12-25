@@ -1,10 +1,4 @@
-"""``gamdl-sync doctor`` — answer "why isn't it downloading?" without guesswork.
-
-Most support questions for a stack like this come down to one of five things:
-missing cookies, expired cookies, an unwritable volume, a missing helper binary,
-or an empty playlist list. Each check names the exact fix rather than reporting
-a symptom.
-"""
+"""Report local configuration and account status without contacting Apple."""
 
 from __future__ import annotations
 
@@ -15,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import account
 from .config import load_settings
 from .gamdl_runner import GAMDL_REQUIREMENT, probe_capabilities
 from .playlists import load_playlist_urls
@@ -70,7 +65,7 @@ def run_doctor(paths: Paths) -> int:
         )
     )
 
-    checks.append(_check_cookies(Path(settings.cookies_path), paths))
+    checks.append(_check_account(paths.config_dir))
 
     urls = load_playlist_urls(paths.playlists)
     checks.append(
@@ -119,56 +114,18 @@ def run_doctor(paths: Paths) -> int:
     return 0
 
 
-def _check_cookies(primary: Path, paths: Paths) -> Check:
-    candidates = [primary, paths.config_dir / "music.apple.com_cookies.txt"]
-    found = next((p for p in candidates if p.is_file() and p.stat().st_size > 0), None)
-    if found is None:
-        return Check("cookies", FAIL, "no cookie file — upload cookies.txt in the web UI")
-
-    try:
-        text = found.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
-        return Check("cookies", FAIL, f"{found} is unreadable: {exc}")
-
-    if "apple.com" not in text:
-        return Check("cookies", FAIL, f"{found.name} has no apple.com entries — wrong export?")
-
-    soonest = _soonest_expiry(text)
-    if soonest is None:
-        return Check("cookies", OK, f"{found.name} looks valid")
-    days = (soonest - time.time()) / 86400
-    if days < 0:
-        return Check(
-            "cookies", FAIL, f"{found.name} expired {abs(int(days))} day(s) ago — re-export it"
-        )
-    if days < 7:
-        return Check("cookies", WARN, f"{found.name} expires in {int(days)} day(s)")
-    return Check("cookies", OK, f"{found.name} valid for another {int(days)} day(s)")
-
-
-# The year 5138. A date in milliseconds or microseconds is beyond it.
-_MAX_EPOCH_SECONDS = 1e11
-
-
-def _soonest_expiry(netscape_text: str) -> float | None:
-    """Earliest non-session expiry in a Netscape cookie jar."""
-    soonest: float | None = None
-    for line in netscape_text.splitlines():
-        if line.startswith("#") or not line.strip():
-            continue
-        fields = line.split("\t")
-        if len(fields) < 7:
-            continue
-        try:
-            expiry = float(fields[4])
-        except ValueError:
-            continue
-        # A session cookie, or an export in other units than seconds. The
-        # comparison is also false for "nan".
-        if not 0 < expiry <= _MAX_EPOCH_SECONDS:
-            continue
-        soonest = expiry if soonest is None else min(soonest, expiry)
-    return soonest
+def _check_account(config: Path) -> Check:
+    state = account.status(config)
+    if state == "signed-in":
+        return Check("Apple Music", OK, "A session is saved. The next download will check it.")
+    if state == "unavailable":
+        return Check("Apple Music", FAIL, account.UNAVAILABLE)
+    return Check(
+        "Apple Music",
+        FAIL,
+        ("Sign-in expired. " if state == "expired" else "")
+        + "Sign in again with docker compose exec gamdl-downloader doppler auth",
+    )
 
 
 def _check_writable(label: str, directory: Path) -> Check:

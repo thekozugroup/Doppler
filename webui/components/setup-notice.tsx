@@ -2,20 +2,11 @@
 
 import Link from 'next/link'
 
-import { WarningCircle, WarningTriangle } from '@/components/icons'
+import { WarningCircle } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import type { StatusSnapshot } from '@/lib/api'
-import { COOKIES_EXPIRING_DAYS, formatCount, formatRelativeInline } from '@/lib/format'
+import { formatRelativeInline } from '@/lib/format'
 
-/*
- * The "why is it not downloading?" notice.
- *
- * Almost every support question for this stack has one of three answers: no
- * cookies, expired cookies, or the downloader container is not running. The
- * one problem that blocks everything is stated at the top of the page with the
- * fix one click away. A single playlist failing is reported on its own row,
- * not here. Nothing renders when there is nothing wrong.
- */
 export function SetupNotice({ snapshot, needed }: { snapshot: StatusSnapshot; needed: boolean }) {
   // Someone who only syncs has no use for the downloader or its sign-in.
   const issue = needed ? firstIssue(snapshot) : null
@@ -31,11 +22,10 @@ export function SetupNotice({ snapshot, needed }: { snapshot: StatusSnapshot; ne
 }
 
 function IssueBanner({ issue }: { issue: Issue }) {
-  const Icon = issue.severity === 'blocking' ? WarningCircle : WarningTriangle
   return (
     <div className="notice">
       <div className="notice-body">
-        <Icon />
+        <WarningCircle />
         <div className="min-w-0">
           <p className="notice-title">{issue.title}</p>
           <p className="notice-detail">{issue.detail}</p>
@@ -53,13 +43,12 @@ function IssueBanner({ issue }: { issue: Issue }) {
 interface Issue {
   title: string
   detail: React.ReactNode
-  severity: 'blocking' | 'warning'
   href?: string
   action?: string
 }
 
 function firstIssue(snapshot: StatusSnapshot): Issue | null {
-  const { downloader, cookies } = snapshot
+  const { downloader, downloadAccount } = snapshot
 
   if (!downloader.alive) {
     return {
@@ -75,45 +64,28 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
           <code>docker compose up -d gamdl-downloader</code>.
         </>
       ),
-      severity: 'blocking',
       href: '/activity',
       action: 'Open Activity',
     }
   }
 
-  if (!cookies.exists) {
+  if (downloadAccount === 'signed-in') return null
+  if (downloadAccount === 'unavailable') {
     return {
-      title: 'Sign-in for downloads required',
-      detail:
-        'Downloads from Apple Music cannot start until you upload a cookies.txt export from your browser.',
-      severity: 'blocking',
+      title: 'Apple Music sign-in unavailable',
+      detail: 'Check the owner and permissions of the config folder on the Docker host.',
       href: '/account',
-      action: 'Upload cookies.txt',
+      action: 'View details',
     }
   }
-
-  if (cookies.expired) {
-    return {
-      title: 'Sign-in for downloads expired',
-      detail: `The cookies expired ${formatRelativeInline(cookies.soonestExpiry)}. Export a fresh cookies.txt to resume downloads.`,
-      severity: 'blocking',
-      href: '/account',
-      action: 'Replace sign-in',
-    }
+  return {
+    title:
+      downloadAccount === 'expired'
+        ? 'Apple Music sign-in expired'
+        : 'Apple Music sign-in required',
+    detail:
+      'Sign in again to start downloads. Your existing music and playlist files stay in place.',
+    href: '/account',
+    action: 'Sign in',
   }
-
-  if (
-    typeof cookies.daysUntilExpiry === 'number' &&
-    cookies.daysUntilExpiry < COOKIES_EXPIRING_DAYS
-  ) {
-    return {
-      title: 'Sign-in for downloads expires soon',
-      detail: `${cookies.daysUntilExpiry <= 0 ? 'The cookies expire today.' : `The cookies expire in about ${formatCount(cookies.daysUntilExpiry, 'day')}.`} Replacing them now avoids a gap in downloads.`,
-      severity: 'warning',
-      href: '/account',
-      action: 'Replace sign-in',
-    }
-  }
-
-  return null
 }

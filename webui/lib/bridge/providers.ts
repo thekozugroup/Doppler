@@ -252,7 +252,7 @@ export class AppleProvider implements MusicProvider {
         count: p.attributes?.trackCount,
         artwork: artworkUrl(p.attributes?.artwork?.url, 320),
         // A shared playlist has a catalog address; a private one is reachable
-        // only through the library path, which needs the downloader's cookies.
+        // only through the library path, which needs the downloader's own Apple session.
         url:
           shared && /^pl\.[A-Za-z0-9._-]+$/.test(shared)
             ? `https://music.apple.com/${store}/playlist/${slug(name)}/${shared}`
