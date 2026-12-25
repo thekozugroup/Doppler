@@ -63,7 +63,7 @@ services:
     depends_on:
       webui:
         condition: service_healthy
-    command: ["node", "--experimental-strip-types", "lib/bridge/worker.ts"]
+    command: ["node", "lib/bridge/worker.ts"]
     volumes:
       - ./config:/config
     environment:

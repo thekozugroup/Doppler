@@ -456,7 +456,7 @@ is copied to while applying.
 ## Running and storage
 
 Docker Compose starts `playlist-sync` alongside the existing web UI and downloader.
-For native development, use Node **22.18+**, then in `webui/`:
+For native development, use Node **26 LTS**, then in `webui/`:
 
 ```sh
 export CONFIG_DIR=/absolute/path/to/Gamdldocker/config
