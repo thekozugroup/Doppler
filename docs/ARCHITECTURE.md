@@ -44,12 +44,11 @@ The containers already share `./config`. So:
   That proves progress, where checking for a running process only proves a
   process exists.
 
-The web container now needs no privileges at all, and nothing in the stack
-requires the Docker socket, except the optional `auto-updater` service
-(Watchtower, started only with `--profile updates`). It replaces containers
-whose image comes from a registry. The images `compose.yaml` names are built on
-your machine, so it does nothing for them; `git pull && docker compose up -d
---build` updates those.
+No service mounts the Docker socket. The web UI mounts the music library
+read-only. Compose passes web login variables only to the web UI, Google
+credentials to the UI and watcher, and Navidrome credentials only to the
+downloader. All three share the config folder, so protect the host and its
+backups. Anyone with access to Docker can read a container's environment.
 
 ## Shared-file discipline
 

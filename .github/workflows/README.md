@@ -1,12 +1,12 @@
 # Workflows
 
-**`ci.yml`** — runs on every push and pull request. Four independent jobs:
-`python` lints (`ruff check`/`ruff format --check`) and tests
-(`pytest downloader/tests`, with coverage) the downloader *without* gamdl
-installed, to prove it's only ever shelled out to, never imported; `webui`
-type-checks, lints, and builds the Next.js app; `shellcheck` checks
-`scripts/*.sh` as POSIX sh; `docker` build-only smoke-tests both images for
-`linux/amd64`. Superseded runs on the same ref are cancelled automatically.
+**`ci.yml`** runs on pushes to `main`, `v*` tags and pull requests.
+
+- Python 3.14 checks formatting, lint and tests with coverage, without gamdl installed.
+- Node.js 26 checks formatting, types, tests and the production build.
+- ShellCheck checks both entrypoints. `scripts/check-privacy.py` checks Git
+  ignores, Docker build contexts and Compose environments with sample data.
+- Docker builds and runs both images for `linux/amd64`, including the TypeScript watcher.
 
 **`release.yml`** — runs on a `v*` tag push or manual dispatch. Builds and
 publishes both images for `linux/amd64,linux/arm64` to

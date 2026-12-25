@@ -95,7 +95,7 @@ jobs:
         run: npm test --if-present
 
   shellcheck:
-    name: shellcheck
+    name: Shell and privacy checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -107,6 +107,9 @@ jobs:
       # valid POSIX sh.
       - name: shellcheck scripts/*.sh webui/*.sh
         run: shellcheck --shell=sh --severity=style scripts/*.sh webui/*.sh
+
+      - name: Check private files and Compose environment with sample data
+        run: python3 scripts/check-privacy.py
 
   docker:
     name: Docker build (${{ matrix.image }}, smoke test)

@@ -1,31 +1,17 @@
-node_modules
-.github
-.git
-.gitignore
-README.md
-LICENSE
-*.md
-webui/node_modules
-webui/.next
-
-# Python downloader package — the root Dockerfile COPYs
-# downloader/pyproject.toml and downloader/gamdl_sync explicitly, so those two
-# must NOT be excluded here. Everything else under downloader/ is dev-only.
-downloader/.venv
-downloader/tests
-downloader/.pytest_cache
-downloader/.ruff_cache
-downloader/*.egg-info
-**/__pycache__
-
-# Local sandbox / CI test artifacts — never part of the shipped image
-Dockerfile.citest
-.ccr-ca.crt
-
-# Secrets and live state must never enter a build context — the image is built
-# with `context: .`, so anything here is uploaded to the daemon and can end up
-# in a layer or a build cache.
-.env
-.env.*
-!.env.example
-config/
+# Only the downloader's source, package metadata and entrypoint enter the build.
+**
+!downloader/pyproject.toml
+!downloader/gamdl_sync/*.py
+!scripts/entrypoint.sh
+# Keep private files out even when their names look like source code.
+**/.env*
+**/secrets/**
+**/credentials.json*
+**/apple-auth.json*
+**/.session-key*
+**/cookies.txt*
+**/*_cookies.txt*
+**/.gamdl/**
+**/.memory/**
+**/downloads/**
+**/music/**

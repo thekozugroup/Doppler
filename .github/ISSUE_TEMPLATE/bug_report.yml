@@ -24,7 +24,8 @@ body:
       label: Relevant log output
       description: >
         Paste from `/config/logs/downloader.log`, or the web UI's log view.
-        Redact cookies, tokens, and playlist URLs you don't want public.
+        Remove credentials, account details, host paths and private playlist URLs.
+        Never share .env, account files or the output of docker compose config.
       render: shell
 
   - type: input
@@ -51,7 +52,7 @@ body:
     id: settings
     attributes:
       label: Relevant settings.json (redacted)
-      description: Only the fields that seem relevant — no need to paste cookies.
+      description: Include only the fields you need. Replace private paths with examples.
       render: json
 
   - type: textarea
