@@ -15,6 +15,7 @@
 - **Trial installation.** [Try one playlist](docs/MIGRATION.md#try-one-playlist)
   in a separate local installation before upgrading an existing library.
   The browser and command line show the trial's own sign-in command.
+  The trial can compare two runs for changes in track order and media files.
 - **Retrying downloads.** The app tells you when to check again after signing
   in. Settings explains which playlist and rule changes an agent can make.
 - **Phones.** Short status labels keep the appearance control inside the

@@ -31,11 +31,15 @@ cd Doppler-test
    in **Settings**. Leave **Re-download existing files** off.
 3. In **Playlists → Add playlist**, paste one small Apple Music playlist
    you have permission to download. Select **Download**. Check **Activity**.
-4. Compare the entries in `trial/downloads/playlists/` with the playlist,
-   including its order and any repeats. Record the audio files' modification
-   times. Select **Check downloads now**. Confirm the same entries, no
-   duplicate audio files and unchanged audio modification times.
-5. End the trial from the test folder.
+4. After the first download completes, compare the entries in
+   `trial/downloads/playlists/` with the original playlist, including its
+   order and any repeats. Run `./scripts/trial.sh snapshot`.
+5. Select **Check downloads now**. Wait for the check to complete and run
+   `./scripts/trial.sh verify`. It checks that the order, file list, sizes
+   and modification times stayed the same. The snapshot stores only two
+   hashes in `trial/config/.trial-check.json`. Neither command reads audio
+   or prints filenames.
+6. End the trial from the test folder.
 
 ```sh
 ./scripts/trial.sh exec gamdl-downloader doppler logout
