@@ -361,3 +361,13 @@ def test_title_falls_back_to_the_slug():
         resolve_playlist_title("https://music.apple.com/us/playlist/my-mix/pl.u-AAAAAA111111")
         == "my mix"
     )
+
+
+def test_safe_mode_keeps_compatibility_separators_in_one_filename():
+    from gamdl_sync.naming import UNSAFE_MAP
+
+    assert sanitize_filename("Dance/Pop", safe=True) == "Dance_Pop"
+    assert sanitize_filename("../Party／Mix", safe=True) == ".._Party_Mix"
+    for symbol in UNSAFE_MAP:
+        assert sanitize_filename(f"abc{symbol}xyz", safe=True) == "abc_xyz"
+        assert sanitize_filename(f"abc{UNSAFE_MAP[symbol]}xyz", safe=True) == "abc_xyz"

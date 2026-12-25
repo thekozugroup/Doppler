@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from collections.abc import Set
 from urllib.parse import unquote, urlparse
 
 __all__ = [
@@ -46,6 +47,7 @@ UNSAFE_MAP = {
 }
 
 _UNSAFE_TABLE = str.maketrans(UNSAFE_MAP)
+_UNSAFE_ASCII = str.maketrans(dict.fromkeys(UNSAFE_MAP, "_"))
 
 # ASCII control characters plus DEL. Never representable in a filename.
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -98,6 +100,8 @@ def sanitize_filename(
         # ("café" -> "cafe") instead of vanishing entirely ("caf").
         name = unicodedata.normalize("NFKD", name)
         name = name.encode("ascii", "ignore").decode("ascii")
+        # NFKD restores fullwidth separators. Keep "../Mix" in one filename.
+        name = name.translate(_UNSAFE_ASCII)
 
     name = _WHITESPACE_RE.sub(" ", name).strip()
     name = _TRAILING_JUNK_RE.sub("", name)
@@ -289,18 +293,25 @@ def resolve_playlist_name(
     return sanitize_filename(playlist_slug_from_url(url), fallback, safe=safe), "slug"
 
 
-def uniquify(name: str, url: str, seen: set[str]) -> str:
-    """Disambiguate names that collide case-insensitively.
+def uniquify(
+    name: str, url: str, seen: set[str], *, reserved: Set[str] = frozenset(), previous: str = ""
+) -> str:
+    """Claim one case-insensitive name, even when short IDs collide.
 
-    macOS APFS, Windows NTFS and exFAT all treat ``Jams`` and ``jams`` as the same
-    file, so without this the second playlist silently overwrites the first.
-    ``seen`` is mutated with the lowercased result and must be seeded from the
-    names already on disk, not just from this cycle, or the suffix would flap
-    between runs.
+    A suffix can reuse the playlist's own file but must leave other files
+    and all names already claimed in this plan alone.
     """
     lowered = name.casefold()
     if lowered in seen:
-        name = f"{name} ({playlist_short_id(url)})"
-        lowered = name.casefold()
+        base = name
+        short = playlist_short_id(url)
+        serial = 1
+        while True:
+            suffix = short if serial == 1 else f"{short}-{serial}"
+            name = f"{base} ({suffix})"
+            lowered = name.casefold()
+            if lowered not in seen and (lowered not in reserved or lowered == previous.casefold()):
+                break
+            serial += 1
     seen.add(lowered)
     return name

@@ -25,6 +25,8 @@
   Playlist checks avoid a second path lookup for each relative entry.
 - **Playlists.** Existing tracks and deliberate repeats keep their order.
   An interrupted or incomplete run keeps the last published playlist.
+- **Playlist names.** Playlists with identical names and matching short IDs
+  get distinct files. The ASCII naming option keeps slashes out of filenames.
 - **Parallel downloads.** The previous concurrency setting now controls tracks
   within one playlist. Playlists run one at a time to share the Apple session.
 - **Artwork.** The cover size applies to saved and embedded artwork. Older
