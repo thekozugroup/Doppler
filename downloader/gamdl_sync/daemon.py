@@ -39,6 +39,7 @@ from .control import CANCEL, RELOAD, SYNC_NOW, ControlChannel
 from .gamdl_output import RunReport
 from .gamdl_runner import GamdlCapabilities, GamdlResult, build_args, probe_capabilities, run_gamdl
 from .m3u import read_entries, repair_playlist
+from .media_index import index_library
 from .migrations import run_migrations
 from .naming import (
     resolve_playlist_name,
@@ -302,6 +303,13 @@ class Daemon:
             # Only the kind: the text can hold the address, with its sign-in.
             log.warning("the Navidrome rescan failed: %s", type(exc).__name__)
 
+    def _pause_downloads(self, urls: list[str], reason: str) -> None:
+        # Keep the last good filenames, counts and download dates.
+        log.error("%s", reason)
+        for url in urls:
+            self.status.mark_finished(url, "failed", error=reason)
+            self._unfinished.discard(url)
+
     def _run_cycle(
         self, settings: Settings, configured: list[str], targets: list[str] | None = None
     ) -> None:
@@ -319,6 +327,15 @@ class Daemon:
         m3u_dir = Path(settings.playlist_m3u_dir)
         for folder in (m3u_dir, Path(settings.output_location), Path(settings.temp_path)):
             folder.mkdir(parents=True, exist_ok=True)
+
+        if targets and self.caps.usable:
+            self._beat("indexing")
+            if not index_library(
+                self.paths.config_dir, Path(settings.output_location), self.stop_event
+            ):
+                if not self.stop_event.is_set():
+                    self._pause_downloads(targets, INDEX_FAILED)
+                return
 
         # Clean up only our scratch files. Never remove an entire folder that
         # could also contain music, even if a user chose the same name.
@@ -953,6 +970,10 @@ def _is_one_of(path: Path, others: Iterable[Path]) -> bool:
 
 _ERROR_LINE = re.compile(r"Error: ")
 
+INDEX_FAILED = (
+    "Doppler could not index the existing music. Check the music and config folder permissions "
+    "and available disk space. Downloads will wait to avoid duplicate files."
+)
 UNUSABLE_GAMDL = (
     "The installed gamdl cannot be used with this version. Turn on Update gamdl automatically "
     "in Settings, or rebuild the downloader image."

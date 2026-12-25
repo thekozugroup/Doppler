@@ -46,6 +46,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     for name in ("Rock", "Jazz", "Folk"):
         (playlists / f"{name}.m3u8").write_text(f"#EXTM3U\n#PLAYLIST:{name}\n", encoding="utf-8")
 
+    monkeypatch.setattr("gamdl_sync.daemon.index_library", lambda *_: True)
     daemon = Daemon(Paths(config_dir=config))
     settings = Settings(
         output_location=str(music),
@@ -169,3 +170,13 @@ def test_scoped_cycle_resolves_names_against_the_full_set(env):
 
     assert scoped_name == full_name
     assert scoped_name != "Mix"
+
+
+def test_scan_failure_leaves_all_published_files_alone(env, monkeypatch):
+    daemon, settings, playlists, synced = env
+    before = {p: p.read_bytes() for p in playlists.iterdir()}
+    monkeypatch.setattr("gamdl_sync.daemon.index_library", lambda *_: False)
+    daemon._run_cycle(settings, [ROCK])
+    assert not synced
+    assert {p: p.read_bytes() for p in playlists.iterdir()} == before
+    assert "could not index" in daemon.status.read()[ROCK]["lastError"]

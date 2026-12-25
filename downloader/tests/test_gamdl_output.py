@@ -22,10 +22,12 @@ def parse(text):
 @pytest.mark.parametrize("name", sorted(p.stem for p in OUTPUT.glob("*.txt")))
 def test_cli_output(name):
     report = parse((OUTPUT / f"{name}.txt").read_text())
-    assert report.complete == (name in {"ok", "indexed", "unindexed", "parallel", "not_offered"})
+    assert report.complete == (
+        name in {"ok", "legacy", "indexed", "unindexed", "parallel", "not_offered"}
+    )
     assert report.needs_login == (name in {"401", "expired", "not_signed_in"})
     assert report.unavailable == (2 if name == "not_offered" else 0)
-    if name in {"indexed", "unindexed"}:
+    if name in {"legacy", "indexed", "unindexed"}:
         assert report.summary.skipped == report.discovered == 4
     elif name == "source":
         assert report.discovered == 2 and report.errors

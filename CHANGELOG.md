@@ -6,6 +6,8 @@
 
 - **Downloads.** Doppler uses gamdl 5.x. The downloader reads its new exit
   codes and progress reports. Account errors and signed links stay out of Activity.
+- **Library upgrade.** A one-time scan finds files tagged with Apple track
+  IDs even when their names have changed. It leaves older databases in place.
 - **Playlists.** Existing tracks and deliberate repeats keep their order.
   An interrupted or incomplete run keeps the last published playlist.
 - **Parallel downloads.** The previous concurrency setting now controls tracks

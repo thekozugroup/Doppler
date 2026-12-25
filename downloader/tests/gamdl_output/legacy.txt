@@ -1,0 +1,8 @@
+Gamdl 5.0
+
+✓ Authenticated
+↷ Song 2: skipped → /sample/music/legacy-2.m4a
+↷ Song 1: skipped → /sample/music/legacy-1.m4a
+↷ Song 3: skipped → /sample/music/legacy-3.m4a
+↷ Song 2: skipped → /sample/music/legacy-2.m4a
+Finished: 0 downloaded, 0 overwritten, 4 skipped, 0 failed, 0 finalization failures (4 discovered)

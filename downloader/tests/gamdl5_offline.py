@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import struct
 import sys
 import tempfile
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -17,6 +19,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from gamdl_sync import daemon
 from gamdl_sync.config import Settings
 from gamdl_sync.gamdl_runner import GamdlCapabilities, GamdlResult, build_args
+from gamdl_sync.media_index import index_library
 
 URL = "https://music.apple.com/us/playlist/example/pl.123"
 FILES = [f"Artist/Album/{n:02} Song {n}.m4a" for n in range(1, 6)]
@@ -24,6 +27,7 @@ SCENARIOS = {
     "ok": 0,
     "parallel": 0,
     "indexed": 0,
+    "legacy": 0,
     "unindexed": 0,
     "not_offered": 0,
     "empty": 1,
@@ -66,13 +70,29 @@ def exercise(case: str, root: Path, record: bool) -> None:
     music = root / "music"
     music.mkdir(exist_ok=True)
     playlist = music / "playlists" / "Sample.m3u8"
-    repeated = case in ("parallel", "indexed", "unindexed")
+    repeated = case in ("parallel", "indexed", "unindexed", "legacy")
     order = [1, 2, 3, 2] if repeated else [1, 2, 3, 4, 5]
     before = {}
     if case in ("indexed", "unindexed"):
         before = {path: path.stat().st_mtime_ns for path in music.rglob("*.m4a")}
         assert len(before) == 3
         playlist.unlink()  # Each pass must write all its entries from scratch.
+    if case == "legacy":
+        # Minimal MP4 metadata only. No audio, video or credentials. The old
+        # paths deliberately disagree with the current naming templates.
+        def atom(tag, data):
+            return struct.pack(">I4s", len(data) + 8, tag) + data
+
+        for n in range(1, 4):
+            item = atom(b"cnID", atom(b"data", struct.pack(">III", 21, 0, n)))
+            header = atom(b"mvhd", bytes(12) + struct.pack(">I", 1000) + bytes(84))
+            tags = atom(b"udta", atom(b"meta", bytes(4) + atom(b"ilst", item)))
+            path = music / f"legacy-{n}.m4a"
+            path.write_bytes(
+                atom(b"ftyp", b"M4A " + bytes(4) + b"M4A isom") + atom(b"moov", header + tags)
+            )
+            before[path] = path.stat().st_mtime_ns
+        assert index_library(root, music, threading.Event())
     api = SimpleNamespace(active_subscription=True, storefront="us")
     collection = SimpleNamespace(
         get_metadata=AsyncMock(
@@ -207,7 +227,8 @@ def exercise(case: str, root: Path, record: bool) -> None:
         entries = [
             line for line in playlist.read_text().splitlines() if line and not line.startswith("#")
         ]
-        assert entries == ["../" + FILES[i - 1] for i in order], (case, entries)
+        files = [f"legacy-{n}.m4a" for n in range(1, 4)] if case == "legacy" else FILES
+        assert entries == ["../" + files[i - 1] for i in order], (case, entries)
         if before:
             assert "4 skipped" in output
             assert all(path.stat().st_mtime_ns == stamp for path, stamp in before.items())
@@ -227,8 +248,11 @@ if __name__ == "__main__":
     sys.addaudithook(deny_network)
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
+        executable_path = os.environ["PATH"]
         os.environ.clear()
-        os.environ.update(HOME=directory, NO_COLOR="1", TERM="dumb", COLUMNS="1024")
+        os.environ.update(
+            PATH=executable_path, HOME=directory, NO_COLOR="1", TERM="dumb", COLUMNS="1024"
+        )
         for case in SCENARIOS:
             folder = root / ("parallel" if case in {"indexed", "unindexed"} else case)
             folder.mkdir(exist_ok=True)

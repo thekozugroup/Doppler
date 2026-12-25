@@ -81,6 +81,7 @@ def tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         path.write_text(
             f"#!{sys.executable}\n{CRASH if crash else ''}"
             "import os, sys, time\n"
+            "if sys.argv[1:] == ['--no-config', 'database', 'scan', '--help']: print('--directory'); sys.exit()\n"
             "if sys.argv[1:] == ['--no-config', 'auth', '--help']: print('--apple-auth-path --sign-in-again --logout'); sys.exit()\n"
             "if sys.argv[1:] == ['--no-config', 'rip', '--help']:\n"
             f"    print({help_text!r}); sys.exit()\n"
@@ -215,7 +216,8 @@ def test_a_binary_that_only_complains_does_not_run(tmp_path: Path):
 
 
 @pytest.fixture
-def daemon(tmp_path: Path):
+def daemon(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(module, "index_library", lambda *_: True)
     config = tmp_path / "config"
     config.mkdir()
     (config / "playlists.txt").write_text(f"{ROCK}\n{JAZZ}\n", encoding="utf-8")
