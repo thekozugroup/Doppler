@@ -4,6 +4,13 @@
 
 ### Changed
 
+- **Network access.** The web UI and MCP default to localhost. Existing
+  `BIND_HOST` values still apply. Set up authentication before allowing remote access.
+- **Private files.** The build uses only the files each image needs. Compose
+  passes each service its own variables. The UI reads the music folder through
+  a read-only mount.
+- **Container updates.** Removed the optional Watchtower profile and Docker
+  socket mount. See [Upgrading](docs/MIGRATION.md) for the rebuild commands.
 - **Python.** The downloader now uses Python 3.14 and Mutagen 1.48.1 or later.
 - **Playlist files.** A failed file lookup stops the affected playlist from
   replacing a file or dropping a track. Moving files with the same name to

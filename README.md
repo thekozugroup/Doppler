@@ -63,10 +63,9 @@ To keep a playlist the same on Apple Music and YouTube Music, you need:
 3. **Playlists** → **Add playlist** → **Choose playlists**: choose one that exists on each service and which one to copy from.
 4. Look at the changes of the first check on the playlist's page and select **Apply**. Nothing is changed before that.
 
-> **Before you expose this.** The UI binds to every interface and has no login
-> unless you give it one. On anything reachable from outside your network, set
-> `WEBUI_AUTH_TOKEN` in `.env`, or put it behind a reverse proxy, or bind it to
-> Tailscale or loopback with `BIND_HOST`. See
+> **Network access.** By default the UI and MCP listen on localhost. Before
+> changing `BIND_HOST`, set `WEBUI_AUTH_TOKEN` and use HTTPS. Existing
+> installations keep their explicit `BIND_HOST`, including `0.0.0.0`. See
 > [Access without a sign-in](#access-without-a-sign-in) for which addresses
 > the UI answers to.
 
@@ -118,7 +117,7 @@ nothing. Change them under **Settings**. The other variables are read from
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `MUSIC_HOST_PATH` | `./downloads` | Host folder for the music library. |
-| `BIND_HOST` | `0.0.0.0` | Interface the UI listens on. Use `127.0.0.1` or a Tailscale IP to restrict it. |
+| `BIND_HOST` | `127.0.0.1` | Host interface for the UI and MCP. For remote access, set up authentication and HTTPS first. |
 | `WEBUI_PORT` | `3000` | Host port for the UI. |
 | `WEBUI_AUTH_TOKEN` | *(empty)* | Bearer token required on every request. Empty means no auth. |
 | `WEBUI_USERNAME` / `WEBUI_PASSWORD` | *(empty)* | HTTP basic auth, as an alternative or addition to the token. |
@@ -137,7 +136,7 @@ nothing. Change them under **Settings**. The other variables are read from
 | `AUTO_UPDATE_INTERVAL` | `86400` | Seconds between update checks. Minimum 300. |
 | `NAVIDROME_URL` / `NAVIDROME_USER` / `NAVIDROME_PASSWORD` | *(empty)* | Ask Navidrome to rescan after a cycle that changed a playlist file. |
 | `PUID` / `PGID` | *(empty)* | Run as this user so files are not owned by root. Empty keeps the old root behaviour. |
-| `TZ` | `UTC` | Timezone for log timestamps. `.env.example` sets `America/New_York`. |
+| `TZ` | `UTC` | Timezone for log timestamps. |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. The reason of a failed download is logged at every level. |
 | `GAMDL_VERSION` | *(empty)* | Build-time pin, from 3.8 up to 4. Empty means the newest 3.x at build. |
 | `NM3U8DLRE_VERSION` | `pinned` | Build-time: `pinned` (0.6.0), `latest`, a version number such as `0.5.1`, or `none` to build without it. |
@@ -387,8 +386,14 @@ written.
 
 ## Updating
 
+Rebuild the local images to update the application. The optional Watchtower
+profile has been removed. If you used it, stop and remove just that service
+before pulling with `docker compose --profile updates rm -sf auto-updater`.
+
 ```bash
-git pull && docker compose up -d --build
+git pull --ff-only
+docker compose build --pull
+docker compose up -d
 ```
 
 gamdl and N_m3u8DL-RE are kept current inside the running container, see

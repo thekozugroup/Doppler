@@ -1,78 +1,94 @@
-# Environment files
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+# Local environment, credentials and machine-specific overrides
+.env*
+*.env
+!/.env.example
+.envrc
+.npmrc
+.netrc
+.pypirc
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.crt
+*.wvd
+compose.override.y*ml
+docker-compose.override.y*ml
+secrets/
+credentials.json*
+.session-key*
+.gamdl/
+apple-auth.json*
+cookies.txt*
+*_cookies.txt*
+*.sqlite*
+*.db
+*.db-*
+.mcp.json
+.mcp/
+.memory/
+*.bak
+*.backup
+*.orig
 
-# Node modules
+# Live configuration, accounts, playlists, logs and locks are private.
+# Only these tracked examples belong in the repository.
+/config/*
+!/config/.gitkeep
+!/config/playlist-overrides.json.example
+!/config/playlists.txt.example
+!/config/settings.json.example
+downloads/
+/data/
+music/
+.gamdl-staging/
+*.m3u
+*.m3u8
+*.m4a
+*.m4v
+*.mp3
+*.mp4
+*.aac
+*.alac
+*.flac
+*.ogg
+*.opus
+*.wav
+*.lrc
+*.ttml
+*.srt
+
+# Node and Next.js
 node_modules/
-webui/node_modules/
-
-# Next.js build output
 webui/.next/
 webui/out/
 *.tsbuildinfo
 webui/.eslintrc.json
 
-# Downloaded files
-downloads/
+# Python and test output
+.venv/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+*.egg-info/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+Dockerfile.citest
 
-# Logs
+# Logs and editor files
 *.log
+*.log.*
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-
-# OS files
 .DS_Store
 Thumbs.db
-
-# IDE files
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
-
-# Docker volumes & sensitive config
-config/cookies.txt
-config/music.apple.com_cookies.txt
-config/playlist-name-cache.json
-config/playlist-status.json
-config/playlist-overrides.json
-# Live config — the .example files are the tracked seeds.
-config/settings.json
-config/playlists.txt
-!config/playlist-overrides.json.example
-music.apple.com_cookies.txt
-
-# Runtime data
-.memory/
-
-# Python downloader
-downloader/.venv
-downloader/.pytest_cache
-downloader/**/__pycache__
-downloader/.ruff_cache
-downloader/*.egg-info/
-downloader/**/*.egg-info/
-.coverage
-htmlcov/
-
-# Runtime state under /config — written by the daemon and the web UI, not
-# meant to be committed (see downloader/gamdl_sync/daemon.py:Paths)
-config/logs/
-config/control/
-config/bridge/
-config/.downloader-heartbeat
-config/.update-state.json
-config/.migrations.json
-config/webui.env
-
-# Local sandbox / CI test artifacts, not part of the shipped image build
-Dockerfile.citest
-.ccr-ca.crt
-
-# Advisory-lock sidecars from state.py's atomic-write protocol
-config/**/*.lock

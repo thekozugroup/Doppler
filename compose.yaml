@@ -18,6 +18,37 @@ x-logging: &logging
     max-size: "10m"
     max-file: "3"
 
+# Pass only the settings each service uses. Never load the whole .env file
+# into a container. Shared non-secret settings also keep the UI defaults in sync.
+x-runtime: &runtime
+  CONFIG_DIR: /config
+  PUID: ${PUID:-}
+  PGID: ${PGID:-}
+  TZ: ${TZ:-UTC}
+
+x-download-settings: &download-settings
+  OUTPUT_DIR: ${OUTPUT_LOCATION:-/data/music}
+  PLAYLIST_M3U_DIR: ${PLAYLIST_M3U_DIR:-/data/music/playlists}
+  FREQUENCY: ${FREQUENCY:-3600}
+  DOWNLOAD_MODE: ${DOWNLOAD_MODE:-nm3u8dlre}
+  AUTO_UPDATE: ${AUTO_UPDATE:-true}
+  AUTO_UPDATE_INTERVAL: ${AUTO_UPDATE_INTERVAL:-86400}
+  AUTO_UPDATE_GAMDL: ${AUTO_UPDATE_GAMDL:-true}
+  SAFE_FILENAMES: ${SAFE_FILENAMES:-false}
+  SONG_CODEC: ${SONG_CODEC:-}
+  LANGUAGE: ${LANGUAGE:-}
+  PRUNE_PLAYLIST_ENTRIES: ${PRUNE_PLAYLIST_ENTRIES:-}
+  CONCURRENCY: ${CONCURRENCY:-}
+  DOWNLOAD_LYRICS: ${DOWNLOAD_LYRICS:-}
+  LYRICS_FORMAT: ${LYRICS_FORMAT:-}
+  OVERWRITE: ${OVERWRITE:-}
+  OUTPUT_STRUCTURE: ${OUTPUT_STRUCTURE:-}
+
+x-playlist-sync: &playlist-sync
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  YOUTUBE_DAILY_QUOTA: ${YOUTUBE_DAILY_QUOTA:-}
+
 services:
   webui:
     build:
@@ -26,28 +57,23 @@ services:
     container_name: gamdl-webui
     restart: unless-stopped
     ports:
-      # Defaults to every interface. Set BIND_HOST in .env to a Tailscale or
-      # loopback address to keep it off the open network — there is no
-      # authentication unless you set WEBUI_AUTH_TOKEN.
-      - "${BIND_HOST:-0.0.0.0}:${WEBUI_PORT:-3000}:3000"
+      # Set authentication before allowing other hosts to reach the UI or MCP.
+      - "${BIND_HOST:-127.0.0.1}:${WEBUI_PORT:-3000}:3000"
     volumes:
       - ./config:/config
-      - ${MUSIC_HOST_PATH:-./downloads}:/data/music
+      - ${MUSIC_HOST_PATH:-./downloads}:/data/music:ro
       # No docker socket. "Sync now" is a file in ./config/control that the
       # downloader watches, and logs are read from ./config/logs — mounting the
       # socket would have given this container root on the host.
     environment:
-      - NODE_ENV=production
-      - CONFIG_DIR=/config
-      - TZ=${TZ:-UTC}
-      - WEBUI_AUTH_TOKEN=${WEBUI_AUTH_TOKEN:-}
-      - WEBUI_USERNAME=${WEBUI_USERNAME:-}
-      - WEBUI_PASSWORD=${WEBUI_PASSWORD:-}
-      - WEBUI_ALLOWED_HOSTS=${WEBUI_ALLOWED_HOSTS:-}
-      - WEBUI_TRUST_PROXY=${WEBUI_TRUST_PROXY:-}
-    env_file:
-      - path: .env
-        required: false
+      <<: [*runtime, *download-settings, *playlist-sync]
+      NODE_ENV: production
+      WEBUI_AUTH_TOKEN: ${WEBUI_AUTH_TOKEN:-}
+      WEBUI_USERNAME: ${WEBUI_USERNAME:-}
+      WEBUI_PASSWORD: ${WEBUI_PASSWORD:-}
+      WEBUI_ALLOWED_HOSTS: ${WEBUI_ALLOWED_HOSTS:-}
+      WEBUI_TRUST_PROXY: ${WEBUI_TRUST_PROXY:-}
+      WEBUI_BASE_URL: ${WEBUI_BASE_URL:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
@@ -67,12 +93,7 @@ services:
     volumes:
       - ./config:/config
     environment:
-      - CONFIG_DIR=/config
-      - PUID=${PUID:-}
-      - PGID=${PGID:-}
-    env_file:
-      - path: .env
-        required: false
+      <<: [*runtime, *playlist-sync]
     # The web image's HTTP healthcheck is inappropriate for a background worker.
     healthcheck:
       disable: true
@@ -102,23 +123,15 @@ services:
       # storage quota.
       - gamdl-temp:/data/temp
     environment:
-      - CONFIG_DIR=/config
-      - OUTPUT_DIR=${OUTPUT_LOCATION:-/data/music}
-      - PLAYLIST_M3U_DIR=${PLAYLIST_M3U_DIR:-/data/music/playlists}
-      - TEMP_PATH=/data/temp
-      - FREQUENCY=${FREQUENCY:-3600}
-      - DOWNLOAD_MODE=${DOWNLOAD_MODE:-nm3u8dlre}
-      - AUTO_UPDATE=${AUTO_UPDATE:-true}
-      - AUTO_UPDATE_INTERVAL=${AUTO_UPDATE_INTERVAL:-86400}
-      - AUTO_UPDATE_GAMDL=${AUTO_UPDATE_GAMDL:-true}
-      - SAFE_FILENAMES=${SAFE_FILENAMES:-false}
-      - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - PUID=${PUID:-}
-      - PGID=${PGID:-}
-      - TZ=${TZ:-UTC}
-    env_file:
-      - path: .env
-        required: false
+      <<: [*runtime, *download-settings]
+      TEMP_PATH: /data/temp
+      COOKIES_PATH: ${COOKIES_PATH:-/config/cookies.txt}
+      NM3U8DLRE_PATH: ${NM3U8DLRE_PATH:-/usr/local/bin/N_m3u8DL-RE}
+      FFMPEG_PATH: ${FFMPEG_PATH:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      NAVIDROME_URL: ${NAVIDROME_URL:-}
+      NAVIDROME_USER: ${NAVIDROME_USER:-}
+      NAVIDROME_PASSWORD: ${NAVIDROME_PASSWORD:-}
     # The daemon finishes the track it is on, writes its state and exits. Without
     # the grace period Docker would SIGKILL it mid-write after 10 seconds.
     stop_grace_period: 30s
@@ -131,22 +144,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
-    logging: *logging
-
-  # Optional, and only of use with images from a registry:
-  #   docker compose --profile updates up -d
-  # The images above are built on this machine, and Watchtower finds no newer
-  # version of those. Update them with: git pull && docker compose up -d --build
-  # The downloader updates gamdl and N_m3u8DL-RE by itself.
-  auto-updater:
-    image: containrrr/watchtower:latest
-    container_name: gamdl-watchtower
-    restart: unless-stopped
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    command: --interval 21600 --cleanup gamdl-downloader gamdl-webui gamdl-playlist-sync
-    profiles:
-      - updates
     logging: *logging
 
 volumes:

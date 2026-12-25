@@ -1,0 +1,140 @@
+"""Check Git, Compose and Docker boundaries with synthetic data only."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PRIVATE = (
+    ".env",
+    ".env.production",
+    ".env.local",
+    "test.env",
+    ".npmrc",
+    "apple-auth.json",
+    "cookies.txt",
+    "AuthKey_example.p8",
+    ".session-key",
+    "credentials.json",
+    "downloads/song.m4a",
+    "webui/downloads/song.m4a",
+    "library/Artist/track.m4a",
+    "library/Artist/track.lrc",
+    "downloader/gamdl_sync/.env.py",
+    "webui/app/.env.local.ts",
+    "webui/lib/secrets/private.ts",
+    "config/bridge/ai.json",
+    "config/mcp.json",
+    "config/playlist-status.json",
+    "config/apple-auth.json.lock",
+    "config/apple-auth.json",
+    "config/playlists.txt",
+    "config/settings.json",
+    "config/logs/downloader.log",
+    "compose.override.yaml",
+)
+
+
+def check_git() -> None:
+    names = [
+        *PRIVATE,
+        "webui/.env.staging",
+        "webui/.npmrc",
+        "webui/public/apple-auth.json",
+    ]
+    ignored = subprocess.check_output(
+        ["git", "check-ignore", "--no-index", *names], cwd=ROOT, text=True
+    ).splitlines()
+    assert set(ignored) == set(names), f"Git could track {set(names) - set(ignored)}"
+    tracked = subprocess.check_output(
+        ["git", "ls-files", "-ci", "--exclude-standard"], cwd=ROOT, text=True
+    )
+    assert not tracked, f"Ignored paths are already tracked: {tracked}"
+
+
+def check_build_context(tmp: Path, directory: str, source: str) -> None:
+    # COPY the filtered context of a disposable checkout. Do not send the
+    # developer's actual .env or config to Docker, even if a rule is broken.
+    context = tmp / "context"
+    context.mkdir(parents=True)
+    shutil.copyfile(ROOT / directory / ".dockerignore", context / ".dockerignore")
+    for name in (
+        *PRIVATE,
+        "public/credentials.json",
+        "app/.env",
+        "app/.env.local.ts",
+        "lib/secrets/private.ts",
+        "lib/credentials.json.ts",
+        "lib/apple-auth.json",
+        source,
+    ):
+        path = context / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("sample", encoding="utf-8")
+    result = tmp / "result"
+    subprocess.run(
+        [
+            "docker",
+            "build",
+            "-f",
+            "-",
+            "--output",
+            f"type=local,dest={result}",
+            str(context),
+        ],
+        input="FROM scratch\nCOPY . /\n",
+        text=True,
+        check=True,
+    )
+    copied = {str(p.relative_to(result)) for p in result.rglob("*") if p.is_file()}
+    assert copied == {source}, f"Unexpected build context for {directory}: {copied}"
+
+
+def check_compose(tmp: Path) -> None:
+    shutil.copyfile(ROOT / "compose.yaml", tmp / "compose.yaml")
+    allowed = {
+        "GOOGLE_CLIENT_SECRET": {"webui", "playlist-sync"},
+        "NAVIDROME_PASSWORD": {"gamdl-downloader"},
+        "WEBUI_AUTH_TOKEN": {"webui"},
+        "WEBUI_PASSWORD": {"webui"},
+        "UNRELATED_SECRET": set(),
+    }
+    (tmp / ".env").write_text(
+        "".join(f"{key}=sample-{key}\n" for key in allowed), encoding="utf-8"
+    )
+    # Never print resolved configuration, even on failure.
+    config = subprocess.check_output(
+        ["docker", "compose", "-f", "compose.yaml", "config", "--format", "json"],
+        cwd=tmp,
+        env={
+            k: v
+            for k, v in os.environ.items()
+            if k in {"HOME", "PATH", "DOCKER_HOST", "DOCKER_CONFIG"}
+        },
+    )
+    services = json.loads(config)["services"]
+    for key, expected in allowed.items():
+        recipients = {
+            name
+            for name, service in services.items()
+            if f"sample-{key}" in json.dumps(service)
+        }
+        assert recipients == expected, f"Unexpected services for {key}: {recipients}"
+    assert services["webui"]["ports"][0]["host_ip"] == "127.0.0.1"
+    assert b"docker.sock" not in config
+
+
+if __name__ == "__main__":
+    check_git()
+    with tempfile.TemporaryDirectory() as directory:
+        tmp = Path(directory)
+        check_compose(tmp)
+        for folder, source in (
+            (".", "downloader/pyproject.toml"),
+            ("webui", "app/page.tsx"),
+        ):
+            check_build_context(tmp / folder, folder, source)
+    print("Private file and environment checks passed.")

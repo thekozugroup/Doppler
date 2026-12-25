@@ -1,19 +1,34 @@
-# Upgrading from v1
+# Upgrading
+
+Back up `.env`, `config/` and the library privately. Keep the same volume
+paths. If you started Watchtower with the old `updates` profile, run
+`docker compose --profile updates rm -sf auto-updater` before updating.
+Watchtower is archived and cannot update locally built images.
 
 ```bash
-git pull && docker compose up -d --build
+git pull --ff-only
+docker compose build --pull
+docker compose up -d
 ```
 
-That is the whole procedure. Everything below is what happens automatically, and
-what to expect afterwards — read it if something looks different, not before you
-upgrade.
+The UI and MCP now bind to `127.0.0.1` when `BIND_HOST` is unset. Existing
+explicit values still apply. For access from another machine, set up HTTPS
+and authentication, then set `BIND_HOST` to the interface you need.
 
-## What carries over untouched
+Compose passes only the variables each service uses. If you added custom
+variables, pass them to the relevant service in a private `compose.override.yaml`.
+Keep credentials out of commits, issues, screenshots and logs. The output
+of `docker compose config` can include credentials. Use `docker compose config
+--quiet` to check the file.
+
+## Upgrading from v1
+
+### What carries over untouched
 
 Your music library, your playlist list, your settings, your cookies, and the
 container and volume names. `config/` keeps the same filenames it always had.
 
-## What the first start does for you
+### What the first start does for you
 
 Four migrations run once, each recorded in `config/.migrations.json` so they
 never run twice:
