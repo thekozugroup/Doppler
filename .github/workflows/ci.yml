@@ -147,14 +147,10 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ matrix.image }}" = "gamdl-downloader" ]; then
-            docker run --rm "${{ matrix.image }}:ci" gamdl-sync check-gamdl
-            docker run --rm "${{ matrix.image }}:ci" ffmpeg -version | head -1
-            docker run --rm "${{ matrix.image }}:ci" N_m3u8DL-RE --version
-            # doctor exits non-zero without cookies, which is correct — we only
-            # care that the daemon's own code paths import and run.
-            docker run --rm "${{ matrix.image }}:ci" \
-              python -m gamdl_sync --config-dir /config show-config > /dev/null
-            echo "downloader image starts and its tools run"
+            docker run --rm --network none gamdl-downloader:ci doppler check-gamdl
+            docker run --rm --network none gamdl-downloader:ci python -m pip check
+            docker run --rm --network none gamdl-downloader:ci doppler show-config > /dev/null
+            docker run --rm --network none -i gamdl-downloader:ci python - < downloader/tests/gamdl5_offline.py
           else
             # Run the same TypeScript entry point as the playlist-sync service.
             worker="$(docker run -d --network none "${{ matrix.image }}:ci" node lib/bridge/worker.ts)"

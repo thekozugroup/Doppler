@@ -1,19 +1,7 @@
 name: gamdl Watch
 
-# gamdl's own releases are what actually keeps this stack downloading — Apple
-# changes its web player often enough that a stale version quietly stops
-# working.
-#
-# Images already take the newest release this project can use at build time
-# (GAMDL_VERSION defaults to empty), and running containers update themselves. So
-# this workflow changes nothing: it is an early-warning system. It builds the
-# image against each new release and checks that gamdl still has the options a
-# download needs, so that a human hears about a break here rather than from a
-# user whose downloads stopped.
-#
-# gamdl 4 and later cannot be used (see the Dockerfile). They are named in the
-# issue, not built.
-
+# Test stable gamdl 5.x releases against the downloader and offline accounts.
+# Record each result on the existing "gamdl update watch" issue.
 on:
   schedule:
     - cron: "0 6 * * 1" # Monday 06:00 UTC
@@ -42,7 +30,7 @@ jobs:
         id: pypi
         run: |
           curl -fsSL --retry 3 --retry-delay 2 https://pypi.org/pypi/gamdl/json -o gamdl.json
-          # "latest" is the newest release from 3.8 up to 4, "newest" of all.
+          # Keep this range aligned with GAMDL_REQUIREMENT.
           python3 - >> "$GITHUB_OUTPUT" <<'EOF'
           import json, re
 
@@ -55,7 +43,9 @@ jobs:
               and files
               and not all(file["yanked"] for file in files)
           )
-          usable = [version for version in versions if (3, 8) <= version < (4,)]
+          usable = [version for version in versions if (5,) <= version < (6,)]
+          if not usable:
+              raise SystemExit("No stable gamdl 5.x release is available")
           print("latest=" + ".".join(map(str, usable[-1])))
           print("newest=" + ".".join(map(str, versions[-1])))
           EOF
@@ -107,11 +97,13 @@ jobs:
           cache-from: type=gha,scope=gamdl-watch
           cache-to: type=gha,mode=max,scope=gamdl-watch
 
-      - name: Confirm gamdl has the options a download needs
+      - name: Check the CLI and exercise playlist upgrades offline
         id: run
         if: steps.build.outcome == 'success'
         continue-on-error: true
-        run: docker run --rm gamdl-downloader:gamdl-watch gamdl-sync check-gamdl
+        run: |
+          docker run --rm --network none gamdl-downloader:gamdl-watch doppler check-gamdl
+          docker run --rm --network none -i gamdl-downloader:gamdl-watch python - < downloader/tests/gamdl5_offline.py
 
       - name: Summarize
         id: summary
@@ -147,24 +139,20 @@ jobs:
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
 
             const smokeLine = SMOKE_RESULT === "success"
-              ? `The downloader image built with \`GAMDL_VERSION=${LATEST}\`, and gamdl has every option a download needs (smoke test passed).`
+              ? `The downloader image built with \`GAMDL_VERSION=${LATEST}\`, and the offline CLI and playlist checks passed.`
               : `The downloader image smoke test **failed** with \`GAMDL_VERSION=${LATEST}\` — see the [workflow run](${runUrl}) before adopting it.`;
 
             const body = [
-              "A newer `gamdl` release that this project can use is available on PyPI.",
+              "The latest stable gamdl 5.x release on PyPI has changed.",
               "",
-              `- Newest from 3.8 up to 4: \`${LATEST}\``,
-              `- Newest of all: \`${NEWEST}\` (from 4 on gamdl has another command line and cannot be used yet)`,
+              `- Latest 5.x: \`${LATEST}\``,
+              `- Latest stable release: \`${NEWEST}\``,
               `- Previously recorded in this repo: \`${RECORDED || "(none)"}\``,
               `- ${smokeLine}`,
               "",
-              "No action is needed to adopt it: images build against the newest gamdl " +
-              "3.x and running containers update themselves. If the smoke test above FAILED, " +
-              "pin the last good version with `GAMDL_VERSION` in `.env` and turn off " +
-              "**Update gamdl automatically** in Settings until it is sorted out.",
-              "",
-              "Close this issue once you have looked — the next check opens a new one when " +
-              "another release ships.",
+              "New builds use the latest 5.x release. Running containers check for updates " +
+              "when **Update gamdl automatically** is on. If a check failed, set `GAMDL_VERSION` " +
+              "in `.env` to a working 5.x release and turn off automatic updates before rebuilding.",
               "",
               `_Checked ${new Date().toISOString()} by [gamdl-watch](${runUrl})._`,
             ].join("\n");

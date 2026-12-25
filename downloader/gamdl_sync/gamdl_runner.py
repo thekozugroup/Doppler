@@ -451,10 +451,6 @@ def gamdl_version(executable: str = "gamdl", timeout: float = 60.0) -> str:
     return match.group(1) if match else ""
 
 
-def find_binary(name: str, fallback: str = "") -> str:
-    return shutil.which(name) or fallback or name
-
-
 def ensure_directories(*paths: Path | str) -> None:
     for path in paths:
         try:

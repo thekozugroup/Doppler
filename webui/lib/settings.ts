@@ -16,7 +16,6 @@ export const MIN_FREQUENCY = 60
 export const MIN_UPDATE_INTERVAL = 300
 
 export const LYRICS_FORMATS = ['lrc', 'srt', 'ttml'] as const
-export const DOWNLOAD_MODES = ['nm3u8dlre', 'ytdlp'] as const
 export const COVER_FORMATS = ['jpg', 'png', 'raw'] as const
 export const SONG_CODECS = ['aac-legacy', 'aac', 'aac-he', 'alac', 'atmos'] as const
 
@@ -45,7 +44,6 @@ export interface SettingsV2 {
   multiDiscFileTemplate: string
   noAlbumFileTemplate: string
   songCodec: string
-  downloadMode: string
   language: string
   truncate: number | null
   overwrite: boolean
@@ -75,7 +73,6 @@ export function defaultSettings(): SettingsV2 {
     multiDiscFileTemplate: '{disc}-{track:02d} {title}',
     noAlbumFileTemplate: '{title}',
     songCodec: 'aac-legacy',
-    downloadMode: 'nm3u8dlre',
     language: 'en-US',
     truncate: null,
     overwrite: false,
@@ -167,10 +164,7 @@ function templatesFromOutputStructure(structure: string): Partial<SettingsV2> {
 
 /** Defaults with the environment overlaid — the base every layer above builds on.
  *
- * config.py reads TEMP_PATH, NM3U8DLRE_PATH and FFMPEG_PATH too,
- * but its `to_json()` has no key for any of them: they are daemon-only paths
- * that never appear in settings.json. Carrying them here would invent keys the
- * daemon neither writes nor reads back.
+ * TEMP_PATH is private to the downloader.
  */
 export function envSettings(env: NodeJS.ProcessEnv = process.env): SettingsV2 {
   const out = defaultSettings()
@@ -196,10 +190,6 @@ export function envSettings(env: NodeJS.ProcessEnv = process.env): SettingsV2 {
 
   const language = get('LANGUAGE')
   if (language !== undefined) out.language = language.trim()
-
-  const downloadMode = get('DOWNLOAD_MODE')
-  if (downloadMode !== undefined)
-    out.downloadMode = asChoice(downloadMode, DOWNLOAD_MODES, out.downloadMode)
 
   const songCodec = get('SONG_CODEC')
   if (songCodec !== undefined) out.songCodec = asChoice(songCodec, SONG_CODECS, out.songCodec)
@@ -270,8 +260,6 @@ export function normalizeSettings(input: unknown): SettingsV2 {
     if (has(key)) (out[key] as string) = String(data[key]).trim()
   }
 
-  if (has('downloadMode'))
-    out.downloadMode = asChoice(data.downloadMode, DOWNLOAD_MODES, out.downloadMode)
   if (has('coverFormat'))
     out.coverFormat = asChoice(data.coverFormat, COVER_FORMATS, out.coverFormat)
   if (has('lyricsFormat'))

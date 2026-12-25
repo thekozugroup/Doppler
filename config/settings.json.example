@@ -10,7 +10,6 @@
   "multiDiscFileTemplate": "{disc}-{track:02d} {title}",
   "noAlbumFileTemplate": "{title}",
   "songCodec": "aac-legacy",
-  "downloadMode": "nm3u8dlre",
   "language": "en-US",
   "truncate": null,
   "overwrite": false,

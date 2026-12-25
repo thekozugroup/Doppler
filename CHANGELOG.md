@@ -31,10 +31,11 @@
 - **Node.js.** The web UI and playlist sync now run on Node.js 26 LTS.
 - **Web UI.** Updated Next.js to 16.5.3 and the controls for dialogs, menus,
   lists, switches, tabs and tooltips. The layout and themes stay the same.
-- **The downloader image can be built again.** The address of the
-  N_m3u8DL-RE release it fetches did not exist (404), so every new build
-  failed. It is now 0.6.0. `NM3U8DLRE_VERSION` with a version number, which
-  could not work either, finds that release.
+- **Downloader image.** gamdl 5 handles downloads and muxing. Removed
+  N_m3u8DL-RE, FFmpeg and the Download engine setting. Old settings still load.
+- **Automatic updates.** One switch controls gamdl 5.x updates. Doppler
+  checks each release in a separate environment and keeps the previous version
+  if the new one fails. The release watch now tests 5.x playlist upgrades offline.
 - **Large playlists.** Checks and decisions on them are much faster. A check
   of 2,000 tracks with 1,000 of them missing on the other service compared
   titles for about 12 seconds, during which the web UI did not answer. It

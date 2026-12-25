@@ -17,7 +17,6 @@ const ENV_VARS = [
   'OUTPUT_DIR',
   'OUTPUT_LOCATION',
   'PLAYLIST_M3U_DIR',
-  'DOWNLOAD_MODE',
   'SONG_CODEC',
   'LANGUAGE',
   'SAFE_FILENAMES',
@@ -130,12 +129,22 @@ test('playlistM3uDir follows outputLocation unless set apart', () => {
   )
 })
 
+test('older settings keep other choices and ignore the retired downloadMode key', () => {
+  const settings = normalizeSettings({
+    downloadMode: 'legacy',
+    frequency: 240,
+    autoUpdateGamdl: false,
+  })
+  assert.equal(settings.frequency, 240)
+  assert.equal(settings.autoUpdateGamdl, false)
+  assert.equal('downloadMode' in settings, false)
+})
+
 test('hostile input: junk types fall back instead of crashing', () => {
   const settings = normalizeSettings({
     frequency: 'soon',
     concurrency: ['not', 'a', 'number'],
     coverSize: { evil: true },
-    downloadMode: 'curl | sh',
     lyricsFormat: 42,
     overwrite: 'yes',
     downloadLyrics: 'off',
@@ -144,7 +153,6 @@ test('hostile input: junk types fall back instead of crashing', () => {
   assert.equal(settings.frequency, 3600)
   assert.equal(settings.concurrency, 1)
   assert.equal(settings.coverSize, 1200)
-  assert.equal(settings.downloadMode, 'nm3u8dlre')
   assert.equal(settings.lyricsFormat, 'lrc')
   assert.equal(settings.overwrite, true)
   assert.equal(settings.downloadLyrics, false)
@@ -197,7 +205,6 @@ test('env layer: a set variable overrides the default', async () => {
       FREQUENCY: '7200',
       PLAYLIST_M3U_DIR: '/mnt/lists/',
       SONG_CODEC: 'alac',
-      DOWNLOAD_MODE: 'ytdlp',
       LANGUAGE: 'de-DE',
       DOWNLOAD_LYRICS: 'false',
       OVERWRITE: '1',
@@ -208,7 +215,6 @@ test('env layer: a set variable overrides the default', async () => {
       assert.equal(settings.frequency, 7200)
       assert.equal(settings.playlistM3uDir, '/mnt/lists')
       assert.equal(settings.songCodec, 'alac')
-      assert.equal(settings.downloadMode, 'ytdlp')
       assert.equal(settings.language, 'de-DE')
       assert.equal(settings.downloadLyrics, false)
       assert.equal(settings.overwrite, true)
@@ -254,7 +260,6 @@ test('env layer: values are coerced and clamped like config.py clamps them', asy
       CONCURRENCY: '999',
       AUTO_UPDATE_INTERVAL: '1',
       SONG_CODEC: 'wav',
-      DOWNLOAD_MODE: 'curl | sh',
       LYRICS_FORMAT: 'txt',
       SAFE_FILENAMES: 'yes',
       PRUNE_PLAYLIST_ENTRIES: 'off',
@@ -266,7 +271,6 @@ test('env layer: values are coerced and clamped like config.py clamps them', asy
       assert.equal(settings.concurrency, 8)
       assert.equal(settings.autoUpdateInterval, 300)
       assert.equal(settings.songCodec, 'aac-legacy')
-      assert.equal(settings.downloadMode, 'nm3u8dlre')
       assert.equal(settings.lyricsFormat, 'lrc')
       assert.equal(settings.safeFilenames, true)
       assert.equal(settings.prunePlaylistEntries, false)

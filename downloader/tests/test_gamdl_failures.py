@@ -18,7 +18,6 @@ import threading
 import time
 import tomllib
 import urllib.error
-import zlib
 from pathlib import Path
 
 import pytest
@@ -52,7 +51,7 @@ from gamdl_sync.gamdl_runner import (
 from gamdl_sync.m3u import read_entries, repair_playlist
 from gamdl_sync.playlists import load_playlist_urls, write_playlist_urls
 from gamdl_sync.state import StatusStore
-from gamdl_sync.updater import UpdateOutcome, Updater, _binary_runs
+from gamdl_sync.updater import UpdateOutcome, Updater
 
 ROOT = Path(__file__).resolve().parents[2]
 ROCK = "https://music.apple.com/us/playlist/rock/pl.u-AAAAAA111111"
@@ -75,14 +74,21 @@ def tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
 
     def install(
-        body: str, *, help_text: str = GOOD_HELP, version: str = "5.0.1", crash: bool = False
+        body: str,
+        *,
+        help_text: str = GOOD_HELP,
+        version: str = "5.0.1",
+        crash: bool = False,
+        destination: Path | None = None,
+        auth_help: str = "--apple-auth-path --sign-in-again --logout",
+        scan_help: str = "--directory",
     ) -> None:
-        path = folder / "gamdl"
+        path = destination or folder / "gamdl"
         path.write_text(
             f"#!{sys.executable}\n{CRASH if crash else ''}"
             "import os, sys, time\n"
-            "if sys.argv[1:] == ['--no-config', 'database', 'scan', '--help']: print('--directory'); sys.exit()\n"
-            "if sys.argv[1:] == ['--no-config', 'auth', '--help']: print('--apple-auth-path --sign-in-again --logout'); sys.exit()\n"
+            f"if sys.argv[1:] == ['--no-config', 'database', 'scan', '--help']: print({scan_help!r}); sys.exit()\n"
+            f"if sys.argv[1:] == ['--no-config', 'auth', '--help']: print({auth_help!r}); sys.exit()\n"
             "if sys.argv[1:] == ['--no-config', 'rip', '--help']:\n"
             f"    print({help_text!r}); sys.exit()\n"
             "if sys.argv[1:] == ['--version']:\n"
@@ -151,68 +157,121 @@ def test_no_gamdl_at_all(monkeypatch, tmp_path: Path):
 
 @pytest.fixture
 def update(tool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Run an update in which pip installs what each call is given."""
-    calls: list[tuple[str, ...]] = []
+    """Make pip place a CLI stand-in in a fresh environment, like the container."""
+    root = tmp_path / "updates"
+    root.mkdir()
+    command = tmp_path / "bin" / "gamdl"
+    base = command.rename(command.with_name("gamdl-base"))
+    (root / "gamdl").symlink_to(base)
+    command.symlink_to(root / "gamdl")
+    calls = []
+    subject = Updater(root=root, state_path=tmp_path / "update.json")
 
-    def run(upgrade, rollback=lambda: 0) -> UpdateOutcome:
-        def pip(_self, *args: str, timeout: int = 240):
+    def run(*, release="5.0.1", failure=None, **options):
+        def pip(*args, target=None):
             calls.append(args)
-            code = (upgrade if args[0] == "--upgrade" else rollback)()
-            return subprocess.CompletedProcess(args, code or 0, "", "")
+            if target is None:
+                return json.dumps(
+                    {"install": [{"metadata": {"name": "gamdl", "version": release}}]}
+                )
+            if args[0] == "install":
+                tool("", destination=target / "bin" / "gamdl", **options)
+                if failure:
+                    raise failure
+            return ""
 
-        monkeypatch.setattr(Updater, "_pip", pip)
-        monkeypatch.setattr(Updater, "_venv_writable", lambda _self: True)
-        subject = Updater(nm3u8dlre_path=tmp_path / "re", state_path=tmp_path / "update.json")
-        return subject.run(update_gamdl=True, update_nm3u8dlre=False)
+        monkeypatch.setattr(subject, "_pip", pip)
+        return subject.run()
 
-    run.calls = calls
+    run.calls, run.subject = calls, subject
     return run
 
 
 def test_a_good_update_is_kept(tool, update):
     tool("", version="5.0")
-    outcome = update(lambda: tool("", version="5.0.1"))
+    outcome = update()
     assert (outcome.gamdl_before, outcome.gamdl_after) == ("5.0", "5.0.1")
     assert outcome.gamdl_changed
     assert not outcome.gamdl_rolled_back
-    assert update.calls == [("--upgrade", GAMDL_REQUIREMENT)]
+    assert GAMDL_REQUIREMENT in update.calls[0]
+    assert update.calls[1] == ("install", GAMDL_REQUIREMENT, "gamdl==5.0.1")
+    assert update.calls[2] == ("check",)
+    assert gamdl_version() == "5.0.1"
+    assert not update.subject.due("5.0.1")
+    assert not update().gamdl_changed
+    assert len(update.calls) == 4
+    assert update(release="5.1", version="5.1").gamdl_changed
+    assert len(list(update.subject.root.glob("release-*"))) == 1
+    assert gamdl_version() == "5.1"
 
 
 @pytest.mark.parametrize(
-    "bad",
+    "options",
     [
-        lambda tool: tool("", help_text="  --version", version="6.0.0"),
-        lambda tool: tool("", crash=True),
+        {"help_text": "  --version"},
+        {"crash": True},
+        {"version": "6.0"},
+        {"auth_help": "--apple-auth-path"},
+        {"scan_help": "--other"},
     ],
-    ids=["without the options", "crashing"],
 )
-def test_a_bad_update_is_rolled_back(tool, update, bad):
+def test_a_bad_update_leaves_the_working_installation_intact(tool, update, options):
     tool("", version="5.0")
-    outcome = update(lambda: bad(tool), lambda: tool("", version="5.0"))
+    before = update.subject.active.resolve()
+    outcome = update(**options)
     assert outcome.gamdl_rolled_back
-    assert outcome.gamdl_after == "5.0"
-    assert update.calls[1] == ("gamdl==5.0", "--force-reinstall")
-    assert "cannot be used" in outcome.errors[0]
+    assert outcome.gamdl_after == gamdl_version() == "5.0"
+    assert update.subject.active.resolve() == before
+    assert "failed its checks" in outcome.errors[0]
+    assert not list(update.subject.root.glob("release-*"))
 
 
-def test_a_failed_rollback_is_said(tool, update):
+def test_a_failed_activation_restores_the_previous_link(tool, update, monkeypatch):
     tool("", version="5.0")
+    activate = update.subject._activate
 
-    def never():
-        raise subprocess.TimeoutExpired("pip", 1)
+    def broken(executable, stage):
+        activate(executable, stage)
+        if executable.parent.parent == stage:
+            executable.unlink()
 
-    outcome = update(lambda: tool("", help_text="  --version", version="6.0.0"), never)
+    monkeypatch.setattr(update.subject, "_activate", broken)
+    outcome = update()
+    assert outcome.gamdl_rolled_back
+    assert gamdl_version() == "5.0"
+    assert len(update.calls) == 3  # no network access for rollback
+
+
+def test_a_failed_rollback_is_reported(tool, update):
+    tool("", version="5.0", help_text="")
+    outcome = update(crash=True)
     assert not outcome.gamdl_rolled_back
     assert any("rollback failed" in error for error in outcome.errors)
 
 
-def test_a_binary_that_only_complains_does_not_run(tmp_path: Path):
-    binary = tmp_path / "re"
-    binary.write_text("#!/bin/sh\necho 'required file not found' >&2\nexit 127\n")
-    binary.chmod(0o755)
-    assert not _binary_runs(binary)
-    binary.write_text("#!/bin/sh\necho 0.2.1\n")
-    assert _binary_runs(binary)
+@pytest.mark.parametrize("release", ["6.0", "3.9.1", "5.1rc1", "5.0 --extra-index-url invalid"])
+def test_pip_report_cannot_select_an_unsupported_version(tool, update, release):
+    tool("", version="5.0")
+    assert update(release=release).errors
+    assert gamdl_version() == "5.0"
+    assert len(update.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        subprocess.TimeoutExpired("private-sentinel", 1),
+        subprocess.CalledProcessError(1, "private-sentinel"),
+        OSError("private-sentinel"),
+    ],
+)
+def test_an_interrupted_install_leaves_no_private_diagnostics(tool, update, failure, caplog):
+    tool("", version="5.0")
+    outcome = update(failure=failure)
+    assert outcome.errors and not update.subject.due()
+    assert "private-sentinel" not in caplog.text + update.subject.state_path.read_text()
+    assert gamdl_version() == "5.0"
+    assert not list(update.subject.root.glob("release-*"))
 
 
 @pytest.fixture
@@ -238,20 +297,20 @@ def test_a_gamdl_that_cannot_be_used_is_repaired_before_the_day_is_over(
     tool("", help_text="  --version", version="5.0")
     daemon.caps = probe_capabilities()
     daemon.paths.update_state.write_text(json.dumps({"lastRun": time.time()}))
-    patched: list[bool] = []
+    updates: list[bool] = []
 
-    def run(_self, *, update_gamdl: bool, update_nm3u8dlre: bool = True) -> UpdateOutcome:
+    def run(_self) -> UpdateOutcome:
+        updates.append(True)
         tool("", version="5.0.1")
         return UpdateOutcome(gamdl_before="5.0", gamdl_after="5.0.1")
 
     monkeypatch.setattr(updater.Updater, "run", run)
-    monkeypatch.setattr(module, "apply_compat_patches", lambda: patched.append(True))
     daemon._maybe_update(daemon.settings)
     assert daemon.caps.usable
-    assert patched == [True]
+    assert updates == [True]
     # Now the interval counts again.
     daemon._maybe_update(daemon.settings)
-    assert patched == [True]
+    assert updates == [True]
 
 
 def test_nothing_is_run_with_a_gamdl_that_cannot_be_used(daemon, tool, tmp_path: Path):
@@ -727,15 +786,15 @@ def test_tracks_apple_refuses_in_a_quality_name_the_setting(daemon, tool):
 
 def test_a_container_made_again_is_brought_up_to_date(tmp_path: Path):
     state = tmp_path / "state.json"
-    subject = Updater(nm3u8dlre_path=tmp_path / "n", state_path=state, interval=86400)
-    assert subject.due("3.8.0")
+    subject = Updater(state_path=state, interval=86400)
+    assert subject.due("5.0")
     state.write_text(json.dumps({"lastRun": time.time(), "gamdlVersion": "5.0.1"}))
     assert not subject.due("5.0.1")
     assert not subject.due()
-    assert subject.due("3.8.0")
+    assert subject.due("5.0")
     # A file of an older release does not name the version.
     state.write_text(json.dumps({"lastRun": time.time()}))
-    assert not subject.due("3.8.0")
+    assert not subject.due("5.0")
     state.write_text("[1]")
     assert subject.due("5.0.1")
 
@@ -786,7 +845,6 @@ def test_the_options_a_download_needs():
 def one_cycle(daemon, monkeypatch: pytest.MonkeyPatch) -> None:
     """`Daemon.run` until it waits for the next cycle."""
     monkeypatch.setattr(module, "load_settings", lambda _path: daemon.settings)
-    monkeypatch.setattr(module, "apply_compat_patches", lambda: None)
     monkeypatch.setattr(daemon, "install_signal_handlers", lambda: None)
     monkeypatch.setattr(daemon, "_sleep", lambda _seconds: daemon.stop_event.set())
     daemon.run()
@@ -848,7 +906,6 @@ def test_the_options_are_read_again_after_a_rollback_or_a_repair(
 
     monkeypatch.setattr(updater.Updater, "run", run)
     monkeypatch.setattr(updater.Updater, "due", lambda *_: True)
-    monkeypatch.setattr(module, "apply_compat_patches", lambda: None)
     before = daemon.caps
     daemon._maybe_update(daemon.settings)
     assert daemon.caps is not before
@@ -864,33 +921,9 @@ def test_an_update_that_raises_still_has_its_gamdl_read_again(daemon, tool, monk
         raise RuntimeError("no answer")
 
     monkeypatch.setattr(updater.Updater, "run", run)
-    monkeypatch.setattr(module, "apply_compat_patches", lambda: None)
     with pytest.raises(RuntimeError):
         daemon._maybe_update(daemon.settings)
     assert daemon.caps.usable
-
-
-@pytest.mark.parametrize(
-    "body", ["[]", "null", '{"assets": null}', '{"assets": [null, {"browser_download_url": null}]}']
-)
-def test_an_odd_answer_about_releases_is_no_update(tmp_path: Path, monkeypatch, body: str):
-    monkeypatch.setattr(
-        updater.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(body.encode())
-    )
-    subject = Updater(nm3u8dlre_path=tmp_path / "n", state_path=tmp_path / "state.json")
-    assert subject._latest_nm3u8dlre_url() == ""
-
-
-def test_an_answer_that_is_cut_off_is_no_update(tmp_path: Path, monkeypatch):
-    def cut(*_, **__):
-        raise http.client.IncompleteRead(b"{")
-
-    monkeypatch.setattr(updater.urllib.request, "urlopen", cut)
-    monkeypatch.setattr(Updater, "_update_gamdl", lambda _self, _outcome: None)
-    subject = Updater(nm3u8dlre_path=tmp_path / "n", state_path=tmp_path / "state.json")
-    subject.run(update_gamdl=True)
-    # Written, so the update is not made again at every cycle.
-    assert not subject.due()
 
 
 def test_songs_with_one_title_are_not_mixed_up(daemon, tool, library, tmp_path: Path):
@@ -1118,22 +1151,6 @@ def test_only_a_failed_playlist_has_a_time_of_failure(tmp_path: Path):
     store = StatusStore(tmp_path / "status.json")
     store.mark_finished(ROCK, "partial")
     assert "failedAt" not in store.read()[ROCK]
-
-
-@pytest.mark.parametrize(
-    "error", [EOFError("ended early"), zlib.error("bad data"), http.client.IncompleteRead(b"x")]
-)
-def test_a_cut_off_archive_is_an_update_that_failed(tmp_path: Path, monkeypatch, error):
-    def cut(*_args):
-        raise error
-
-    monkeypatch.setattr(updater, "_download", lambda *_: None)
-    monkeypatch.setattr(updater, "_safe_extract", cut)
-    monkeypatch.setattr(Updater, "_latest_nm3u8dlre_url", lambda _self: "https://example.test/x")
-    monkeypatch.setattr(Updater, "_update_gamdl", lambda _self, _outcome: None)
-    subject = Updater(nm3u8dlre_path=tmp_path / "n", state_path=tmp_path / "state.json")
-    assert "download failed" in subject.run(update_gamdl=True).errors[0]
-    assert not subject.due()
 
 
 def test_never_publish_an_empty_file_even_if_pruning_is_off(daemon, tool):
