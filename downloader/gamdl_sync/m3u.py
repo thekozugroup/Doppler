@@ -83,7 +83,9 @@ def _exists(path: Path) -> bool:
         raise
 
 
-def _resolve(raw_line: str, m3u_dir: Path, output_root: Path) -> tuple[Path, bool]:
+def _resolve(
+    raw_line: str, m3u_dir: Path, output_root: Path, *, library_only: bool = False
+) -> tuple[Path, bool]:
     """Resolve a playlist line to an absolute path, and say whether it exists.
 
     gamdl emits paths relative to the m3u's own directory. We fall back to the
@@ -96,6 +98,8 @@ def _resolve(raw_line: str, m3u_dir: Path, output_root: Path) -> tuple[Path, boo
     """
     candidate = Path(raw_line)
     if candidate.is_absolute():
+        if library_only:
+            candidate = candidate.resolve()
         return candidate, _exists(candidate)
     from_m3u = (m3u_dir / candidate).resolve(strict=False)
     if _exists(from_m3u):
@@ -202,8 +206,8 @@ def repair_playlist(
     for place, raw in enumerate(slots, 1):
         if not raw:
             continue
-        absolute, exists = _resolve(raw, resolve_base, output_root)
-        if library_root is not None and not absolute.resolve().is_relative_to(library_root):
+        absolute, exists = _resolve(raw, resolve_base, output_root, library_only=library_only)
+        if library_root is not None and not absolute.is_relative_to(library_root):
             raise PermissionError("A playlist entry points outside the music folder")
         if not exists:
             absent.add(place)
