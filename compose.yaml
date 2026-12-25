@@ -100,9 +100,13 @@ services:
       - ./config:/config
     environment:
       <<: [*runtime, *playlist-sync]
-    # The web image's HTTP healthcheck is inappropriate for a background worker.
+    # The watcher shares the web image but does not serve HTTP.
     healthcheck:
-      disable: true
+      test: ["CMD", "node", "-e", "const t = Number(require('node:fs').readFileSync('/config/.playlist-sync-heartbeat','utf8')); const age = Date.now()-t; process.exit(age>=0 && age<120000 ? 0 : 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
     logging: *logging
 
   gamdl-downloader:

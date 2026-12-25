@@ -161,6 +161,7 @@ jobs:
               sleep 1
             done
             docker logs "$worker" 2>&1 | grep -F 'Playlist sync watcher started'
+            docker exec "$worker" node -e "const t = Number(require('node:fs').readFileSync('/config/.playlist-sync-heartbeat','utf8')); if (!(Date.now()-t < 120000)) process.exit(1)"
             docker stop "$worker" > /dev/null
             test "$(docker wait "$worker")" = 0
             docker rm "$worker" > /dev/null
