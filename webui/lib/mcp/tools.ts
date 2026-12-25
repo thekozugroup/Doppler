@@ -65,7 +65,7 @@ import type { ToolDefinition, ToolResult } from './rpc.ts'
 import { checkArguments } from './validate.ts'
 
 export const INSTRUCTIONS = [
-  'Gamdl downloads Apple Music playlists and keeps playlists the same on Apple Music and YouTube Music.',
+  'Doppler downloads Apple Music playlists and syncs playlists between Apple Music and YouTube Music.',
   'Start with get_status: it lists everything that is wrong or waiting, and says for each item whether you can act on it or only the person can.',
   'You may check, search and retry on your own: check_sync, check_downloads, find_replacements, search_recordings, search_service and read_log change nothing on the music services. Searching YouTube Music uses a small daily allowance (get_status shows it), so search there only for tracks that need it.',
   'The person’s library rules (get_rules) say which recordings are allowed. When a recording is flagged, look for one that follows the rules and propose it; the person approves.',

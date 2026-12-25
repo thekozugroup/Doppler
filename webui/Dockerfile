@@ -21,9 +21,9 @@ RUN npm run build
 
 FROM node:26-alpine AS runner
 
-LABEL org.opencontainers.image.title="gamdl-webui" \
-      org.opencontainers.image.description="Web interface for the gamdl playlist downloader" \
-      org.opencontainers.image.source="https://github.com/thekozugroup/Gamdldocker" \
+LABEL org.opencontainers.image.title="Doppler web UI" \
+      org.opencontainers.image.description="Apple Music and YouTube Music playlist sync and downloads" \
+      org.opencontainers.image.source="https://github.com/thekozugroup/Doppler" \
       org.opencontainers.image.licenses="MIT"
 
 WORKDIR /app

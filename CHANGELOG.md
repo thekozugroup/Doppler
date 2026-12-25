@@ -4,6 +4,9 @@
 
 ### Changed
 
+- **Doppler.** The project has a new name and a wave logo. The web app,
+  browser tab, sign-in window and MCP server show Doppler. The Compose
+  project, services, image names and storage locations stay the same.
 - **Apple Music sign-in.** Sign in again for downloads. Settings and MCP show
   when a new sign-in is needed. Playlist sync keeps its separate connections.
   A legacy cookie file stays in place and is no longer used.

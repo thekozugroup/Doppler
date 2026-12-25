@@ -24,7 +24,7 @@ async function wholeFile() {
   return new NextResponse(`${redactLog(log)}\n`, {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="gamdl-downloader.log"',
+      'Content-Disposition': 'attachment; filename="doppler-downloader.log"',
       'Cache-Control': 'no-store',
     },
   })

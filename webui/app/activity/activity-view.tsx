@@ -294,7 +294,7 @@ export function ActivityPage() {
             </Button>
           ) : (
             <Button asChild variant="secondary" size="field" className="flex-1 sm:flex-none">
-              <a href="/api/logs?file=1" download="gamdl-downloader.log">
+              <a href="/api/logs?file=1" download="doppler-downloader.log">
                 <Download />
                 Download log
               </a>

@@ -181,7 +181,7 @@ test('basic auth: malformed input is a 401, never a crash', async () => {
 test('the 401 asks for credentials in UTF-8 when basic auth is configured', async () => {
   await withAuth({ WEBUI_USERNAME: 'admin', WEBUI_PASSWORD: 'hunter2' }, async () => {
     const response = await middleware(requestFor('http://ui/'))
-    assert.equal(response.headers['WWW-Authenticate'], 'Basic realm="gamdl", charset="UTF-8"')
+    assert.equal(response.headers['WWW-Authenticate'], 'Basic realm="Doppler", charset="UTF-8"')
   })
 
   // A token-only deployment must not trigger a browser password prompt.

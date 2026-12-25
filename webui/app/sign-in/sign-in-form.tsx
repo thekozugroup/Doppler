@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 
+import { Wordmark } from '@/components/wordmark'
 import { Button } from '@/components/ui/button'
 import { describedBy, Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -50,9 +51,7 @@ export function SignInForm({ next, ended }: { next: string; ended: boolean }) {
   return (
     <form noValidate onSubmit={submit} className="flex w-full max-w-sm flex-col gap-6">
       <div>
-        <p className="wordmark" translate="no">
-          Gamdl
-        </p>
+        <Wordmark />
         <h1 className="page-title mt-6">Sign in</h1>
       </div>
 

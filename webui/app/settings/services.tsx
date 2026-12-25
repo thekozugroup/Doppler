@@ -83,7 +83,7 @@ function SignOutRow() {
   }
   return (
     <>
-      <Row name="This browser" tone="status-ok" state="Signed in to Gamdl">
+      <Row name="This browser" tone="status-ok" state="Signed in to Doppler">
         <Button variant="ghost" size="sm" pending={pending} onClick={() => void signOut()}>
           {pending ? 'Signing out…' : 'Sign out'}
         </Button>
