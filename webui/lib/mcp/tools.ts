@@ -54,9 +54,9 @@ import { readSettings } from '../settings.ts'
 import {
   buildPlaylistViews,
   heartbeatAlive,
-  readCookieStatus,
+  readDownloadAccount,
   readHeartbeat,
-  type CookieStatus,
+  type DownloadAccount,
 } from '../store.ts'
 import { readMcpConfig } from './config.ts'
 import { checkError, emptiedNote, findIssues, forAgent, reviewSummary } from './issues.ts'
@@ -157,12 +157,13 @@ const STATUS_OUT = obj(
         apple_music_downloads: part(
           {
             how: STRING,
+            state: STRING,
             present: BOOLEAN,
             expired: BOOLEAN,
             expires: OR_NULL('string'),
             days_left: OR_NULL('integer'),
           },
-          ['how', 'present', 'expired', 'expires', 'days_left'],
+          ['how', 'state', 'present', 'expired', 'expires', 'days_left'],
         ),
         apple_music_sync: part({ how: STRING, connected: BOOLEAN }, ['how', 'connected']),
         youtube_music_sync: part({ how: STRING, connected: BOOLEAN }, ['how', 'connected']),
@@ -411,7 +412,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'get_status',
     title: 'System status',
     description:
-      'Whether the downloader is running, whether each sign-in is valid and when it expires (`days_left`: rounded down, and null when the sign-in has expired or gives no date), which sync is being checked now (`check_running_for`, a pair_id), and every issue: failed downloads, failed checks, expired sign-ins, and playlists with tracks waiting for a decision. Each issue says who can act on it (`agent` or `user`) and what to do next.',
+      'Downloader health, sign-ins, current sync (check_running_for), pending decisions and errors. Each issue names who can act and what to do. Only the owner can renew a sign-in.',
     inputSchema: obj({}),
     outputSchema: STATUS_OUT,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -475,7 +476,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'check_downloads',
     title: 'Check downloads now',
     description:
-      'Asks the downloader to check one downloaded playlist (by url), or all of them. Use it to retry a failed download. The answer says when the downloader is not running; the request is then left for it. It also says when the Apple Music sign-in for downloads is missing or expired: nothing downloads without it.',
+      'Request one download check by url or check all. Reports an offline downloader or a required Apple sign-in.',
     inputSchema: obj({
       url: {
         type: 'string',
@@ -715,9 +716,13 @@ const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 
 /** Added to what check_downloads answers when no download can succeed. */
 export const NO_DOWNLOAD_SIGN_IN =
-  'The Apple Music sign-in for downloads is missing or expired, so nothing will download until the person uploads a new cookies.txt under Settings, Apple Music sign-in.'
-const signInNote = (cookies: CookieStatus) =>
-  !cookies.exists || cookies.expired ? ` ${NO_DOWNLOAD_SIGN_IN}` : ''
+  'Apple Music downloads need a new sign-in. Ask the person to open Settings and sign in again. Never ask for a password or code.'
+const signInNote = (account: DownloadAccount) => {
+  if (account === 'signed-in') return ''
+  if (account === 'unavailable')
+    return ' Ask the person to check the config folder owner and permissions. Doppler cannot access the Apple Music session.'
+  return ` ${account === 'expired' ? 'The Apple Music session expired. ' : ''}${NO_DOWNLOAD_SIGN_IN}`
+}
 
 const track = (item?: Track) =>
   item && {
@@ -931,10 +936,10 @@ export function listStatus(entry: Entry, downloaderOffline: boolean): string {
 
 async function overview() {
   const settings = await readSettings()
-  const [playlists, beat, cookies, state, credentials, ai, checking] = await Promise.all([
+  const [playlists, beat, downloadAccount, state, credentials, ai, checking] = await Promise.all([
     buildPlaylistViews(settings.playlistM3uDir),
     readHeartbeat(),
-    readCookieStatus(),
+    readDownloadAccount(),
     readStateSettled(),
     readCredentials(),
     readAi(),
@@ -948,7 +953,7 @@ async function overview() {
     settings,
     playlists,
     beat,
-    cookies,
+    downloadAccount,
     state,
     checking,
     connections,
@@ -1060,7 +1065,7 @@ export async function callTool(
         const issues = findIssues({
           playlists: o.playlists,
           downloaderAlive: o.alive,
-          cookies: o.cookies,
+          downloadAccount: o.downloadAccount,
           pairs: o.state.pairs,
           plans: o.state.plans,
           connections: o.connections,
@@ -1077,12 +1082,13 @@ export async function callTool(
           },
           sign_ins: {
             apple_music_downloads: {
-              how: 'cookies.txt exported from a browser, uploaded under Settings',
-              present: o.cookies.exists,
-              expired: o.cookies.expired,
-              expires: o.cookies.soonestExpiry,
-              // Whole days, rounded down. An expired sign-in has none left.
-              days_left: o.cookies.expired ? null : o.cookies.daysUntilExpiry,
+              how: 'Apple Account sign-in under Settings, Apple Music sign-in for downloads',
+              state: o.downloadAccount,
+              present: o.downloadAccount === 'signed-in' || o.downloadAccount === 'expired',
+              expired: o.downloadAccount === 'expired',
+              // Retain these fields for clients. The session has no public expiry date.
+              expires: null,
+              days_left: null,
             },
             apple_music_sync: { how: 'MusicKit authorization', connected: o.connections.apple },
             youtube_music_sync: { how: 'Google sign-in (OAuth)', connected: o.connections.youtube },
@@ -1201,16 +1207,16 @@ export async function callTool(
             (o.alive
               ? `The downloader was asked to check “${known.name}” now. Call get_status in a minute.`
               : `The request for “${known.name}” was left for the downloader, which is not running.`) +
-              signInNote(o.cookies),
+              signInNote(o.downloadAccount),
           )
         }
-        const [beat, cookies] = await Promise.all([readHeartbeat(), readCookieStatus()])
+        const [beat, downloadAccount] = await Promise.all([readHeartbeat(), readDownloadAccount()])
         await requestSync()
         return text(
           (heartbeatAlive(beat)
             ? 'The downloader was asked to check every playlist now. Call get_status in a minute.'
             : 'The request to check every playlist was left for the downloader, which is not running.') +
-            signInNote(cookies),
+            signInNote(downloadAccount),
         )
       }
       case 'find_replacements': {

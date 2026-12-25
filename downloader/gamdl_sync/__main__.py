@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .account import authenticate
 from .config import load_settings
 from .control import SYNC_NOW, ControlChannel
 from .daemon import Daemon, Paths
@@ -28,29 +29,35 @@ def become_daemon_user() -> None:
         return
     try:
         user, group = int(uid or 1000), int(gid or 1000)
+        if user < 0 or group < 0:
+            raise ValueError("IDs cannot be negative")
         os.setgroups([group])
         os.setgid(group)
         os.setuid(user)
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, OverflowError) as exc:
         print(f"could not run as PUID {uid or 1000}, PGID {gid or 1000}: {exc}", file=sys.stderr)
-        return
+        raise SystemExit(1) from exc
     # Root's home is not readable by this user.
     os.environ["HOME"] = "/"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="gamdl-sync",
+        prog="doppler",
         description="Keep Apple Music playlists mirrored to a local library.",
     )
     parser.add_argument(
-        "--config-dir", default="/config", help="directory holding settings and state"
+        "--config-dir",
+        default=os.environ.get("CONFIG_DIR", "/config"),
+        help="directory holding settings and state",
     )
     parser.add_argument("--log-level", default=None, help="DEBUG, INFO, WARNING or ERROR")
-    parser.add_argument("--version", action="version", version=f"gamdl-sync {__version__}")
+    parser.add_argument("--version", action="version", version=f"Doppler {__version__}")
 
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("run", help="run the sync daemon (default)")
+    sub.add_parser("auth", help="sign in to Apple Music for downloads")
+    sub.add_parser("logout", help="remove the local Apple Music download session")
     sub.add_parser("sync-now", help="ask a running daemon to start a cycle immediately")
     sub.add_parser("show-config", help="print the effective configuration and exit")
     sub.add_parser(
@@ -65,6 +72,9 @@ def main(argv: list[str] | None = None) -> int:
     paths = Paths(config_dir=Path(args.config_dir))
     if args.command not in (None, "run"):
         become_daemon_user()
+
+    if args.command in ("auth", "logout"):
+        return authenticate(paths.config_dir, logout=args.command == "logout")
 
     if args.command == "check-gamdl":
         # For the image build and the workflows: a gamdl that runs is not enough.

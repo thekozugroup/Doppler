@@ -4,16 +4,15 @@
  * The client's whole view of the server.
  *
  * Everything goes through `request` here, so a failure always has a message
- * the caller can show. Playlists, settings and the cookie state are the
+ * the caller can show. Playlists, settings and the download sign-in are the
  * server's own types, imported as types only. The status snapshot is declared
  * here and the status route is checked against it. The small answers of the
  * other routes are written out at each call below.
  */
 import type { SettingsV2 } from '@/lib/settings'
-import type { CookieStatus, PlaylistView } from '@/lib/store'
+import type { DownloadAccount, PlaylistView } from '@/lib/store'
 
 export type Playlist = PlaylistView
-export type CookieState = CookieStatus
 export type Settings = SettingsV2
 
 export interface DownloaderState {
@@ -38,7 +37,7 @@ export interface StatusSnapshot {
   playlists: Playlist[]
   summary: StatusSummary
   downloader: DownloaderState
-  cookies: CookieState
+  downloadAccount: DownloadAccount
   settings: Pick<
     Settings,
     'frequency' | 'outputLocation' | 'playlistM3uDir' | 'songCodec' | 'downloadMode'
@@ -268,19 +267,6 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(urls?.length ? { urls } : {}),
     }),
-
-  cookies: () => request<CookieState>('/api/cookies'),
-
-  uploadCookies: (file: File) => {
-    const form = new FormData()
-    form.append('file', file)
-    return request<{ files: string[]; status: CookieState }>('/api/cookies', {
-      method: 'POST',
-      body: form,
-    })
-  },
-
-  deleteCookies: () => request<{ removed: string[] }>('/api/cookies', { method: 'DELETE' }),
 
   /** The last lines of the log, or the last of all its lines that contain a text. */
   logs: (lines: number, contains = '') =>

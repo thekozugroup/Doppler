@@ -4,6 +4,9 @@
 
 ### Changed
 
+- **Apple Music sign-in.** Sign in again for downloads. Settings and MCP show
+  when a new sign-in is needed. Playlist sync keeps its separate connections.
+  A legacy cookie file stays in place and is no longer used.
 - **Downloads.** Doppler uses gamdl 5.x. The downloader reads its new exit
   codes and progress reports. Account errors and signed links stay out of Activity.
 - **Library upgrade.** A one-time scan finds files tagged with Apple track

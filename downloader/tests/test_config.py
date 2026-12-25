@@ -30,7 +30,6 @@ def clean_env(monkeypatch: pytest.MonkeyPatch):
             "OUTPUT_LOCATION",
             "PLAYLIST_M3U_DIR",
             "TEMP_PATH",
-            "COOKIES_PATH",
             "NM3U8DLRE_PATH",
             "FFMPEG_PATH",
             "DOWNLOAD_MODE",

@@ -148,13 +148,13 @@ def _drop_dead_webui_env(paths: Paths) -> None:
         log.info("removed unused webui.env")
 
 
-def _secure_cookie_files(paths: Paths) -> None:
+def _secure_legacy_files(paths: Paths) -> None:
     """Tighten permissions on credential files written by older versions."""
     for name in ("cookies.txt", "music.apple.com_cookies.txt", "playlist-name-cache.json"):
         path = paths.config_dir / name
-        if path.is_file():
+        if not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1:
             try:
-                path.chmod(PRIVATE_FILE_MODE)
+                path.chmod(PRIVATE_FILE_MODE, follow_symlinks=False)
             except OSError as exc:
                 log.debug("could not chmod %s: %s", name, exc)
 
@@ -163,5 +163,5 @@ _MIGRATIONS: list[tuple[str, Callable[[Paths], None]]] = [
     ("2024.legacy-playlists-folder", _move_legacy_playlist_folder),
     ("2024.name-cache-dict-shape", _upgrade_name_cache),
     ("2024.remove-webui-env", _drop_dead_webui_env),
-    ("2024.secure-config-permissions", _secure_cookie_files),
+    ("2024.secure-config-permissions", _secure_legacy_files),
 ]

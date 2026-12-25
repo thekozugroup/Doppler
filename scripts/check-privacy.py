@@ -31,6 +31,10 @@ PRIVATE = (
     "config/playlist-status.json",
     "config/apple-auth.json.lock",
     "config/apple-auth.json",
+    "config/.gamdl/apple-auth.json",
+    "config/.gamdl/auth.yml",
+    "config/.gamdl/media-v5.sqlite3",
+    "config/.download-account.json",
     "config/playlists.txt",
     "config/settings.json",
     "config/logs/downloader.log",
@@ -124,6 +128,8 @@ def check_compose(tmp: Path) -> None:
         }
         assert recipients == expected, f"Unexpected services for {key}: {recipients}"
     assert services["webui"]["ports"][0]["host_ip"] == "127.0.0.1"
+    for name in ("webui","playlist-sync"):
+        assert any(item.startswith("/config/.gamdl:ro,") for item in services[name]["tmpfs"])
     assert b"docker.sock" not in config
 
 

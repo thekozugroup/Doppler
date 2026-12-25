@@ -23,8 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from gamdl_sync import account, navidrome, updater
 from gamdl_sync import daemon as module
-from gamdl_sync import navidrome, updater
 from gamdl_sync.__main__ import main
 from gamdl_sync.config import SONG_CODEC_PRIORITIES, Settings
 from gamdl_sync.daemon import (
@@ -221,6 +221,8 @@ def daemon(tmp_path: Path, monkeypatch):
     config = tmp_path / "config"
     config.mkdir()
     (config / "playlists.txt").write_text(f"{ROCK}\n{JAZZ}\n", encoding="utf-8")
+    (account.private_folder(config) / "apple-auth.json").write_text("synthetic")
+    account.set_state(config, "signed-in")
     subject = Daemon(Paths(config_dir=config))
     subject.settings = Settings(
         output_location=str(tmp_path / "music"),
@@ -1046,7 +1048,7 @@ def test_two_playlists_can_swap_names(daemon, tool, library):
     for url, name, path in ((ROCK, "Jazz", published), (JAZZ, "Rock", other)):
         daemon.names.set_name(url, name)
         daemon.status.mark_finished(url, "complete", playlist_file=str(path))
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(daemon.settings, [ROCK, JAZZ])
     assert (entries(published), entries(other)) == (songs[:1], songs)
 
@@ -1054,7 +1056,7 @@ def test_two_playlists_can_swap_names(daemon, tool, library):
 def test_a_file_in_the_way_of_a_rename_goes_to_the_trash(daemon, tool, renamed):
     songs, _, target = renamed
     target.write_text("#EXTM3U\n../kept by hand.m4a\n")
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(daemon.settings, [ROCK])
     assert entries(target) == songs
     assert entries(target.parent / ".trash" / target.name) == ["kept by hand.m4a"]
@@ -1064,7 +1066,7 @@ def test_a_new_playlist_folder_gets_the_published_playlists(daemon, tool, rename
     songs, published, _ = renamed
     folder = tmp_path / "elsewhere"
     settings = dataclasses.replace(daemon.settings, playlist_m3u_dir=str(folder))
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(settings, [ROCK])
     assert read_entries(folder / "Rock 2.m3u8") == [f"../music/{song}" for song in songs]
     # What is in the old folder is not touched.
@@ -1247,7 +1249,7 @@ def test_a_name_too_long_for_the_disk_is_a_track_that_is_not_there(daemon, tool,
     songs, published, target = renamed
     with published.open("a", encoding="utf-8") as file:
         file.write(f"../{'x' * 300}.m4a\n")
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(daemon.settings, [ROCK])
     assert entries(target)[:5] == songs
 
@@ -1303,7 +1305,7 @@ def test_a_swap_leaves_nothing_in_the_trash(daemon, tool, library, jazz):
     daemon.status.mark_finished(ROCK, "complete", playlist_file=str(published))
     daemon.names.set_name(ROCK, "Jazz")
     daemon.names.set_name(JAZZ, "Rock")
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(daemon.settings, [ROCK, JAZZ])
     assert (entries(published), entries(jazz)) == (songs[:1], songs)
     assert not (published.parent / ".trash").exists()
@@ -1324,7 +1326,7 @@ def test_a_playlist_that_kept_its_name_is_not_written_again(daemon, tool, librar
     daemon.names.set_name(ROCK, "Rock")
     daemon.status.mark_finished(ROCK, "complete", playlist_file=str(published))
     before = (published.stat().st_ino, published.stat().st_mtime_ns)
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(daemon.settings, [ROCK])
     assert (published.stat().st_ino, published.stat().st_mtime_ns) == before
 
@@ -1333,7 +1335,7 @@ def test_a_rename_keeps_the_line_of_a_track_that_is_not_there(daemon, tool, rena
     songs, _, target = renamed
     (tmp_path / "music" / songs[2]).unlink()
     settings = dataclasses.replace(daemon.settings, prune_playlist_entries=False)
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(settings, [ROCK])
     assert entries(target) == songs
 
@@ -1344,7 +1346,7 @@ def test_a_file_in_the_trash_is_not_written_over(daemon, tool, renamed):
     trash.mkdir()
     (trash / target.name).write_text("the first")
     target.write_text("the second")
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(daemon.settings, [ROCK])
     assert (trash / target.name).read_text() == "the first"
     assert sorted(path.read_text() for path in trash.iterdir()) == ["the first", "the second"]
@@ -1563,7 +1565,7 @@ def test_a_chain_of_names_stays_whole_when_its_end_is_held(
 def test_a_chain_of_names_moves_as_one(daemon, tool, three):
     songs, published, jazz, _ = three
     chain(daemon)
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(daemon.settings, [ROCK, JAZZ, POP])
     assert entries(published.with_name("New.m3u8")) == songs
     assert (entries(published), entries(jazz)) == (songs[:1], songs[1:3])
@@ -1581,7 +1583,7 @@ def test_a_swap_of_names_that_stops_halfway_goes_on_in_the_next_cycle(
     songs, published, jazz, _ = three
     daemon.names.set_name(ROCK, "Jazz")
     daemon.names.set_name(JAZZ, "Rock")
-    tool(replay("401"))
+    tool(replay("offline"))
     with monkeypatch.context() as patch:
         stop_halfway(patch)
         daemon._run_cycle(daemon.settings, order)
@@ -1615,7 +1617,7 @@ def test_the_only_copy_of_a_list_outlives_what_comes_after(
     songs, published, jazz, _ = three
     daemon.names.set_name(ROCK, "Jazz")
     daemon.names.set_name(JAZZ, "Rock")
-    tool(replay("401"))
+    tool(replay("offline"))
     with monkeypatch.context() as patch:
         stop_halfway(patch)
         daemon._run_cycle(daemon.settings, order)
@@ -1664,7 +1666,7 @@ def test_a_playlist_without_a_file_does_not_replace_one_that_was_held(
 def test_a_rename_writes_the_title_and_not_the_file_name(daemon, tool, renamed):
     _, published, _ = renamed
     daemon.names.set_name(ROCK, "Rock / Pop?")
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(daemon.settings, [ROCK])
     [target] = published.parent.glob("*.m3u8")
     assert "#PLAYLIST:Rock / Pop?" in target.read_text(encoding="utf-8")
@@ -1745,7 +1747,7 @@ def test_a_file_two_playlists_share_is_not_deleted_with_the_first(daemon, tool, 
     songs, published, target = renamed
     daemon.names.set_name(JAZZ, "Rock")
     daemon.status.mark_finished(JAZZ, "complete", playlist_file=str(published))
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(daemon.settings, [ROCK, JAZZ])
     assert (entries(target), entries(published)) == (songs, songs)
 
@@ -1754,7 +1756,7 @@ def test_a_folder_with_the_name_of_a_playlist_file_is_left_alone(daemon, tool, l
     _, published = library
     folder = published.with_name("mine.m3u8")
     folder.mkdir()
-    tool(replay("401"))
+    tool(replay("offline"))
     daemon._run_cycle(daemon.settings, [ROCK])
     assert folder.is_dir()
 

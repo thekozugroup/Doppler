@@ -21,6 +21,29 @@ Keep credentials out of commits, issues, screenshots and logs. The output
 of `docker compose config` can include credentials. Use `docker compose config
 --quiet` to check the file.
 
+## Sign in again after upgrading to gamdl 5
+
+Downloads need a new Apple Account sign-in. Until you sign in, Doppler
+leaves your music and playlist files in place. The separate Apple Music
+and YouTube Music playlist sync uses its own connections. Keep your old
+`cookies.txt` private. Doppler leaves it in place and no longer reads it.
+
+After rebuilding, run this in an interactive terminal on the Docker host.
+
+```bash
+docker compose exec gamdl-downloader doppler auth
+```
+
+The command runs `gamdl auth` as the downloader user (`PUID` and `PGID`).
+Enter your Apple Account email, password and verification code if prompted.
+Do not use `-T`, pass credentials on the command line or put them in
+`.env`. The session stays in `/config/.gamdl/apple-auth.json` with owner-only
+permissions. Protect backups of this directory like a password.
+
+Check the download account in **Settings**. Start with one small playlist
+and leave **Overwrite** off. Check the order and confirm existing files
+kept their modification times before resuming the full schedule.
+
 ## Upgrading from v1
 
 ### What carries over untouched

@@ -32,7 +32,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import navidrome
+from . import account, navidrome
+from .account import SIGN_IN_REQUIRED
 from .compat import apply_compat_patches
 from .config import Settings, load_settings, migrate_settings_file
 from .control import CANCEL, RELOAD, SYNC_NOW, ControlChannel
@@ -206,6 +207,18 @@ class Daemon:
         migrate_settings_file(self.paths.settings)
         apply_compat_patches()
 
+        try:
+            with account.exclusive(self.paths.config_dir):
+                state = account.refresh(self.paths.config_dir)
+                if state != "signed-in":
+                    log.warning(
+                        "%s", account.UNAVAILABLE if state == "unavailable" else SIGN_IN_REQUIRED
+                    )
+        except account.AccountBusyError:
+            log.info("%s", account.BUSY)
+        except OSError:
+            log.error("%s", account.UNAVAILABLE)
+
         self.caps = probe_capabilities()
         if not self.caps.usable:
             # Not a reason to end: the container would only start again, and the
@@ -219,7 +232,11 @@ class Daemon:
             self._beat("starting-cycle", force=True)
 
             try:
-                self._maybe_update(settings)
+                if settings.auto_update and settings.auto_update_gamdl:
+                    with account.exclusive(self.paths.config_dir):
+                        self._maybe_update(settings)
+            except account.AccountBusyError:
+                log.info("%s", account.BUSY)
             except Exception as exc:
                 log.warning("update check failed: %s", exc)
 
@@ -305,12 +322,36 @@ class Daemon:
 
     def _pause_downloads(self, urls: list[str], reason: str) -> None:
         # Keep the last good filenames, counts and download dates.
+        if not urls:
+            return
         log.error("%s", reason)
-        for url in urls:
-            self.status.mark_finished(url, "failed", error=reason)
-            self._unfinished.discard(url)
+        self.status.mark_paused(urls, reason)
+        self._unfinished.difference_update(urls)
 
     def _run_cycle(
+        self, settings: Settings, configured: list[str], targets: list[str] | None = None
+    ) -> None:
+        requested = configured if targets is None else targets
+        # Check before *any* renames, cleanup, index work or media changes.
+        try:
+            with account.exclusive(self.paths.config_dir):
+                state = account.refresh(self.paths.config_dir)
+                if state != "signed-in":
+                    self._pause_downloads(
+                        requested,
+                        account.UNAVAILABLE if state == "unavailable" else SIGN_IN_REQUIRED,
+                    )
+                    return
+                self._run_signed_in(settings, configured, targets)
+        except account.AccountBusyError:
+            self._pause_downloads(requested, account.BUSY)
+        except OSError:
+            if account.status(self.paths.config_dir) != "unavailable":
+                raise
+            account.set_state(self.paths.config_dir, "unavailable")
+            self._pause_downloads(requested, account.UNAVAILABLE)
+
+    def _run_signed_in(
         self, settings: Settings, configured: list[str], targets: list[str] | None = None
     ) -> None:
         """Sync ``targets`` (default: everything) out of the ``configured`` set.
@@ -412,6 +453,11 @@ class Daemon:
                 log.info("cycle cancelled after %d playlist(s)", index)
                 break
             self._sync_guarded(settings, *item)
+            if account.status(self.paths.config_dir) != "signed-in":
+                self._pause_downloads(
+                    [remaining[0] for remaining in work[index + 1 :]], SIGN_IN_REQUIRED
+                )
+                return
 
         self._sweep_orphans(settings, [name for _, name, _ in plan])
         self._persist_tag_cache(m3u_dir, [name for _, name, _ in plan])
@@ -550,6 +596,8 @@ class Daemon:
         )
 
         report.close()
+        if report.needs_login:
+            account.set_state(self.paths.config_dir, "expired")
         stopped = self.stop_event.is_set() or result.ended_for == "stop"
         finished = result.ok and not result.ended_for and report.complete
         error = "" if finished or stopped else _explain(report, settings, result)
@@ -985,7 +1033,6 @@ _STATUS_RE = re.compile(
 )
 
 NO_KEY = "Apple refused some tracks in this audio quality. In Settings, set Quality to AAC."
-SIGN_IN_REQUIRED = "Sign in to Apple Music again in Settings to resume downloads."
 _BY_STATUS = {
     "401": "Apple rejected the sign-in (401). " + SIGN_IN_REQUIRED,
     "403": "Apple refused the request (403). Check that this account can play the tracks.",

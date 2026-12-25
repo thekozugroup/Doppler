@@ -59,6 +59,9 @@ services:
     ports:
       # Set authentication before allowing other hosts to reach the UI or MCP.
       - "${BIND_HOST:-127.0.0.1}:${WEBUI_PORT:-3000}:3000"
+    # The UI and playlist worker only need the sign-in status.
+    tmpfs:
+      - /config/.gamdl:ro,noexec,nosuid,nodev,mode=000
     volumes:
       - ./config:/config
       - ${MUSIC_HOST_PATH:-./downloads}:/data/music:ro
@@ -90,6 +93,9 @@ services:
       webui:
         condition: service_healthy
     command: ["node", "lib/bridge/worker.ts"]
+    # The UI and playlist worker only need the sign-in status.
+    tmpfs:
+      - /config/.gamdl:ro,noexec,nosuid,nodev,mode=000
     volumes:
       - ./config:/config
     environment:
@@ -125,7 +131,6 @@ services:
     environment:
       <<: [*runtime, *download-settings]
       TEMP_PATH: /data/temp
-      COOKIES_PATH: ${COOKIES_PATH:-/config/cookies.txt}
       NM3U8DLRE_PATH: ${NM3U8DLRE_PATH:-/usr/local/bin/N_m3u8DL-RE}
       FFMPEG_PATH: ${FFMPEG_PATH:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}

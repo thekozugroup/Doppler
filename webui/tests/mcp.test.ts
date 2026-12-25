@@ -129,14 +129,7 @@ const pair = (extra: Partial<Pair> = {}): Pair => ({
 const healthy: IssueInput = {
   playlists: [playlist({})],
   downloaderAlive: true,
-  cookies: {
-    exists: true,
-    activeFile: 'cookies.txt',
-    updatedAt: null,
-    soonestExpiry: null,
-    daysUntilExpiry: 90,
-    expired: false,
-  },
+  downloadAccount: 'signed-in',
   pairs: [pair()],
   plans: [],
   connections: { apple: true, youtube: true },
@@ -153,21 +146,21 @@ test('sign-ins and the downloader are for the person to fix', () => {
     kinds({
       ...healthy,
       downloaderAlive: false,
-      cookies: { ...healthy.cookies, expired: true },
+      downloadAccount: 'expired',
       connections: { apple: true, youtube: false },
     }),
     ['downloader_offline/user', 'download_signin_expired/user', 'service_not_connected/user'],
   )
-  assert.deepEqual(kinds({ ...healthy, cookies: { ...healthy.cookies, exists: false } }), [
+  assert.deepEqual(kinds({ ...healthy, downloadAccount: 'required' }), [
     'download_signin_missing/user',
   ])
-  assert.deepEqual(kinds({ ...healthy, cookies: { ...healthy.cookies, daysUntilExpiry: 5 } }), [
-    'download_signin_expiring/user',
+  assert.deepEqual(kinds({ ...healthy, downloadAccount: 'unavailable' }), [
+    'download_signin_unavailable/user',
   ])
   // Someone who only syncs has no use for it.
-  const none = { ...healthy.cookies, exists: false }
-  assert.deepEqual(kinds({ ...healthy, playlists: [], cookies: none }), [])
-  assert.deepEqual(kinds({ ...healthy, playlists: [], pairs: [], cookies: none }), [
+  const none = 'required'
+  assert.deepEqual(kinds({ ...healthy, playlists: [], downloadAccount: none }), [])
+  assert.deepEqual(kinds({ ...healthy, playlists: [], pairs: [], downloadAccount: none }), [
     'download_signin_missing/user',
   ])
   const lastError = 'The installed gamdl cannot be used with this version.'
@@ -189,20 +182,33 @@ test('the name of a playlist is not read as the reason of a failure', async () =
 
 test('every sentence of the downloader is given to who can act on it', async () => {
   const source = (
-    await fs.readFile(new URL('../../downloader/gamdl_sync/daemon.py', import.meta.url), 'utf8')
-  ).replace(/"\s*\n\s*"/g, '')
+    await Promise.all(
+      ['daemon', 'account'].map((name) =>
+        fs.readFile(new URL(`../../downloader/gamdl_sync/${name}.py`, import.meta.url), 'utf8'),
+      ),
+    )
+  )
+    .join('\n')
+    .replace(/"\s*\n\s*"/g, '')
   const again = /^Call check_downloads for this url to try again/
   const wait = /^Wait an hour, then call/
   const why = /^Call read_log with `contains` set to “error”/
-  const cookies = /^Ask the person to upload a new cookies/
+  const renew = /^Ask the person to sign in again/
   const pass = /^Pass this on to the person/
   const sentences: [string, 'agent' | 'user', RegExp][] = [
     ['The installed gamdl cannot be used with this version.', 'user', pass],
-    ['N_m3u8DL-RE failed.', 'user', pass],
+    ['The Apple Account is busy.', 'agent', /^Wait for/],
+    ['The downloader is busy.', 'agent', /^Wait for/],
+    ['The playlist file is incomplete.', 'user', pass],
+    ['The download ended without a complete result.', 'agent', again],
+    ['This quality is unavailable.', 'user', pass],
+    ['Doppler could not index', 'user', pass],
+    ['Doppler cannot access the private Apple session.', 'user', pass],
+    ['No playable files were found.', 'user', pass],
     ['Apple refused some tracks in this audio quality.', 'user', pass],
-    ['The Apple Music cookies are missing or expired.', 'user', cookies],
-    ['Apple rejected the sign-in (401).', 'user', cookies],
-    ['Apple refused the request (403).', 'user', cookies],
+    ['Sign in to Apple Music again', 'user', renew],
+    ['Apple rejected the sign-in (401).', 'user', renew],
+    ['Apple refused the request (403).', 'user', pass],
     ['Apple could not find that playlist.', 'user', pass],
     ['Apple is limiting requests (429).', 'agent', wait],
     ['This Apple Music account does not have an active subscription.', 'user', pass],
@@ -214,15 +220,15 @@ test('every sentence of the downloader is given to who can act on it', async () 
     ['The download stood still for 15 minutes', 'agent', again],
     ['The download took longer than 6 hours', 'agent', again],
     ['The system ended the download, usually because the memory was full.', 'user', pass],
-    ['Apple lists no tracks in this playlist.', 'user', pass],
+    ['Apple lists no supported tracks in this playlist.', 'user', pass],
     ['Apple Music could not be reached.', 'agent', again],
     ['Apple Music answered with a server error.', 'agent', again],
     ['The download stopped with an unexpected error.', 'agent', why],
     ['The download finished, but no playlist file was written.', 'agent', again],
   ]
   const found = [...source.matchAll(/"([^"\n]{12,})"/g)]
-    .map((match) => match[1])
-    .filter((text) => /^(The|This|A|Apple|N_m3u8DL-RE) .*\.$/.test(text))
+    .map((match) => match[1].trim())
+    .filter((text) => /^(The|This|A|Apple|Doppler|No playable|Sign in) .*\.$/.test(text))
   for (const text of found)
     assert.ok(
       sentences.some(([start]) => text.startsWith(start)),
@@ -242,20 +248,20 @@ test('every sentence of the downloader is given to who can act on it', async () 
 
 test('a download that was cut short says why, and not that tracks are missing at Apple', () => {
   const cut = { status: 'partial', missingCount: 3 } as const
-  const lastError = 'The Apple Music cookies are missing or expired. Upload a fresh cookies.txt.'
+  const lastError = 'Sign in to Apple Music again in Settings to resume downloads.'
   const [issue, ...more] = findIssues({ ...healthy, playlists: [playlist({ ...cut, lastError })] })
   assert.deepEqual(more, [])
   assert.deepEqual(
     [issue.kind, issue.severity, issue.actor],
     ['download_failed', 'warning', 'user'],
   )
-  assert.match(issue.message, /is incomplete: The Apple Music cookies/)
+  assert.match(issue.message, /is incomplete: Sign in to Apple Music again/)
   assert.match(issue.message, / Apple Music does not offer 3 more\.$/)
   // The count of tracks is not the code of an answer.
   const reason = (text: string) =>
     findIssues({ ...healthy, playlists: [playlist({ status: 'partial', lastError: text })] })[0]
   assert.equal(reason('2 of 403 tracks failed. Apple Music could not be reached.').actor, 'agent')
-  assert.match(reason('1 of 429 tracks failed. N_m3u8DL-RE failed.').next, /^Pass this on/)
+  assert.match(reason('1 of 429 tracks failed. This quality is unavailable.').next, /^Pass this on/)
   assert.match(reason('5 of 5 tracks failed. The activity log says why.').next, /^Call read_log/)
   assert.deepEqual(
     kinds({ ...healthy, playlists: [playlist({ ...cut, missingCount: 0, lastError })] }),
@@ -358,7 +364,7 @@ test('failures an agent can retry, and decisions it cannot make', () => {
 test('a download that failed on the sign-in is for the person, not the agent', () => {
   const base = {
     downloaderAlive: true,
-    cookies: { exists: true, expired: false },
+    downloadAccount: 'signed-in',
     connections: { apple: true, youtube: true },
     pairs: [],
     plans: [],
@@ -972,14 +978,15 @@ test('get_decisions explains the kinds of problem and the states of a plan', () 
   assert.match(description, /removals\[\]\.by_hand/)
 })
 
-test('the downloads sign-in is reported from the same day the web UI warns', async () => {
-  const { COOKIES_EXPIRING_DAYS } = await import('../lib/format.ts')
-  assert.equal(COOKIES_EXPIRING_DAYS, 7)
-  const withDays = (days: number) =>
-    kinds({ ...healthy, cookies: { ...healthy.cookies, daysUntilExpiry: days } })
-  assert.deepEqual(withDays(7), [])
-  assert.deepEqual(withDays(14), [])
-  assert.deepEqual(withDays(6), ['download_signin_expiring/user'])
+test('an expired download session is reported once even if every playlist paused', () => {
+  const lastError = 'Sign in to Apple Music again in Settings to resume downloads.'
+  const paused = playlist({ status: 'failed', lastError })
+  const issues = findIssues({ ...healthy, downloadAccount: 'expired', playlists: [paused, paused] })
+  assert.deepEqual(
+    issues.map((issue) => issue.kind),
+    ['download_signin_expired'],
+  )
+  assert.match(issues[0].next, /Never ask for a password or code/)
 })
 
 test('an agent is not told to change a sync option that no tool changes', async () => {
@@ -1198,36 +1205,33 @@ test('check_downloads says when the sign-in for downloads is missing or expired'
   const { NO_DOWNLOAD_SIGN_IN } = await import('../lib/mcp/tools.ts')
   const url = 'https://music.apple.com/us/playlist/mix/pl.abc'
   await fs.writeFile(path.join(directory, 'playlists.txt'), `${url}\n`)
-  const cookies = path.join(directory, 'cookies.txt')
-  const jar = (expiry: number) =>
-    `.apple.com\tTRUE\t/\tTRUE\t${Math.floor(expiry)}\tmedia-user-token\tx\n`
+  const status = path.join(directory, '.download-account.json')
   const answers = async () => [
     (await callTool('check_downloads', {})).content[0].text,
     (await callTool('check_downloads', { url })).content[0].text,
   ]
-  const day = 86_400
-  const now = Date.now() / 1000
-
-  await fs.rm(cookies, { force: true })
+  await fs.rm(status, { force: true })
   for (const answer of await answers()) assert.ok(answer.endsWith(` ${NO_DOWNLOAD_SIGN_IN}`))
-  await fs.writeFile(cookies, jar(now - day))
-  for (const answer of await answers()) assert.ok(answer.endsWith(` ${NO_DOWNLOAD_SIGN_IN}`))
-  const expired = JSON.parse((await callTool('get_status', {})).content[0].text)
-  assert.equal(expired.sign_ins.apple_music_downloads.expired, true)
-  // No negative count: an expired sign-in has no days left.
-  assert.equal(expired.sign_ins.apple_music_downloads.days_left, null)
-
-  // Two and a half days are two whole days.
-  await fs.writeFile(cookies, jar(now + 2.5 * day))
-  for (const answer of await answers()) assert.doesNotMatch(answer, /missing or expired/)
-  const valid = JSON.parse((await callTool('get_status', {})).content[0].text)
-  assert.equal(valid.sign_ins.apple_music_downloads.expired, false)
-  assert.equal(valid.sign_ins.apple_music_downloads.days_left, 2)
-  assert.match(
-    TOOLS.find((tool) => tool.name === 'get_status')?.description || '',
-    /rounded down, and null when the sign-in has expired/,
-  )
-  await fs.rm(cookies)
+  for (const state of ['expired', 'signed-in', 'unavailable']) {
+    await fs.writeFile(
+      status,
+      JSON.stringify({ state, password: 'sensitive-test-value', code: 'sensitive-test-value' }),
+    )
+    const reply = (await callTool('get_status', {})).content[0].text
+    assert.doesNotMatch(reply, /sensitive-test-value/)
+    const current = JSON.parse(reply).sign_ins.apple_music_downloads
+    assert.equal(current.state, state)
+    assert.equal(current.expired, state === 'expired')
+    assert.equal(current.days_left, null)
+    assert.equal(current.expires, null)
+    for (const answer of await answers()) {
+      assert.doesNotMatch(answer, /sensitive-test-value/)
+      if (state === 'expired') assert.match(answer, /expired.*new sign-in/)
+      if (state === 'signed-in') assert.doesNotMatch(answer, /new sign-in/)
+      if (state === 'unavailable') assert.match(answer, /permissions/)
+    }
+  }
+  await fs.rm(status)
 })
 
 test('a sentence for someone at the machine is marked as one to pass on', () => {

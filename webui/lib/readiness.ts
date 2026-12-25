@@ -9,8 +9,8 @@ import type { StatusSnapshot } from '@/lib/api'
 export function waitingFor(status: StatusSnapshot | null): string | null {
   if (!status) return null
   if (!status.downloader.alive) return 'the downloader is running'
-  if (!status.cookies.exists) return 'the Apple Music sign-in is set up'
-  if (status.cookies.expired) return 'the Apple Music sign-in is replaced'
+  if (status.downloadAccount === 'unavailable') return 'the downloader can read its account files'
+  if (status.downloadAccount !== 'signed-in') return 'you sign in to Apple Music for downloads'
   return null
 }
 

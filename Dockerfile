@@ -162,7 +162,6 @@ ENV VIRTUAL_ENV=/opt/venv \
     CONFIG_DIR=/config \
     OUTPUT_DIR=/data/music \
     TEMP_PATH=/data/temp \
-    COOKIES_PATH=/config/cookies.txt \
     NM3U8DLRE_PATH=/usr/local/bin/N_m3u8DL-RE \
     DOWNLOAD_MODE=nm3u8dlre \
     FREQUENCY=3600 \

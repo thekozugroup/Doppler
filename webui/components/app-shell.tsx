@@ -211,10 +211,15 @@ function DownloaderStatus({ bridge }: { bridge: ReturnType<typeof useBridge> }) 
       tone = 'status-bad'
       label = 'Downloader offline'
       short = 'Offline'
-    } else if (!data.cookies.exists || data.cookies.expired) {
+    } else if (data.downloadAccount !== 'signed-in') {
       // Running, but nothing can be downloaded until the sign-in is replaced.
       tone = 'status-bad'
-      label = data.cookies.exists ? 'Sign-in expired' : 'Sign-in required'
+      label =
+        data.downloadAccount === 'expired'
+          ? 'Sign-in expired'
+          : data.downloadAccount === 'unavailable'
+            ? 'Sign-in unavailable'
+            : 'Sign-in required'
       short = 'Sign in'
       target = { href: '/account', name: 'Apple Music sign-in' }
     } else if (running > 0) {
