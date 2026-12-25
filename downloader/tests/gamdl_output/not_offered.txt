@@ -3,8 +3,8 @@ Gamdl 5.0
 ✓ Authenticated
 ↷ Song 2: skipped (Media is not streamable)
 Created database at /sample/.gamdl/media-v5.sqlite3
+✓ Song 1: downloaded → /sample/music/Artist/Album/01 Song 1.m4a
 ✓ Song 3: downloaded → /sample/music/Artist/Album/03 Song 3.m4a
 ↷ Song 4: skipped (Media is not streamable)
-✓ Song 1: downloaded → /sample/music/Artist/Album/01 Song 1.m4a
 ✓ Song 5: downloaded → /sample/music/Artist/Album/05 Song 5.m4a
 Finished: 3 downloaded, 0 overwritten, 2 skipped, 0 failed, 0 finalization failures (5 discovered)

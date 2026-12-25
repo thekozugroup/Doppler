@@ -194,6 +194,10 @@ def probe_capabilities(executable: str = "gamdl", timeout: float = 60.0) -> Gamd
         auth, error = _ask(executable, ["--no-config", "auth", "--help"], timeout)
         if not error and _AUTH_FLAGS.difference(re.findall(r"--[a-z0-9][a-z0-9-]*", auth)):
             error = "gamdl auth lacks the required sign-in options"
+        if not error:
+            scan, error = _ask(executable, ["--no-config", "database", "scan", "--help"], timeout)
+            if not error and "--directory" not in scan:
+                error = "gamdl cannot index an existing music folder"
     caps = GamdlCapabilities(flags=flags, version=version, error=error)
     if caps.usable:
         log.info(

@@ -1,8 +1,8 @@
 Gamdl 5.0
 
 ✓ Authenticated
-↷ Song 1: skipped → /sample/music/Artist/Album/01 Song 1.m4a
 ↷ Song 2: skipped → /sample/music/Artist/Album/02 Song 2.m4a
+↷ Song 1: skipped → /sample/music/Artist/Album/01 Song 1.m4a
 ↷ Song 3: skipped → /sample/music/Artist/Album/03 Song 3.m4a
 ↷ Song 2: skipped → /sample/music/Artist/Album/02 Song 2.m4a
 Finished: 0 downloaded, 0 overwritten, 4 skipped, 0 failed, 0 finalization failures (4 discovered)

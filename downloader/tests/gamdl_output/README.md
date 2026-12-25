@@ -11,3 +11,7 @@ The parallel case holds the first item until another has started. It runs
 again against those files with a warm SQLite index and with the index
 disabled. Both reruns start with no playlist file. The script checks every
 position, including the duplicate, and checks that media files were untouched.
+
+The legacy case creates metadata-only MP4 containers with Apple track IDs
+and unrelated paths. It calls the real database scanner. As in both reruns,
+any attempt to prepare new media fails the test.
