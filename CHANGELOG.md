@@ -33,6 +33,8 @@
   settings that requested raw artwork use JPEG.
 - **Agent access.** Set a separate `MCP_AUTH_TOKEN` to give an agent access
   only to `/api/mcp`. Leave it blank to keep your existing authentication.
+- **Expired decisions.** After 30 minutes, check the playlists again before
+  making a decision or replacing a track. The UI and MCP enforce the same limit.
 - **Log streaming.** Use a browser session or an Authorization header. The
   stream no longer accepts tokens in URLs, which can appear in access logs.
 - **Network access.** The web UI and MCP default to localhost. Existing

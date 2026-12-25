@@ -1,11 +1,5 @@
 import { applyFailed } from '../bridge/outcome.ts'
-import {
-  PLAN_MAX_AGE_MS,
-  providerName,
-  type Pair,
-  type Plan,
-  type Provider,
-} from '../bridge/types.ts'
+import { planIsFresh, providerName, type Pair, type Plan, type Provider } from '../bridge/types.ts'
 import { toDecide, toReview } from '../entries.ts'
 import { formatCount, withoutNames } from '../format.ts'
 import { downloadsMatter } from '../readiness.ts'
@@ -443,7 +437,7 @@ export function findIssues(input: IssueInput): SystemIssue[] {
     // What apply_changes would write: removals the service cannot make are not among it.
     const changes = plan.additions.length + plan.removals.length - byHand
     const emptied = emptiedNote(plan) && ` ${emptiedNote(plan)}`
-    const aged = (input.now ?? Date.now()) - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS
+    const aged = !planIsFresh(plan, input.now)
     if (toDecide(plan) > 0)
       issues.push({
         kind: 'decisions_waiting',

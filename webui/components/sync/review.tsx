@@ -24,7 +24,7 @@ import {
   type Pair,
   type Plan,
   type Track,
-  PLAN_MAX_AGE_MS,
+  planIsFresh,
 } from '@/lib/bridge/types'
 import {
   additionRows,
@@ -688,7 +688,7 @@ export function Review({
   const undecided = plan.additions.filter((match) => !additionReady(match)).length
   // Read again every minute, so changes that pass 30 minutes while the page is open stop being offered.
   const now = useNow()
-  const fresh = now - Date.parse(plan.createdAt) <= PLAN_MAX_AGE_MS
+  const fresh = planIsFresh(plan, Math.max(now, Date.now()))
   // The following service cannot remove tracks, so the person removes them there.
   const byHand = removalsByHand(plan)
   const ready = !reconnect
@@ -715,11 +715,10 @@ export function Review({
   // The new state can be read a moment before the page has the answer itself.
   const lost = plan.state === 'applying' && Boolean(plan.lost)
   const inProgress = (plan.state === 'applying' && !lost) || (stale && busy === 'apply')
-  // The server refuses to apply changes older than this, so Apply is not
-  // offered for them. The rows stay usable.
+  // An expired check is read-only, including individual replacements.
   const aged = !stale && !fresh
   // What the rows see as "something is running": their controls are held.
-  const rowBusy = busy || (stale ? 'stale' : elsewhere ? 'elsewhere' : '')
+  const rowBusy = busy || (stale || aged ? 'stale' : elsewhere ? 'elsewhere' : '')
   // Nothing can be applied until both playlists are read again, so the button
   // at the bottom starts that check and Apply is not offered. While changes are
   // being applied it goes on saying so.
@@ -739,7 +738,7 @@ export function Review({
             : 'Not every change was applied.'
           : 'These changes are out of date. Select Check now to see what is left.'
         : aged
-          ? 'These changes are more than 30 minutes old. Select Check now before applying.'
+          ? 'These changes are out of date. Select Check now before deciding or applying.'
           : ''
   // Whether the bar at the bottom reads "Remove the listed tracks in …, then select Check now."
   const removeOnBar = ready && !recheckNote && undecided === 0 && byHand && !applying.additions

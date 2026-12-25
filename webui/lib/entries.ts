@@ -2,7 +2,7 @@ import { canonicalKey } from './apple-music.ts'
 import { applyFailed } from './bridge/outcome.ts'
 import {
   additionReady,
-  PLAN_MAX_AGE_MS,
+  planIsFresh,
   SEVERAL_FIT,
   type Match,
   type Pair,
@@ -131,8 +131,7 @@ export function waitingLabel(plan?: Plan, now = Date.now()): string {
   // applied that are older than a check may be: they wait for a new check.
   const held =
     plan?.state === 'pending' &&
-    (plan.additions.some((match) => !additionReady(match)) ||
-      now - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS)
+    (plan.additions.some((match) => !additionReady(match)) || !planIsFresh(plan, now))
   return [
     decide ? `${decide} to decide` : '',
     apply ? `${apply} ${held ? 'waiting' : 'ready'} to apply` : '',

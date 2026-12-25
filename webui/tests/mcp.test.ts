@@ -1081,6 +1081,47 @@ const withProblem = (lists: Record<string, Track[]>) =>
     ],
   })
 
+test('expired, invalid and future checks refuse decisions even with explicit approval', async () => {
+  const { repairIssue, keepIssue, applyPlan } = await import('../lib/bridge/engine.ts')
+  const lists = { 'p.1': [song('1')], yt1: [song('old')] }
+  const { factory, made } = services(lists)
+  await allowWrites(async () => {
+    for (const stamp of [
+      new Date(Date.now() - 31 * 60_000).toISOString(),
+      'invalid date',
+      new Date(Date.now() + 60_000).toISOString(),
+    ]) {
+      const plan = { ...withProblem(lists), createdAt: stamp, additions: mixed.additions }
+      await saveState({ pairs: [pair()], plans: [plan], events: [] })
+      const described = describePlan(pair(), plan)
+      assert.equal(described.can_apply, false)
+      assert.deepEqual(described.additions[0].decisions, [])
+      assert.deepEqual(described.problems[0].decisions, [])
+      assert.deepEqual(described.problems[0].tools, [])
+      const result = await callTool(
+        'decide',
+        {
+          plan_id: plan.id,
+          decision: 'replace_entry',
+          issue_id: 'i1',
+          target_id: '1',
+          approved_by_user: true,
+        },
+        factory,
+      )
+      assert.equal(result.isError, true)
+      assert.match(result.content[0].text, /check_sync/)
+      // The UI and worker can call the engine directly. Guard the same plan under its lock.
+      await assert.rejects(repairIssue(plan.id, 'i1', '1', factory), /out of date/)
+      await assert.rejects(keepIssue(plan.id, 'i1'), /out of date/)
+      await assert.rejects(applyPlan(plan.id, factory), /out of date/)
+      assert.deepEqual(made, [])
+      assert.deepEqual((await readState()).plans, [plan])
+    }
+  })
+  await saveState({ pairs: [], plans: [], events: [] })
+})
+
 test('replace_entry returns the plan of the check that follows, under its new plan_id', async () => {
   const lists = { 'p.1': [song('1')], yt1: [{ id: 'old', title: 'Other', artist: 'Someone' }] }
   await saveState({ pairs: [pair()], plans: [withProblem(lists)], events: [] })

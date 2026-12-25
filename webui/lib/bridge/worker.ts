@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { atomicWriteText } from '../fsx.ts'
 import { CONFIG_DIR } from '../paths.ts'
+import { planIsFresh } from './types.ts'
 import { readState } from './storage.ts'
 import { runScheduled } from './engine.ts'
 
@@ -46,7 +47,7 @@ while (!stopping) {
         !pair.auto &&
         plan?.state === 'pending' &&
         (plan.additions.length || plan.removals.length) &&
-        Date.now() - Date.parse(plan.createdAt) < 30 * 60_000
+        planIsFresh(plan)
       )
         continue
       if (
