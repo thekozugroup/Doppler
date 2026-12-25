@@ -338,8 +338,7 @@ export function ServicesGroup({
 
 interface AgentSettings {
   writes: boolean
-  /** Whether the web UI asks for a token, which an agent then has to send too. */
-  protected: boolean
+  access: 'agent' | 'shared' | 'basic' | 'open' | 'invalid'
 }
 
 export interface AgentStore {
@@ -487,14 +486,18 @@ export function AgentsGroup({
           {/* Without an answer it is not known whether a token is set. */}
           {state ? (
             <p className="form-help mt-1">
-              {state.protected ? (
-                'Send the web UI token as a Bearer token in the Authorization header.'
-              ) : (
-                <>
-                  No token is set, so anything that can reach this address can connect. Set{' '}
-                  <code>WEBUI_AUTH_TOKEN</code> to require one.
-                </>
-              )}
+              {
+                {
+                  agent: 'Send MCP_AUTH_TOKEN as a Bearer token. It only works at this address.',
+                  shared:
+                    'The web UI token also opens the web UI. Set a separate MCP_AUTH_TOKEN in .env for agents.',
+                  basic:
+                    'Set MCP_AUTH_TOKEN in .env to connect agents without sharing your web UI password.',
+                  open: 'Anyone who can reach this address can connect. Set WEBUI_AUTH_TOKEN and a separate MCP_AUTH_TOKEN in .env.',
+                  invalid:
+                    'MCP is disabled. Set a web UI login and a different MCP_AUTH_TOKEN in .env.',
+                }[state.access]
+              }
             </p>
           ) : null}
         </div>

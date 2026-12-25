@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { mcpAccess } from '@/proxy'
 import { readJson } from '@/lib/body'
 
 import { readMcpConfig, saveMcpConfig } from '@/lib/mcp/config'
@@ -11,8 +12,9 @@ const headers = { 'Cache-Control': 'no-store' }
 
 /** What agents connected over MCP may do, for the Settings page. */
 export async function GET() {
+  const access = mcpAccess()
   return NextResponse.json(
-    { ...(await readMcpConfig()), protected: Boolean(process.env.WEBUI_AUTH_TOKEN) },
+    { ...(await readMcpConfig()), access, protected: access !== 'open' },
     { headers },
   )
 }

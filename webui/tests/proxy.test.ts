@@ -86,7 +86,7 @@ async function withAuth<T>(
   vars: Record<string, string | undefined>,
   fn: () => Promise<T> | T,
 ): Promise<T> {
-  const names = ['WEBUI_AUTH_TOKEN', 'WEBUI_USERNAME', 'WEBUI_PASSWORD']
+  const names = ['WEBUI_AUTH_TOKEN', 'WEBUI_USERNAME', 'WEBUI_PASSWORD', 'MCP_AUTH_TOKEN']
   const saved = names.map((name) => [name, process.env[name]] as const)
   for (const name of names) {
     const value = vars[name]
@@ -125,13 +125,52 @@ test('a bearer token is accepted and a wrong one is not', async () => {
   })
 })
 
-test('?token= works for EventSource, which cannot send headers', async () => {
-  await withAuth({ WEBUI_AUTH_TOKEN: 's3cret' }, async () => {
-    const ok = await middleware(requestFor('http://ui/api/logs/stream?token=s3cret'))
-    assert.equal(ok.status, 200)
-    const wrong = await middleware(requestFor('http://ui/api/logs/stream?token=nope'))
-    assert.equal(wrong.status, 401)
+test('the log stream accepts a session cookie or a header and refuses URL credentials', async () => {
+  await withAuth({ WEBUI_AUTH_TOKEN: 'sample-web' }, async () => {
+    const url = 'http://ui/api/logs/stream'
+    assert.equal((await middleware(requestFor(url + '?token=sample-web'))).status, 401)
+    assert.equal(
+      (await middleware(requestFor(url, { authorization: 'Bearer sample-web' }))).status,
+      200,
+    )
+    const cookie = { gamdl_session: await sessionValue() }
+    assert.equal((await middleware(requestFor(url, {}, cookie))).status, 200)
   })
+})
+
+test('a separate MCP token only opens the tool endpoint and cannot turn on writes', async () => {
+  await withAuth({ WEBUI_AUTH_TOKEN: 'sample-web', MCP_AUTH_TOKEN: 'sample-agent' }, async () => {
+    const agent = { authorization: 'Bearer sample-agent' }
+    const owner = { authorization: 'Bearer sample-web' }
+    const ask = (path: string, headers: Record<string, string>) =>
+      middleware({ ...requestFor('http://ui' + path, headers), method: 'POST' })
+    const accepted = await ask('/api/mcp', agent)
+    assert.equal(accepted.status, 200)
+    assert.deepEqual(accepted.set, {})
+    for (const route of [
+      '/api/mcp/settings',
+      '/api/bridge',
+      '/api/status',
+      '/settings',
+      '/account',
+    ]) {
+      assert.equal((await ask(route, agent)).status, 401)
+      assert.equal((await ask(route, owner)).status, 200)
+    }
+    assert.equal((await ask('/api/mcp', owner)).status, 401)
+    assert.equal((await ask('/api/mcp', {})).status, 401)
+  })
+})
+
+test('a shared or missing web login cannot be mistaken for an isolated MCP token', async () => {
+  for (const web of [undefined, 'sample-agent'])
+    await withAuth({ WEBUI_AUTH_TOKEN: web, MCP_AUTH_TOKEN: 'sample-agent' }, async () => {
+      const result = await middleware(
+        requestFor('http://ui/api/mcp', { authorization: 'Bearer sample-agent' }),
+      )
+      assert.equal(result.status, 503)
+      assert.doesNotMatch(JSON.stringify(result), /sample-agent/)
+    })
 })
 
 test('basic auth accepts the configured credentials', async () => {
@@ -332,18 +371,13 @@ test('?token= does not authenticate an ordinary page request', async () => {
   )
   assert.equal(response.status, 307)
   assert.match(response.location, /\/sign-in/)
+  assert.doesNotMatch(response.location, /sekret/)
 })
 
 test('?token= does not authenticate an ordinary API request', async () => {
   process.env.WEBUI_AUTH_TOKEN = 'sekret'
   const response = await middleware(requestFor('http://host/api/status?token=sekret'))
   assert.equal(response.status, 401)
-})
-
-test('?token= is accepted only on the log stream, which cannot send headers', async () => {
-  process.env.WEBUI_AUTH_TOKEN = 'sekret'
-  const response = await middleware(requestFor('http://host/api/logs/stream?token=sekret'))
-  assert.equal(response.status, 200)
 })
 
 test('a cross-site POST is refused before authentication is even considered', async () => {

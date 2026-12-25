@@ -70,6 +70,7 @@ services:
     environment:
       <<: [*runtime, *download-settings, *playlist-sync]
       NODE_ENV: production
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
       WEBUI_AUTH_TOKEN: ${WEBUI_AUTH_TOKEN:-}
       WEBUI_USERNAME: ${WEBUI_USERNAME:-}
       WEBUI_PASSWORD: ${WEBUI_PASSWORD:-}
