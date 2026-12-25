@@ -35,7 +35,9 @@ function Command({ action }: { action: 'auth' | 'logout' }) {
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-2 rounded-lg bg-accent px-3 py-2">
-        <code className="min-w-0 flex-1 select-all text-subhead wrap-anywhere">{command}</code>
+        <code className="min-w-0 flex-1 select-all text-subhead wrap-anywhere text-balance">
+          {command}
+        </code>
         <Button variant="secondary" size="sm" onClick={() => void copy()}>
           Copy<span className="sr-only"> {action === 'auth' ? 'sign-in' : 'sign-out'} command</span>
         </Button>
