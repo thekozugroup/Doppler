@@ -1,5 +1,7 @@
 # Apple Music ↔ YouTube Music playlist sync
 
+[Account setup](#account-setup) · [Library rules](#library-rules) · [Downloads](#downloads-and-navidrome) · [Limits](#supported-changes-and-limits)
+
 Connect both accounts under **Settings → Sync services**. Then open
 **Playlists → Add playlist**, select **Choose playlists**, choose an existing
 playlist on each service, and choose which one to copy from. Different synced
@@ -209,59 +211,53 @@ hint, and use **Keep this recording** when you know better.
 
 ## Downloads and Navidrome
 
-Turn on **Download the Apple Music playlist** in a synced playlist's **Sync
-options** to add its Apple Music playlist to the downloads. The downloader then keeps the files and the playlist's
-`.m3u8` current, regenerating it whenever the playlist changes, and is told
-immediately when a sync changes that playlist instead of waiting for its next
-cycle. A private library playlist is downloaded through the downloader's
-cookies; the same Apple account must be signed in there.
+In a synced playlist's **Sync options**, turn on **Download the Apple
+Music playlist**. A change to the Apple Music playlist requests a download
+immediately. For a private playlist, [sign in for downloads](MIGRATION.md#sign-in-again-for-downloads)
+with the account that owns it.
 
-To have Navidrome pick up changes at once, point its music folder at the same
-directory and set, in `.env`:
+To update Navidrome after a playlist changes, point it at the same music
+folder. Set `NAVIDROME_URL`, `NAVIDROME_USER` and `NAVIDROME_PASSWORD` in
+your private `.env`. Use an address the downloader can reach. For example,
+`http://navidrome:4533` works when both containers share a private Docker
+network and the server is named `navidrome`. Use HTTPS over other networks.
+Run `docker compose up -d` after changing the settings.
 
-```sh
-NAVIDROME_URL=http://navidrome:4533
-NAVIDROME_USER=your-user
-NAVIDROME_PASSWORD=your-password
-```
-
-After a cycle that changed a playlist file, the downloader calls Navidrome's
-`startScan`. The downloader container must be able to reach that URL (same
-Docker network, or the host's address). Navidrome imports `.m3u8` files found
-in the music folder when it scans.
+When a playlist file changes, the downloader calls Navidrome's `startScan`.
+Navidrome imports the `.m3u8` files in the music folder during the scan.
 
 ## Account setup
 
-Downloader cookies authorize downloads only. They do not authorize playlist edits.
-No account credentials are bundled with this project.
+Playlist edits require MusicKit and Google OAuth. Download sign-in is
+separate. Keep your private keys and service credentials outside Git.
 
 ### Apple Music
 
-1. Join the Apple Developer Program (a paid membership; a free Apple Developer
-   account cannot create the key). Enable MusicKit for an identifier and create
-   a MusicKit key: a file named `AuthKey_<Key ID>.p8`, which can be downloaded
-   once. Sign a developer token with it. Replace `TEAMID` with the Team ID from your
-   membership page and `KEYID` with the Key ID:
+1. Join the paid Apple Developer Program. Enable MusicKit for an identifier
+   and create a MusicKit key. Download `AuthKey_<Key ID>.p8` once and save
+   it outside the repository with owner-only permissions. Sign the developer
+   token on a trusted computer with Node.js. Replace `TEAMID`, `KEYID` and
+   the key path below with your own values.
 
    ```bash
-   docker compose exec -T webui node -e '
+   node -e '
      const { sign } = require("crypto"), [, team, kid] = process.argv
      const part = (data) => Buffer.from(JSON.stringify(data)).toString("base64url")
      const now = Math.floor(Date.now() / 1000)
      const text = part({ alg: "ES256", kid }) + "." + part({ iss: team, iat: now, exp: now + 180 * 86400 })
      const key = require("fs").readFileSync(0)
      console.log(text + "." + sign("sha256", text, { key, dsaEncoding: "ieee-p1363" }).toString("base64url"))
-   ' TEAMID KEYID < AuthKey_KEYID.p8
+   ' TEAMID KEYID < ../private/AuthKey_KEYID.p8
    ```
 
-   It prints a token that is valid for 180 days; Apple allows six months at most. The
-   key is only read by this command and is not stored. Apple describes the format under
+   The command prints a private token valid for 180 days. Keep it out of
+   shared terminals, logs and messages. Apple describes the format under
    <https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens>.
 2. Under **Settings → Sync services**, select **Connect** for Apple Music, enter the developer
    token, and continue to Apple's MusicKit authorization. An active Apple Music
    subscription and permission to access the library are required.
 3. Renew the developer token and reconnect when it expires. The private signing
-   key stays with you; this application never asks for it.
+   key stays on the computer used to sign the token.
 
 The developer token must be available to MusicKit in the browser by design.
 The Music User Token is obtained by MusicKit and sent to the server over the
@@ -273,8 +269,8 @@ same origin. Neither token appears in the status API or activity log.
 2. Configure the OAuth consent screen. If the app is in testing, add your Google
    account as a test user. Testing refresh tokens can expire after seven days.
 3. Create an OAuth **Web application** client. Register this redirect URI,
-   substituting the actual origin where you access Gamdl:
-   `https://your-gamdl-host/api/bridge/oauth/callback`.
+   using your Doppler origin. For example,
+   `https://music.example.com/api/bridge/oauth/callback`.
    Google accepts `http://` only for `localhost`. Without a domain and HTTPS,
    forward the port from the computer with the browser, for example
    `ssh -L 3000:localhost:3000 you@nas`, open `http://localhost:3000` there,
@@ -283,10 +279,8 @@ same origin. Neither token appears in the status API or activity log.
 4. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `WEBUI_BASE_URL` in the
    server's secure environment settings or local, untracked `.env` file.
    `WEBUI_BASE_URL` must be the same origin used in the browser. After changing
-   `.env`, run `docker compose up -d`: it gives the new values to the web UI and
-   to the watcher, which needs them too. For native Next.js development,
-   put these variables in `webui/.env.local` and also export them when starting
-   the watcher, which does not load Next.js dotenv files.
+   `.env`, run `docker compose up -d` to recreate both the UI and the
+   watcher with the new settings.
 5. Under **Settings → Sync services**, select **Connect** for YouTube Music and
    authorize with Google.
 
@@ -456,12 +450,14 @@ is copied to while applying.
 ## Running and storage
 
 Docker Compose starts `playlist-sync` alongside the existing web UI and downloader.
-For native development, use Node **26 LTS**, then in `webui/`:
+For native development, use Node **26 LTS**. In `webui/`, start with an
+empty private directory and use the same path in both terminals.
 
 ```sh
-export CONFIG_DIR=/absolute/path/to/Gamdldocker/config
+export CONFIG_DIR="$(mktemp -d)"
+echo "$CONFIG_DIR"
 npm run dev -- --hostname 127.0.0.1
-# In a separate terminal with the same CONFIG_DIR and Google environment:
+# In a second terminal, export CONFIG_DIR with the path printed above.
 npm run sync:watch
 ```
 
@@ -469,7 +465,7 @@ When an HTTP proxy is required, export `NODE_USE_ENV_PROXY=1` together with
 the provided `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` settings before starting
 Node. Configure its trusted CA with `NODE_EXTRA_CA_CERTS` when needed.
 
-The worker only needs to run for scheduled checks. Manual checks and applying
+Use sample data for development. The worker only needs to run for scheduled checks. Manual checks and applying
 previews work through the web UI without it. The original local-download daemon
 is independent of playlist-to-playlist sync.
 

@@ -1,0 +1,61 @@
+# Security and private data
+
+Doppler is a single-owner application. Treat access to the Docker host, Docker
+daemon, configuration folder and backups as access to your accounts.
+
+## Before you start
+
+- Leave `BIND_HOST=127.0.0.1` unless you need another interface. Use HTTPS
+  and a web login for remote access. See [Web access](docs/CONFIGURATION.md#web-access).
+- Store private values in the local `.env` file or provide them at runtime.
+  Keep `.env` readable only by its owner. Use separate random values for
+  `WEBUI_AUTH_TOKEN` and [`MCP_AUTH_TOKEN`](docs/MCP.md). Anyone with a shared
+  web UI token can change owner settings.
+- Keep `config/` and the library out of web roots, public shares and commits.
+  Use the same `PUID` and `PGID` on all services. Keep private keys outside
+  this checkout and protect backups.
+- Enter an Apple Account password or verification code only in the interactive
+  downloader terminal. Never put it in a file, environment variable, URL,
+  issue, chat, or agent input.
+
+## What is stored
+
+| Location on the host | Contents |
+| --- | --- |
+| `.env` and private Compose overrides | Deployment settings and any configured service secrets |
+| `config/.gamdl/` | Apple download session, file locks, private CLI settings and local media index |
+| `config/bridge/` | MusicKit and Google tokens, optional model settings, library rules, match history and sync plans |
+| `config/.session-key` and `config/mcp.json` | Browser session signing key and agent write permission |
+| Other files in `config/` | Private playlist links, settings, cache, status, logs and any legacy cookies |
+| `MUSIC_HOST_PATH` | Music, artwork, lyrics and playlist files |
+
+The downloader keeps its Apple session in a directory with mode `0700`
+and a file with mode `0600`. Compose masks this directory in the web UI
+and sync worker. They see a separate status value. They share other parts
+of `config/`, including the sync credentials. The music mount is read-only
+in the UI. No service needs the Docker socket.
+
+The containers store secrets on the host. File permissions and mount
+restrictions do not encrypt the files. Use encrypted storage if necessary.
+The optional [decision model](docs/CROSS_PLATFORM_SYNC.md#decision-model)
+receives track information. Choose an endpoint you trust.
+
+## Before sharing a report
+
+Review excerpts by hand. Remove account details, local paths, host names,
+playlist links, tokens, codes and signed URLs. Log redaction cannot identify
+every private value. Use `docker compose config --quiet` for validation.
+Full Compose output, container inspection output, browser network traces
+and screenshots may disclose secrets.
+
+If a secret was shared, revoke it at its provider and replace it. Sign out
+of affected sessions, update local settings and recreate the affected
+containers. Removing a file from the latest commit does not remove earlier
+copies from Git history, forks or clones.
+
+## Reporting a vulnerability
+
+Use GitHub's private **Report a vulnerability** option when available.
+Otherwise ask the maintainer for a private contact channel without posting
+the details. Include the affected Doppler version and a minimal example
+using fictional accounts. Do not attach account files, credentials or music.
