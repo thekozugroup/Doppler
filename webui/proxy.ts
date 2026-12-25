@@ -1,8 +1,5 @@
-// Optional authentication. With no auth env vars set the UI stays open, which
-// is today's behavior for LAN-only deployments. Setting WEBUI_AUTH_TOKEN
-// and/or WEBUI_USERNAME+WEBUI_PASSWORD gates every route; either credential
-// type is accepted when both are configured. On the log stream only, the token
-// also works as ?token=, because EventSource cannot send headers.
+// The browser uses a session cookie. External clients use headers. Never put
+// secrets into URLs, which can appear in logs and browser history.
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 
@@ -22,10 +19,6 @@ export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
 }
 
 export const SESSION_COOKIE = 'gamdl_session'
-
-/** The only route allowed to authenticate with ?token= — EventSource cannot
- *  set headers, and it is the one client that needs the escape hatch. */
-const STREAM_PATH = '/api/logs/stream'
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 /**
@@ -271,18 +264,21 @@ function isCrossSiteWrite(request: NextRequest): boolean {
 
 async function tokenAllows(request: NextRequest, token: string): Promise<boolean> {
   const header = request.headers.get('authorization') || ''
-  if (header.toLowerCase().startsWith('bearer ')) {
-    if (await timingSafeEqual(header.slice(7).trim(), token)) return true
+  return (
+    header.toLowerCase().startsWith('bearer ') && timingSafeEqual(header.slice(7).trim(), token)
+  )
+}
+
+/** Tell Settings how to connect without returning any of the keys. */
+export function mcpAccess() {
+  const key = process.env.MCP_AUTH_TOKEN
+  const owner = process.env.WEBUI_AUTH_TOKEN
+  const password = process.env.WEBUI_USERNAME && process.env.WEBUI_PASSWORD
+  if (key) {
+    if ((!owner && !password) || key === owner || key === password) return 'invalid'
+    return 'agent'
   }
-  // A query token is only honoured on the SSE endpoint, which is the one
-  // consumer that genuinely cannot send a header. Query strings end up in
-  // proxy logs, browser history and Referer headers, so accepting one
-  // everywhere would be handing the secret out for convenience.
-  if (request.nextUrl.pathname === STREAM_PATH) {
-    const query = request.nextUrl.searchParams.get('token')
-    if (query !== null && (await timingSafeEqual(query, token))) return true
-  }
-  return false
+  return owner ? 'shared' : password ? 'basic' : 'open'
 }
 
 function wantsHtml(request: NextRequest): boolean {
@@ -332,10 +328,18 @@ export async function proxy(request: NextRequest) {
     )
   }
 
-  const token = process.env.WEBUI_AUTH_TOKEN || ''
+  // A separate MCP key cannot reach the UI, the write-permission switch
+  // or another API. It never creates a browser session.
+  const agentRoute = request.nextUrl.pathname === '/api/mcp' && Boolean(process.env.MCP_AUTH_TOKEN)
+  if (agentRoute && mcpAccess() !== 'agent')
+    return NextResponse.json(
+      { error: 'Set a web UI login and a separate MCP_AUTH_TOKEN before using MCP.' },
+      { status: 503 },
+    )
+  const token = (agentRoute ? process.env.MCP_AUTH_TOKEN : process.env.WEBUI_AUTH_TOKEN) || ''
   const username = process.env.WEBUI_USERNAME || ''
   const password = process.env.WEBUI_PASSWORD || ''
-  const basicConfigured = Boolean(username && password)
+  const basicConfigured = !agentRoute && Boolean(username && password)
 
   if (!token && !basicConfigured) {
     // Nobody signs in, so the name the request came under is all there is to
@@ -358,15 +362,13 @@ export async function proxy(request: NextRequest) {
   // cookie. It is checked first and is never made to wait: it cannot be
   // guessed, and the owner must not be kept out while someone else guesses.
   const cookie = request.cookies.get(SESSION_COOKIE)?.value
-  if (cookie && (await timingSafeEqual(cookie, await sessionValue()))) return NextResponse.next()
+  if (!agentRoute && cookie && (await timingSafeEqual(cookie, await sessionValue())))
+    return NextResponse.next()
 
   // A token or password that was offered. After a run of wrong ones, none is
   // even looked at until the wait is over; otherwise a guesser would just
   // ignore the refusals and watch for the one that works.
-  if (
-    request.headers.get('authorization') ||
-    (request.nextUrl.pathname === STREAM_PATH && request.nextUrl.searchParams.has('token'))
-  ) {
+  if (request.headers.get('authorization')) {
     const client = clientOf(request.headers.get('x-forwarded-for'))
     let byPassword = false
     const { ok, wait } = await attempt(client, async () => {
@@ -399,7 +401,10 @@ export async function proxy(request: NextRequest) {
     const signIn = request.nextUrl.clone()
     signIn.pathname = '/sign-in'
     signIn.search = ''
-    signIn.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search)
+    const destination = request.nextUrl.clone()
+    for (const name of ['token', 'password', 'access_token', 'api_key'])
+      destination.searchParams.delete(name)
+    signIn.searchParams.set('next', destination.pathname + destination.search)
     const response = NextResponse.redirect(signIn)
     // A cookie from before the token changed is of no use; drop it.
     if (cookie) response.cookies.set(SESSION_COOKIE, '', { path: '/', maxAge: 0 })
@@ -410,9 +415,9 @@ export async function proxy(request: NextRequest) {
   if (basicConfigured) headers['WWW-Authenticate'] = 'Basic realm="Doppler", charset="UTF-8"'
   return NextResponse.json(
     {
-      error:
-        'Sign-in required. Send the access token or the username and password set for the web UI.',
-      detail: 'Accepted: a Bearer token or Basic auth. The log stream also accepts ?token=.',
+      error: agentRoute
+        ? 'Send the MCP token in the Authorization header as a Bearer token.'
+        : 'Sign-in required. Send the access token or the username and password set for the web UI.',
     },
     { status: 401, headers },
   )

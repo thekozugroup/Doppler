@@ -20,6 +20,10 @@
   within one playlist. Playlists run one at a time to share the Apple session.
 - **Artwork.** The cover size applies to saved and embedded artwork. Older
   settings that requested raw artwork use JPEG.
+- **Agent access.** Set a separate `MCP_AUTH_TOKEN` to give an agent access
+  only to `/api/mcp`. Leave it blank to keep your existing authentication.
+- **Log streaming.** Use a browser session or an Authorization header. The
+  stream no longer accepts tokens in URLs, which can appear in access logs.
 - **Network access.** The web UI and MCP default to localhost. Existing
   `BIND_HOST` values still apply. Set up authentication before allowing remote access.
 - **Private files.** The build uses only the files each image needs. Compose

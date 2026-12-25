@@ -103,6 +103,7 @@ def check_compose(tmp: Path) -> None:
         "GOOGLE_CLIENT_SECRET": {"webui", "playlist-sync"},
         "NAVIDROME_PASSWORD": {"gamdl-downloader"},
         "WEBUI_AUTH_TOKEN": {"webui"},
+        "MCP_AUTH_TOKEN": {"webui"},
         "WEBUI_PASSWORD": {"webui"},
         "UNRELATED_SECRET": set(),
     }
@@ -128,7 +129,7 @@ def check_compose(tmp: Path) -> None:
         }
         assert recipients == expected, f"Unexpected services for {key}: {recipients}"
     assert services["webui"]["ports"][0]["host_ip"] == "127.0.0.1"
-    for name in ("webui","playlist-sync"):
+    for name in ("webui", "playlist-sync"):
         assert any(item.startswith("/config/.gamdl:ro,") for item in services[name]["tmpfs"])
     assert b"docker.sock" not in config
 
