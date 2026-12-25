@@ -8,7 +8,7 @@
 // Relative .ts imports (not '@/lib/...') so these modules also load under
 // node --test's type stripping, which does not resolve tsconfig path aliases.
 import { SETTINGS_FILE } from './paths.ts'
-import { atomicWriteJson, readJson, withFileLock } from './fsx.ts'
+import { atomicWriteJson, readConfigObject, withFileLock } from './fsx.ts'
 
 export const SCHEMA_VERSION = 2
 
@@ -377,7 +377,7 @@ export function validateSettingsInput(input: unknown): string[] {
 // --------------------------------------------------------------------------
 
 export async function readSettings(): Promise<SettingsV2> {
-  const data = await readJson<unknown>(SETTINGS_FILE, {})
+  const data = await readConfigObject(SETTINGS_FILE, {})
   return normalizeSettings(data)
 }
 
@@ -388,7 +388,7 @@ export async function writeSettings(input: unknown): Promise<SettingsV2> {
       : {}
 
   return withFileLock(SETTINGS_FILE, async () => {
-    const existing = await readJson<Record<string, unknown>>(SETTINGS_FILE, {})
+    const existing = await readConfigObject<Record<string, unknown>>(SETTINGS_FILE, {})
     // The client posts a partial (lib/api.ts types it Partial<Settings>), so a
     // key the caller omitted has to fall back to what is already configured.
     // Normalising the bare payload instead would rewrite all 26 keys, turning

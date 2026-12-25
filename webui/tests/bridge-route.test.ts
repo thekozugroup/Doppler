@@ -405,6 +405,33 @@ test('Apple Music is connected only once Apple has accepted the tokens', async (
   assert.equal((await readCredentials()).apple, undefined)
 })
 
+test('the bridge hides query parameters on existing download links without changing saved keys', async () => {
+  const clean = 'https://music.apple.com/gb/playlist/from/pl.u-1'
+  const raw = clean + '?token=test-only#fragment'
+  await saveState({ pairs: [pairOf({ downloadUrl: raw })], plans: [], events: [] })
+  const answer = await get()
+  assert.equal(answer.status, 200)
+  assert.equal((answer.body.pairs as Pair[])[0].downloadUrl, clean)
+  assert.equal((await readState()).pairs[0].downloadUrl, raw)
+})
+
+test('corrupt library rules or model settings block edits without disclosing their contents', async () => {
+  const { readRules, saveRules } = await import('../lib/bridge/storage.ts')
+  await saveState({ pairs: [], plans: [], events: [] })
+  const damaged = '{"apiKey": "sample-private-value"'
+  const file = (name: string) => path.join(sandbox, 'bridge', name)
+  await fsp.writeFile(file('rules.json'), '[]')
+  await fsp.writeFile(file('ai.json'), damaged)
+  await assert.rejects(readRules(), /rules.json is invalid/)
+  await assert.rejects(saveRules({}), /rules.json is invalid/)
+  await assert.rejects(saveAi({}), /ai.json is invalid/)
+  const answer = await get()
+  assert.ok(answer.status >= 400)
+  assert.ok(!JSON.stringify(answer.body).includes('sample-private-value'))
+  assert.equal(await fsp.readFile(file('rules.json'), 'utf8'), '[]')
+  assert.equal(await fsp.readFile(file('ai.json'), 'utf8'), damaged)
+})
+
 test('the id in a comparison request is never used as a path', async () => {
   // A file that such a path would reach, with the shape of a memory.
   await fsp.mkdir(path.join(sandbox, 'bridge'), { recursive: true })

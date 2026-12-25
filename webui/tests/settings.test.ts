@@ -42,6 +42,31 @@ const {
   SCHEMA_VERSION,
 } = await import('../lib/settings.ts')
 
+test('a temporary failure reading settings blocks a partial save', async (t) => {
+  const file = path.join(tmpRoot, 'settings.json')
+  const saved = JSON.stringify({ outputLocation: '/music', custom: true })
+  await fsp.writeFile(file, saved)
+  const original = fsp.open
+  t.mock.method(fsp, 'open', (...args: Parameters<typeof fsp.open>) => {
+    if (args[0] === file) throw Object.assign(new Error('read failed'), { code: 'EIO' })
+    return original(...args)
+  })
+  await assert.rejects(writeSettings({ frequency: 900 }), /read failed/)
+  assert.equal(await fsp.readFile(file, 'utf8'), saved)
+  await fsp.unlink(file)
+})
+
+test('unparseable settings are retained without echoing their contents', async () => {
+  const file = path.join(tmpRoot, 'settings.json')
+  for (const damaged of ['[]', 'null', '{"key":"sample-private-value"', Buffer.from([0xff])]) {
+    await fsp.writeFile(file, damaged)
+    await assert.rejects(readSettings(), (error) => !String(error).includes('sample-private-value'))
+    await assert.rejects(writeSettings({ frequency: 900 }))
+    assert.deepEqual(await fsp.readFile(file), Buffer.from(damaged))
+  }
+  await fsp.unlink(file)
+})
+
 /** Run `fn` with `vars` applied, then put the environment back as it was. */
 async function withEnv<T>(
   vars: Record<string, string | undefined>,

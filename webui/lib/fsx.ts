@@ -28,8 +28,11 @@ async function acquireLock(target: string): Promise<string> {
   for (;;) {
     try {
       const handle = await fsp.open(lockPath, 'wx', 0o600)
-      await handle.writeFile(`${process.pid} ${new Date().toISOString()}\n`)
-      await handle.close()
+      try {
+        await handle.writeFile(`${process.pid} ${new Date().toISOString()}\n`)
+      } finally {
+        await handle.close()
+      }
       return lockPath
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
@@ -37,13 +40,13 @@ async function acquireLock(target: string): Promise<string> {
       const stat = await fsp.stat(lockPath).catch(() => null)
       if (stat && Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
         // The holder died without releasing; break the lock and retry.
-        await fsp.unlink(lockPath).catch(() => {})
+        await fsp.unlink(lockPath).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error
+        })
         continue
       }
       if (Date.now() >= deadline) {
-        // Same posture as state.py: proceeding unlocked beats wedging every
-        // request behind a lock nobody will ever release.
-        return ''
+        throw new Error('Another process is saving this file. Try again in a moment.')
       }
       await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS))
     }
@@ -57,6 +60,40 @@ export async function withFileLock<T>(target: string, fn: () => Promise<T>): Pro
   } finally {
     if (lockPath) await fsp.unlink(lockPath).catch(() => {})
   }
+}
+
+/** Only an absent file can mean first use. A read failure must never let
+ * the next save replace an owner's configuration with defaults. */
+export async function readConfigText(file: string): Promise<string | undefined> {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+  let handle
+  try {
+    handle = await fsp.open(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+  try {
+    if (!(await handle.stat()).isFile()) throw new Error('Expected a regular configuration file.')
+    const data = await handle.readFile()
+    return new TextDecoder('utf-8', { fatal: true }).decode(data)
+  } finally {
+    await handle.close()
+  }
+}
+
+export async function readConfigObject<T extends object>(file: string, fallback: T): Promise<T> {
+  const raw = await readConfigText(file)
+  if (raw === undefined) return fallback
+  try {
+    const data: unknown = JSON.parse(raw)
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data as T
+  } catch {
+    // JSON.parse errors can contain a fragment of a private key or token.
+  }
+  throw new Error(
+    `The saved ${path.basename(file)} is invalid. Restore a valid backup before continuing.`,
+  )
 }
 
 export async function readJson<T>(filePath: string, fallback: T): Promise<T> {

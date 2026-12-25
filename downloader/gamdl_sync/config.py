@@ -6,21 +6,20 @@ expects it to take effect even though compose also passes an environment
 variable for it.
 
 Settings are re-read at the top of every cycle, so edits apply without a
-restart. Nothing here raises on bad input: an out-of-range number is clamped and
-an unrecognised enum falls back to the default, both with a warning. A daemon
-that refuses to start because someone typed ``"frequency": "soon"`` is worse than
-one that logs the problem and keeps syncing.
+restart. Individual invalid fields fall back to safe values. If the document
+itself cannot be read, downloads wait for recovery of the saved configuration.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from .state import atomic_write_json, read_json
+from .state import ConfigReadError, FileLock, atomic_write_json, read_config_text
 
 log = logging.getLogger(__name__)
 
@@ -392,11 +391,24 @@ def _from_json(base: Settings, data: dict[str, Any]) -> Settings:
     return replace(base, **values)
 
 
+def _read_settings(path: Path | str) -> dict[str, Any] | None:
+    raw = read_config_text(path)
+    if raw is None:
+        return None
+    try:
+        saved = json.loads(raw)
+        if isinstance(saved, dict):
+            return saved
+    except (ValueError, RecursionError):
+        pass
+    raise ConfigReadError("Invalid settings.json. Restore a valid backup before continuing.")
+
+
 def load_settings(settings_path: Path | str) -> Settings:
     """Build the effective configuration for this cycle."""
     settings = _from_env(Settings())
-    data = read_json(settings_path, {})
-    if isinstance(data, dict) and data:
+    data = _read_settings(settings_path)
+    if data:
         settings = _from_json(settings, data)
     # A playlist folder that was never set explicitly follows the library root.
     if not settings.playlist_m3u_dir:
@@ -418,8 +430,13 @@ def migrate_settings_file(settings_path: Path | str) -> bool:
     having any effect from that moment on.
     """
     path = Path(settings_path)
-    data = read_json(path, None)
-    if not isinstance(data, dict):
+    with FileLock(path, required=True):
+        return _migrate_locked(path)
+
+
+def _migrate_locked(path: Path) -> bool:
+    data = _read_settings(path)
+    if data is None:
         return False
     if data.get("schemaVersion") == SCHEMA_VERSION and not any(
         key in data for key in DEPRECATED_KEYS

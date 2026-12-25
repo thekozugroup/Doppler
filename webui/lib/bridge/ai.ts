@@ -7,7 +7,7 @@
 // the expected shape is discarded, leaving the rule-based verdict in place.
 import path from 'node:path'
 import fs from 'node:fs/promises'
-import { atomicWriteJson } from '../fsx.ts'
+import { atomicWriteJson, readConfigObject } from '../fsx.ts'
 import { BRIDGE_DIR } from './storage.ts'
 import { DEFAULT_RULES, rulesPrompt, type Rules } from './rules.ts'
 import type { Track, Verdict } from './types.ts'
@@ -104,19 +104,13 @@ const AI_FILE = path.join(BRIDGE_DIR, 'ai.json')
 const EMPTY: AiConfig = { enabled: false, preset: 'openrouter', baseUrl: '', model: '', apiKey: '' }
 
 export async function readAi(): Promise<AiConfig> {
-  try {
-    const saved = JSON.parse(await fs.readFile(AI_FILE, 'utf8')) as Partial<AiConfig>
-    return {
-      enabled: saved.enabled === true,
-      preset: typeof saved.preset === 'string' ? saved.preset : 'custom',
-      baseUrl: typeof saved.baseUrl === 'string' ? saved.baseUrl : '',
-      model: typeof saved.model === 'string' ? saved.model : '',
-      apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : '',
-    }
-  } catch {
-    // A missing or unreadable file means "not set up", never a crash: the
-    // model is optional and the built-in checks still run without it.
-    return { ...EMPTY }
+  const saved = await readConfigObject<Partial<AiConfig>>(AI_FILE, EMPTY)
+  return {
+    enabled: saved.enabled === true,
+    preset: typeof saved.preset === 'string' ? saved.preset : 'custom',
+    baseUrl: typeof saved.baseUrl === 'string' ? saved.baseUrl : '',
+    model: typeof saved.model === 'string' ? saved.model : '',
+    apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : '',
   }
 }
 export const aiStatus = (config: AiConfig): AiStatus => ({

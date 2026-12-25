@@ -13,7 +13,14 @@ import {
   STATUS_FILE,
 } from './paths.ts'
 import { redactLog } from './log.ts'
-import { atomicWriteJson, atomicWriteText, readJson, withFileLock } from './fsx.ts'
+import {
+  atomicWriteJson,
+  atomicWriteText,
+  readConfigText,
+  readConfigObject,
+  readJson,
+  withFileLock,
+} from './fsx.ts'
 import { canonicalKey, extractSlugName, normalizeUrl } from './apple-music.ts'
 import { artworkUrl } from './bridge/artwork.ts'
 
@@ -68,10 +75,9 @@ export async function removeStatusEntry(url: string): Promise<void> {
 }
 
 export async function readNameCache(): Promise<Record<string, NameCacheEntry>> {
-  const raw = await readJson<unknown>(NAME_CACHE_FILE, {})
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const raw = await readConfigObject<Record<string, unknown>>(NAME_CACHE_FILE, {})
   const out: Record<string, NameCacheEntry> = {}
-  for (const [url, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [url, value] of Object.entries(raw)) {
     // Legacy files stored a bare string per URL; upgrade on read like NameCache.
     if (typeof value === 'string') out[url] = { name: value }
     else if (value && typeof value === 'object' && !Array.isArray(value))
@@ -114,12 +120,8 @@ export function heartbeatAlive(beat: Heartbeat, now = Date.now()): boolean {
 // --------------------------------------------------------------------------
 
 export async function readPlaylistUrls(): Promise<string[]> {
-  let text: string
-  try {
-    text = await fsp.readFile(PLAYLISTS_FILE, 'utf-8')
-  } catch {
-    return []
-  }
+  const text = await readConfigText(PLAYLISTS_FILE)
+  if (text === undefined) return []
   const seen = new Set<string>()
   const urls: string[] = []
   for (const line of text.split('\n')) {
@@ -144,14 +146,12 @@ async function writePlaylistUrlsLocked(urls: string[]): Promise<void> {
   // Preserve the leading comment block so the header the file ships with is
   // not eaten the first time someone adds a playlist from the UI.
   const header: string[] = []
-  try {
-    const text = await fsp.readFile(PLAYLISTS_FILE, 'utf-8')
+  const text = await readConfigText(PLAYLISTS_FILE)
+  if (text !== undefined) {
     for (const line of text.split('\n')) {
       if (line.trim().startsWith('#') || !line.trim()) header.push(line)
       else break
     }
-  } catch {
-    // no existing file, no header to keep
   }
   const body = [...header, ...urls].join('\n')
   await atomicWriteText(PLAYLISTS_FILE, body.replace(/\n+$/, '') + '\n')

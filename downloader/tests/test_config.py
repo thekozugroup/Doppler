@@ -1,8 +1,7 @@
 """Configuration tests.
 
-Two properties matter most: a settings.json written by v1 must keep working, and
-no input may crash the loader. Every branch of the coercion helpers is exercised
-with hostile values.
+Settings written by v1 must keep working. Malformed documents suspend
+downloads while individual bad fields are normalised.
 """
 
 from __future__ import annotations
@@ -19,6 +18,7 @@ from gamdl_sync.config import (
     load_settings,
     migrate_settings_file,
 )
+from gamdl_sync.state import ConfigReadError
 
 
 @pytest.fixture(autouse=True)
@@ -95,10 +95,14 @@ def test_explicit_playlist_dir_is_respected(tmp_path: Path):
 # --------------------------------------------------------------------------- #
 
 
-def test_corrupt_json_falls_back_to_defaults(tmp_path: Path):
+@pytest.mark.parametrize("raw", [b"{bad json", b"[1, 2, 3]", b"null", b"\xff", b""])
+def test_unreadable_documents_cannot_select_default_paths_or_be_migrated(tmp_path: Path, raw):
     path = tmp_path / "s.json"
-    path.write_text("{not json", encoding="utf-8")
-    assert load_settings(path).frequency == 3600
+    path.write_bytes(raw)
+    for operation in (load_settings, migrate_settings_file):
+        with pytest.raises(ConfigReadError):
+            operation(path)
+        assert path.read_bytes() == raw
 
 
 def test_frequency_below_the_floor_is_clamped(tmp_path: Path):
@@ -136,10 +140,14 @@ def test_concurrency_is_bounded(tmp_path: Path):
     assert load_settings(write(tmp_path / "b.json", {"concurrency": 0})).concurrency == 1
 
 
-def test_a_json_array_instead_of_an_object_is_ignored(tmp_path: Path):
-    path = tmp_path / "s.json"
-    path.write_text("[1, 2, 3]", encoding="utf-8")
-    assert load_settings(path).frequency == 3600
+def test_settings_do_not_follow_symlinks(tmp_path: Path):
+    path = tmp_path / "settings.json"
+    target = write(tmp_path / "saved.json", {"frequency": 300})
+    path.symlink_to(target)
+    with pytest.raises(ConfigReadError):
+        migrate_settings_file(path)
+    assert path.is_symlink()
+    assert load_settings(target).frequency == 300
 
 
 # --------------------------------------------------------------------------- #
@@ -309,7 +317,8 @@ def test_a_truncate_of_zero_is_no_limit(tmp_path: Path):
         assert load_settings(path).truncate == expected
 
 
-def test_settings_nested_too_deeply_are_ignored(tmp_path: Path):
+def test_settings_nested_too_deeply_pause_downloads(tmp_path: Path):
     path = tmp_path / "settings.json"
     path.write_text("[" * 100_000, encoding="utf-8")
-    assert load_settings(path) == load_settings(tmp_path / "none.json")
+    with pytest.raises(ConfigReadError):
+        load_settings(path)

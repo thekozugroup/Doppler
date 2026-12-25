@@ -12,7 +12,7 @@ from . import account
 from .config import load_settings
 from .gamdl_runner import GAMDL_REQUIREMENT, probe_capabilities
 from .playlists import load_playlist_urls
-from .state import read_heartbeat
+from .state import ConfigReadError, read_heartbeat
 
 if TYPE_CHECKING:  # pragma: no cover
     from .daemon import Paths
@@ -30,7 +30,12 @@ class Check:
 
 
 def run_doctor(paths: Paths) -> int:
-    settings = load_settings(paths.settings)
+    try:
+        settings = load_settings(paths.settings)
+        urls = load_playlist_urls(paths.playlists)
+    except ConfigReadError as exc:
+        print(f" ✗  {exc}")
+        return 1
     checks: list[Check] = []
 
     caps = probe_capabilities()
@@ -46,7 +51,6 @@ def run_doctor(paths: Paths) -> int:
 
     checks.append(_check_account(paths.config_dir))
 
-    urls = load_playlist_urls(paths.playlists)
     checks.append(
         Check(
             "playlists",

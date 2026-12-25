@@ -15,6 +15,7 @@ from .control import SYNC_NOW, ControlChannel
 from .daemon import Daemon, Paths
 from .gamdl_runner import GAMDL_REQUIREMENT, probe_capabilities
 from .logging_setup import setup_logging
+from .state import ConfigReadError
 
 
 def become_daemon_user() -> None:
@@ -91,7 +92,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "show-config":
-        print(json.dumps(load_settings(paths.settings).to_json(), indent=2, ensure_ascii=False))
+        try:
+            settings = load_settings(paths.settings)
+        except ConfigReadError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        print(json.dumps(settings.to_json(), indent=2, ensure_ascii=False))
         return 0
 
     setup_logging(paths.logs, level=args.log_level)

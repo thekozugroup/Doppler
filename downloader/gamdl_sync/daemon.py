@@ -49,6 +49,7 @@ from .naming import (
 from .playlists import canonical_key, load_playlist_urls
 from .state import (
     PLAYLIST_FILE_MODE,
+    ConfigReadError,
     NameCache,
     StatusStore,
     atomic_write_text,
@@ -204,7 +205,10 @@ class Daemon:
         heartbeat = threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True)
         heartbeat.start()
         run_migrations(self.paths)
-        migrate_settings_file(self.paths.settings)
+        try:
+            migrate_settings_file(self.paths.settings)
+        except (ConfigReadError, OSError):
+            log.warning("Could not migrate settings.json. Keeping the original file.")
 
         try:
             with account.exclusive(self.paths.config_dir):
@@ -227,7 +231,13 @@ class Daemon:
 
         while not self.stop_event.is_set():
             self.cycle += 1
-            settings = load_settings(self.paths.settings)
+            try:
+                settings = load_settings(self.paths.settings)
+            except ConfigReadError as exc:
+                log.error("%s", exc)
+                self._beat("settings-unavailable")
+                self._sleep(EMPTY_RETRY_SECONDS)
+                continue
             self._beat("starting-cycle", force=True)
 
             try:
@@ -246,7 +256,13 @@ class Daemon:
             # other playlists as though the user had deleted them.
             # Requests are read first: whoever asks lists the playlist before asking.
             self._handle_commands()
-            configured = load_playlist_urls(self.paths.playlists)
+            try:
+                configured = load_playlist_urls(self.paths.playlists)
+            except ConfigReadError as exc:
+                log.error("%s", exc)
+                self._beat("playlists-unavailable")
+                self._sleep(EMPTY_RETRY_SECONDS)
+                continue
             targets = configured
             if self._requested_urls and not self._requested_all:
                 # The same playlist can be written in more than one way. One that

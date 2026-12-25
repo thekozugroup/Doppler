@@ -94,7 +94,7 @@ test('withFileLock serialises read-modify-write cycles', async () => {
 test('withFileLock breaks a stale lock instead of hanging forever', async () => {
   const dir = await tmpDir()
   const file = path.join(dir, 'stale.json')
-  const lock = file + '.webui.lock'
+  const lock = file + '.lock'
   await fsp.writeFile(lock, '999999 long-dead\n', 'utf-8')
   const past = new Date(Date.now() - 120_000)
   await fsp.utimes(lock, past, past)
@@ -117,7 +117,7 @@ test('withFileLock releases on error', async () => {
     /boom/,
   )
   // The lockfile must be gone, so the next writer does not wait for staleness.
-  await assert.rejects(fsp.stat(file + '.webui.lock'), /ENOENT/)
+  await assert.rejects(fsp.stat(file + '.lock'), /ENOENT/)
 })
 
 test('readTextTail returns the last N lines and null for a missing file', async () => {

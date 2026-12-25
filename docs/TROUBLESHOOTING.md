@@ -18,6 +18,11 @@ sync playlists, you can ignore a missing download sign-in.
 
 ## Downloads
 
+**Cannot read a saved file.** Back up the affected file privately.
+Check [permissions](#permissions) and UTF-8 encoding. Use regular files
+for settings and playlists. Restore invalid JSON from a known good backup.
+The downloader retries on its own. Reload the web page after a repair.
+
 | What you see | What to check |
 | --- | --- |
 | Sign-in required or expired | Open **Settings → Apple Music sign-in for downloads**. Run `docker compose exec gamdl-downloader doppler auth` in an interactive terminal. Apple may ask for a verification code |
