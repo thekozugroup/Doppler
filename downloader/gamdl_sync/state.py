@@ -16,6 +16,7 @@ import contextlib
 import json
 import logging
 import os
+import stat
 import tempfile
 import threading
 import time
@@ -34,8 +35,11 @@ __all__ = [
     "StatusStore",
     "atomic_write_json",
     "atomic_write_text",
+    "is_regular_file",
     "read_heartbeat",
     "read_json",
+    "stat_if_present",
+    "unused_path",
     "write_heartbeat",
 ]
 
@@ -49,6 +53,35 @@ __all__ = [
 #: it. Both sides of the fence use the same value — see webui/lib/fsx.ts.
 LOCK_STALE_SECONDS = 30.0
 LOCK_SUFFIX = ".lock"
+
+
+def stat_if_present(path: Path) -> os.stat_result | None:
+    """Keep access and I/O failures distinct from absence on Python 3.14.
+
+    Path.exists() and Path.is_file() now return False for every OSError.
+    Treating a failed lookup as absence can discard a playlist or one of its tracks.
+    """
+    try:
+        return path.stat()
+    except FileNotFoundError:
+        return None
+
+
+def is_regular_file(path: Path) -> bool:
+    info = stat_if_present(path)
+    return info is not None and stat.S_ISREG(info.st_mode)
+
+
+def unused_path(path: Path) -> Path:
+    """Keep earlier copies, including two moves with the same name in one second."""
+    candidate = path
+    stamp = int(time.time())
+    number = 0
+    while stat_if_present(candidate) is not None:
+        extra = f".{number}" if number else ""
+        candidate = path.with_name(f"{path.stem}.{stamp}{extra}{path.suffix}")
+        number += 1
+    return candidate
 
 
 @contextmanager

@@ -138,6 +138,17 @@ def test_quarantine_never_deletes(env):
     assert (playlists / ".trash" / "Stray.m3u8").read_text(encoding="utf-8") == "#EXTM3U\n"
 
 
+def test_quarantine_keeps_each_copy_in_the_same_second(env, monkeypatch):
+    daemon, _, playlists, _ = env
+    monkeypatch.setattr("time.time", lambda: 12345)
+    for name in ("first", "second", "third"):
+        source = playlists / "Stray.m3u8"
+        source.write_text(name, encoding="utf-8")
+        daemon._to_trash(source)
+    copies = (playlists / ".trash").glob("Stray*.m3u8")
+    assert {copy.read_text(encoding="utf-8") for copy in copies} == {"first", "second", "third"}
+
+
 # --------------------------------------------------------------------------- #
 # Collision suffixes must not depend on which playlists happened to sync
 # --------------------------------------------------------------------------- #

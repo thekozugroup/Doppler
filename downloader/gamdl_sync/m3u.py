@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .state import stat_if_present
+
 if TYPE_CHECKING:  # pragma: no cover
     from .tagcache import TagCache
 
@@ -70,7 +72,7 @@ def read_entries(playlist_path: Path, base_dir: Path | None = None) -> list[str]
     """
     try:
         text = playlist_path.read_text(encoding="utf-8", errors="replace")
-    except (OSError, FileNotFoundError):
+    except FileNotFoundError:
         return []
     # A BOM would otherwise become part of the first path.
     text = text.lstrip("﻿")
@@ -86,7 +88,7 @@ def _read_slots(playlist_path: Path) -> list[str]:
     """gamdl's lines by place in the playlist. A track it left out is an empty one."""
     try:
         lines = playlist_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
+    except FileNotFoundError:
         return []
     if lines and lines[0].lstrip("\ufeff").startswith("#EXTM3U"):
         del lines[0]
@@ -153,7 +155,7 @@ def _keep_failed(
 def _exists(path: Path) -> bool:
     """A name too long for the disk is not there. Any other error is raised."""
     try:
-        return path.exists()
+        return stat_if_present(path) is not None
     except OSError as exc:
         if exc.errno == errno.ENAMETOOLONG:
             return False

@@ -51,7 +51,9 @@ from .state import (
     NameCache,
     StatusStore,
     atomic_write_text,
+    is_regular_file,
     read_json,
+    unused_path,
     write_heartbeat,
 )
 from .tagcache import TagCache
@@ -406,12 +408,14 @@ class Daemon:
         Pruning against what the published playlists actually contain is what
         stops the cache growing without bound as a library churns.
         """
-        referenced: set[str] = set()
-        for name in names:
-            path = m3u_dir / f"{name}.m3u8"
-            for line in read_entries(path, m3u_dir):
-                referenced.add(str((m3u_dir / line).resolve(strict=False)))
         try:
+            # Skip pruning when a playlist could not be read. Its tracks may
+            # still be in use, and the next cycle can retry the lookup.
+            referenced: set[str] = set()
+            for name in names:
+                path = m3u_dir / f"{name}.m3u8"
+                for line in read_entries(path, m3u_dir):
+                    referenced.add(str((m3u_dir / line).resolve(strict=False)))
             self.tags.prune(referenced)
             self.tags.save()
         except Exception as exc:
@@ -600,7 +604,7 @@ class Daemon:
                 error=error,
             )
 
-        if (report.failed or report.no_tool or not finished) and target.is_file():
+        if (report.failed or report.no_tool or not finished) and is_regular_file(target):
             # Its entries are needed. One that cannot be read would look empty and
             # be replaced, so this raises.
             target.read_text(encoding="utf-8", errors="replace")
@@ -712,7 +716,7 @@ class Daemon:
             own = hashlib.sha1(url.encode()).hexdigest()[:8]
             move = _Move(name, Path(recorded), target, m3u_dir / f".{name}.{own}.new")
             try:
-                if not move.old.is_file():
+                if not is_regular_file(move.old):
                     continue
                 # Raises for a file that cannot be read, which would look empty.
                 move.old.read_text(encoding="utf-8", errors="replace")
@@ -768,7 +772,11 @@ class Daemon:
         for url, move in list(moves.items()):
             try:
                 leaving = [other.old for other in moves.values()]
-                if url in moves and move.target.is_file() and not _is_one_of(move.target, leaving):
+                if (
+                    url in moves
+                    and is_regular_file(move.target)
+                    and not _is_one_of(move.target, leaving)
+                ):
                     # Of a playlist that is no longer listed.
                     self._to_trash(move.target)
             except OSError as exc:
@@ -855,7 +863,7 @@ class Daemon:
             if path.stem.casefold() in keep or path in recorded:
                 continue
             try:
-                if path.is_file():
+                if is_regular_file(path):
                     self._to_trash(path)
             except OSError as exc:
                 log.warning("could not quarantine %s: %s", path.name, exc)
@@ -864,9 +872,7 @@ class Daemon:
     def _to_trash(path: Path) -> None:
         trash = path.parent / ".trash"
         trash.mkdir(parents=True, exist_ok=True)
-        destination = trash / path.name
-        if destination.exists():
-            destination = trash / f"{path.stem}.{int(time.time())}{path.suffix}"
+        destination = unused_path(trash / path.name)
         shutil.move(str(path), str(destination))
         log.info("moved unclaimed playlist file %s to .trash", path.name)
 
@@ -964,7 +970,7 @@ class Daemon:
 
 def _first_existing(*candidates: Path) -> Path | None:
     for candidate in candidates:
-        if candidate.is_file():
+        if is_regular_file(candidate):
             return candidate
     return None
 
@@ -989,7 +995,7 @@ class _NameInUseError(Exception):
 def _takes_a_name(path: Path) -> bool:
     """Whether a new file cannot have this name. One that cannot be looked up does take it."""
     try:
-        return path.is_file()
+        return is_regular_file(path)
     except OSError:
         return True
 
