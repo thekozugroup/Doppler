@@ -3,7 +3,7 @@
   <h1>Doppler</h1>
   <p>Sync Apple Music and YouTube Music playlists. Keep a local library for Navidrome.</p>
   <p>
-    <a href="https://github.com/thekozugroup/Doppler/actions/workflows/ci.yml"><img src="https://github.com/thekozugroup/Doppler/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main" /></a>
+    <a href="https://github.com/thekozugroup/Gamdldocker/actions/workflows/ci.yml"><img src="https://github.com/thekozugroup/Gamdldocker/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main" /></a>
     <img src="https://img.shields.io/badge/Docker-Compose-1d4ed8?style=flat-square" alt="Docker Compose" />
     <img src="https://img.shields.io/badge/gamdl-5.x-262626?style=flat-square" alt="gamdl 5.x" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-157349?style=flat-square" alt="MIT license" /></a>
@@ -32,6 +32,9 @@ playlist to copy from and review the proposed changes before applying them.
 </div>
 
 > [!IMPORTANT]
+> **Testing gamdl 5 before it reaches main?** [Try one playlist in isolation](./docs/MIGRATION.md#try-one-playlist).
+> The quick start below is for the release on `main`.
+>
 > **Upgrading from Gamdldocker?** [Read the migration guide first](./docs/MIGRATION.md).
 > The existing folders and Compose names still work. Downloads pause until you
 > sign in again for gamdl 5.
@@ -54,7 +57,7 @@ Install [Docker with Compose](https://docs.docker.com/compose/install/) and Git.
 Run these commands in a terminal on the Docker host for a **new installation**.
 
 ```sh
-git clone https://github.com/thekozugroup/Doppler.git
+git clone https://github.com/thekozugroup/Gamdldocker.git Doppler
 cd Doppler
 cp .env.example .env
 chmod 600 .env
