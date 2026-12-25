@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **Python.** The downloader now uses Python 3.14 and Mutagen 1.48.1 or later.
+- **Playlist files.** A failed file lookup stops the affected playlist from
+  replacing a file or dropping a track. Moving files with the same name to
+  the trash within one second keeps each copy.
 - **Node.js.** The web UI and playlist sync now run on Node.js 26 LTS.
 - **Web UI.** Updated Next.js to 16.5.3 and the controls for dialogs, menus,
   lists, switches, tabs and tooltips. The layout and themes stay the same.

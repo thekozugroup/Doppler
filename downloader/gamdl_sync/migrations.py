@@ -16,7 +16,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .state import PRIVATE_FILE_MODE, atomic_write_json, read_json
+from .state import (
+    PRIVATE_FILE_MODE,
+    atomic_write_json,
+    is_regular_file,
+    read_json,
+    stat_if_present,
+    unused_path,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from .daemon import Paths
@@ -63,7 +70,7 @@ def _move_legacy_playlist_folder(paths: Paths) -> None:
     settings = load_settings(paths.settings)
     legacy = Path(settings.output_location) / "Playlists"
     destination = Path(settings.playlist_m3u_dir)
-    if not legacy.is_dir():
+    if stat_if_present(legacy) is None:
         return
     if _same_directory(legacy, destination):
         # On a case-insensitive mount (Docker Desktop on macOS and Windows)
@@ -75,11 +82,9 @@ def _move_legacy_playlist_folder(paths: Paths) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     moved = 0
     for source in legacy.rglob("*"):
-        if not source.is_file() or source.suffix.lower() not in (".m3u", ".m3u8"):
+        if not is_regular_file(source) or source.suffix.lower() not in (".m3u", ".m3u8"):
             continue
-        target = destination / source.name
-        if target.exists():
-            target = destination / f"{source.stem}.{int(time.time())}{source.suffix}"
+        target = unused_path(destination / source.name)
         try:
             shutil.move(str(source), str(target))
             moved += 1

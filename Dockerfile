@@ -10,7 +10,7 @@
 # --------------------------------------------------------------------------- #
 # Stage 1 — build the virtualenv
 # --------------------------------------------------------------------------- #
-FROM python:3.12-slim AS builder
+FROM python:3.14-slim AS builder
 
 # Empty means the newest release this project can use. Pin it (e.g. 3.9.1) for a
 # reproducible image; the runtime auto-update can still move forward from there.
@@ -28,7 +28,7 @@ ENV VIRTUAL_ENV=/opt/venv
 RUN python -m venv "$VIRTUAL_ENV"
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 
-RUN pip install --no-cache-dir --upgrade pip setuptools wheel
+RUN pip install --no-cache-dir --upgrade pip "setuptools>=84.2.1" wheel
 
 # gamdl first, on its own layer: it is the slowest install and the one most
 # likely to change, so keeping it separate keeps rebuilds of our own code fast.
@@ -37,7 +37,7 @@ RUN if [ -n "$GAMDL_VERSION" ]; then \
     else \
         pip install --no-cache-dir "gamdl>=3.8,<4"; \
     fi \
-    && pip install --no-cache-dir mutagen \
+    && pip install --no-cache-dir "mutagen>=1.48.1" \
     && gamdl --version
 
 # N_m3u8DL-RE.
@@ -120,7 +120,7 @@ RUN gamdl --version > /opt/gamdl-baseline 2>&1 || echo "unknown" > /opt/gamdl-ba
 # --------------------------------------------------------------------------- #
 # Stage 2 — runtime
 # --------------------------------------------------------------------------- #
-FROM python:3.12-slim
+FROM python:3.14-slim
 
 LABEL org.opencontainers.image.title="gamdl-downloader" \
       org.opencontainers.image.description="Scheduled Apple Music playlist sync built on gamdl" \

@@ -28,15 +28,15 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: downloader/pyproject.toml
 
       - name: Install downloader without gamdl
         run: |
           python -m pip install --upgrade pip
+          pip install "pytest>=9.2.0" "pytest-cov>=7.1.0" "ruff>=0.17.8" "mutagen>=1.48.1"
           pip install --no-deps -e downloader
-          pip install "pytest>=8.0" "pytest-cov>=5.0" "ruff>=0.6" "mutagen>=1.45"
 
       - name: Confirm gamdl is not installed
         run: |

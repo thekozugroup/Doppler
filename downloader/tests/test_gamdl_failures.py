@@ -91,6 +91,9 @@ def tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         )
         path.chmod(0o755)
 
+    # A test that has not set up an output must never fall through to an
+    # installed gamdl, including in the release workflow.
+    install("sys.exit(127)")
     return install
 
 
@@ -1293,16 +1296,16 @@ def test_a_track_that_cannot_be_looked_up_is_not_taken_for_a_missing_one(
     daemon, tool, library, monkeypatch
 ):
     songs, published = library
-    exists = Path.exists
+    stat = Path.stat
 
     def refuse(self, **options):
         if self.name == Path(songs[2]).name:
             raise PermissionError(13, "Permission denied")
-        return exists(self, **options)
+        return stat(self, **options)
 
     daemon.names.set_name(ROCK, "Rock")
     daemon.status.mark_finished(ROCK, "complete", song_count=5, available_count=5)
-    monkeypatch.setattr(Path, "exists", refuse)
+    monkeypatch.setattr(Path, "stat", refuse)
     tool(replay("ok", *songs))
     daemon._run_cycle(daemon.settings, [ROCK])
     status = daemon.status.read()[ROCK]
