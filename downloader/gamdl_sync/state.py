@@ -111,8 +111,15 @@ def FileLock(path: Path, *, timeout: float = 30.0, required: bool = False) -> It
         except FileExistsError:
             if _lock_is_stale(lock_path):
                 log.warning("breaking a stale lock on %s", path.name)
-                with contextlib.suppress(OSError):
+                try:
                     lock_path.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    if required:
+                        raise
+                    log.warning("could not remove the stale lock on %s; proceeding", path.name)
+                    break
                 continue
             if time.monotonic() >= deadline:
                 if required:

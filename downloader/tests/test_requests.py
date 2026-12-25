@@ -96,24 +96,30 @@ def loop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 @pytest.mark.parametrize("name", ["settings.json", "playlists.txt"])
 def test_unreadable_config_pauses_until_repaired(tmp_path, monkeypatch, name, caplog):
-    run = Loop(tmp_path, monkeypatch, [A])
+    run = Loop(tmp_path, monkeypatch, [A, B])
+    run.daemon._requested_urls.add(A)
     path = run.config / name
     original = path.read_bytes() if path.exists() else b'{"schemaVersion": 2}'
     path.write_bytes(b"sample-private-content\xff")
     waits = []
 
-    def wait(_interval):
-        waits.append(run.daemon._state)
-        if len(waits) == 1:
-            assert run.synced == []
-            assert path.read_bytes() == b"sample-private-content\xff"
-            path.write_bytes(original)
-        else:
-            run.daemon.stop_event.set()
+    original_wait = run.daemon.stop_event.wait
 
-    monkeypatch.setattr(run.daemon, "_sleep", wait)
+    def wait(interval):
+        if interval != module.EMPTY_RETRY_SECONDS:
+            return original_wait(interval)
+        waits.append(run.daemon._state)
+        assert len(waits) == 1
+        assert run.synced == []
+        assert run.daemon._requested_urls == {A}
+        assert path.read_bytes() == b"sample-private-content\xff"
+        path.write_bytes(original)
+        return False
+
+    monkeypatch.setattr(run.daemon.stop_event, "wait", wait)
+    monkeypatch.setattr(run.daemon, "_sleep", lambda _: run.daemon.stop_event.set())
     assert run.daemon.run() == 0
-    assert waits == [name.split(".")[0] + "-unavailable", "sleeping"]
+    assert waits == [name.split(".")[0] + "-unavailable"]
     assert run.synced == [(2, A)]
     assert "sample-private-content" not in caplog.text
 
