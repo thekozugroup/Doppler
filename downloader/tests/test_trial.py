@@ -53,6 +53,17 @@ def test_trial_only_records_digests_and_requires_a_second_completion(sample):
     assert trial.check(config, root, snapshot=False).startswith("Verified.")
 
 
+def test_single_track_trial(sample):
+    config, root, track, playlist, _ = sample
+    track.unlink()
+    playlist.write_text("../private-2.m4a\n")
+    report = config / "playlist-status.json"
+    state = json.loads(report.read_text())
+    state["private-url"]["songCount"] = 1
+    report.write_text(json.dumps(state))
+    assert "1 playlist entry, 1 media file." in trial.check(config, root, snapshot=True)
+
+
 @pytest.mark.parametrize("change", ["order", "removed", "extra", "modified", "link"])
 def test_trial_refuses_a_changed_library(sample, change):
     config, root, track, playlist, finish = sample
