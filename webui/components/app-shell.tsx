@@ -43,6 +43,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function Frame({ pathname, children }: { pathname: string; children: React.ReactNode }) {
+  // Use document navigation across the stricter policy on the sign-in page.
+  const NavLink = pathname === '/account' ? 'a' : Link
   // Marked in the navigation, so any screen says whether a playlist needs a visit.
   const bridge = useBridge()
   const status = useStatus()
@@ -65,18 +67,18 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
           style={{ paddingTop: 'calc(0.5rem + env(safe-area-inset-top))' }}
         >
           <div className="dark panel pointer-events-auto mx-auto flex h-12 w-full max-w-[68rem] items-center gap-3 pr-2 pl-4 max-[24rem]:gap-1 max-[24rem]:pl-3 sm:gap-5">
-            <Link
+            <NavLink
               href="/"
               className="inline-flex min-h-8 shrink-0 items-center pointer-coarse:min-h-11"
             >
               <Wordmark />
-            </Link>
+            </NavLink>
 
             <nav aria-label="Main" className="hidden items-center gap-1.5 lg:flex">
               {NAV.map((item) => {
                 const active = isActive(item)
                 return (
-                  <Link
+                  <NavLink
                     key={item.href}
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
@@ -90,7 +92,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                   >
                     {item.label}
                     {item.href === '/' ? <ReviewMark count={toReview} known={counted} /> : null}
-                  </Link>
+                  </NavLink>
                 )
               })}
             </nav>
@@ -123,7 +125,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
               const Icon = item.icon
               return (
                 <li key={item.href}>
-                  <Link
+                  <NavLink
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
@@ -156,7 +158,7 @@ function Frame({ pathname, children }: { pathname: string; children: React.React
                         </span>
                       ) : null}
                     </span>
-                  </Link>
+                  </NavLink>
                 </li>
               )
             })}
@@ -184,6 +186,7 @@ function ReviewMark({ count, known }: { count: number; known: boolean }) {
  * word. It links to the page where the next question gets answered.
  */
 function DownloaderStatus({ bridge }: { bridge: ReturnType<typeof useBridge> }) {
+  const onAccount = usePathname() === '/account'
   const { data, error, unreachable } = useStatus()
 
   let tone = ''
@@ -238,6 +241,8 @@ function DownloaderStatus({ bridge }: { bridge: ReturnType<typeof useBridge> }) 
     }
   }
 
+  const opensAccount = !onAccount && target.href === '/account'
+  const StatusLink = onAccount || opensAccount ? 'a' : Link
   // A change of status is said once, then the words are taken away again: the
   // link beside this already holds them, and they are not to be read twice.
   const [said, setSaid] = React.useState('')
@@ -252,10 +257,12 @@ function DownloaderStatus({ bridge }: { bridge: ReturnType<typeof useBridge> }) 
 
   return (
     <>
-      <Link
-        href={target.href}
+      <StatusLink
+        href={onAccount && target.href === '/account' ? '#content' : target.href}
+        target={opensAccount ? '_blank' : undefined}
+        rel={opensAccount ? 'noopener noreferrer' : undefined}
         // One sentence each, with no stray space before the full stop.
-        aria-label={`${label.replace(/…$/, '')}. Open ${target.name}.`}
+        aria-label={`${label.replace(/…$/, '')}. Open ${target.name}${opensAccount ? ' in a new window' : ''}.`}
         className={cn(
           // As wide as “Downloader ready” from the start, so the first answer does not resize it.
           // Under 384 px the shorter text is shown, and the width is that of “Downloading”.
@@ -266,7 +273,7 @@ function DownloaderStatus({ bridge }: { bridge: ReturnType<typeof useBridge> }) 
         {/* The link's name is its aria-label, the full text at every width. */}
         <span className="truncate max-[24rem]:hidden">{label}</span>
         <span className="hidden truncate max-[24rem]:block">{short}</span>
-      </Link>
+      </StatusLink>
       {/* Changes are announced from outside the link, so its name stays its text. */}
       <span role="status" className="sr-only">
         {said}

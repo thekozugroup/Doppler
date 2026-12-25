@@ -1,7 +1,6 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
 
 import { PageHeader } from '@/components/page-header'
 import { TryAgain } from '@/components/try-again'
@@ -9,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useStatus } from '@/hooks/use-status'
 import { cn } from '@/lib/utils'
+import { BrowserSignIn } from './browser-sign-in'
 
 const titles = {
   'signed-in': 'Apple Music session saved',
@@ -55,7 +55,7 @@ export function AccountPage() {
   const saved = state === 'signed-in'
   const compose = data?.trial ? './scripts/trial.sh' : 'docker compose'
   return (
-    <div className="page">
+    <div className="page gap-8">
       <PageHeader
         title="Apple Music sign-in"
         lede="This account is for downloads. Playlist sync has its own connection in Settings."
@@ -87,11 +87,14 @@ export function AccountPage() {
             Start the downloader first with <code>{compose} up -d gamdl-downloader</code>.
           </p>
         ) : null}
+        {data && data.downloader.alive && !data.trial && state !== 'unavailable' && !error ? (
+          <BrowserSignIn saved={saved} refresh={refresh} />
+        ) : null}
       </section>
       {data && (
         <section className="flex max-w-2xl flex-col gap-3" aria-labelledby="terminal-heading">
           <h2 id="terminal-heading" className="section-title">
-            {saved ? 'Sign in again' : 'Sign in from a terminal'}
+            {saved ? 'Sign in again from a terminal' : 'Sign in from a terminal'}
           </h2>
           <p className="text-subhead">
             {data.trial
@@ -108,7 +111,7 @@ export function AccountPage() {
       {saved || state === 'expired' ? (
         <section className="flex max-w-2xl flex-col gap-3" aria-labelledby="logout-heading">
           <h2 className="section-title" id="logout-heading">
-            Sign out
+            Sign out from a terminal
           </h2>
           <p className="text-subhead">
             Remove the local session and pause downloads. Your files stay in place.
@@ -118,11 +121,11 @@ export function AccountPage() {
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" asChild>
-          <Link href="/settings">Back to Settings</Link>
+          <a href="/settings">Back to Settings</a>
         </Button>
         {saved ? (
           <Button asChild>
-            <Link href="/">Open Playlists</Link>
+            <a href="/">Open Playlists</a>
           </Button>
         ) : null}
       </div>

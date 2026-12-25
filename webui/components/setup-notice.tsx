@@ -33,7 +33,14 @@ function IssueBanner({ issue }: { issue: Issue }) {
       </div>
       {issue.href ? (
         <Button asChild variant="secondary" className="self-start sm:self-center">
-          <Link href={issue.href}>{issue.action}</Link>
+          {issue.href === '/account' ? (
+            <a href="/account" target="_blank" rel="noopener noreferrer">
+              {issue.action}
+              <span className="sr-only"> (opens a new window)</span>
+            </a>
+          ) : (
+            <Link href={issue.href}>{issue.action}</Link>
+          )}
         </Button>
       ) : null}
     </div>

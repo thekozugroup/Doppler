@@ -15,8 +15,23 @@ daemon, configuration folder and backups as access to your accounts.
   Use the same `PUID` and `PGID` on all services. Keep private keys outside
   this checkout and protect backups.
 - Enter an Apple Account password or verification code only in the interactive
-  downloader terminal. Never put it in a file, environment variable, URL,
-  issue, chat, or agent input.
+  downloader terminal or your own [Settings window](docs/CONFIGURATION.md#apple-music-sign-in-window).
+  Never put it in a file, environment variable, URL, issue, chat or agent input.
+
+## Download sign-in
+
+The terminal keeps Apple credentials off the web server. Browser sign-in
+requires a Doppler session on localhost or the configured HTTPS address.
+The web server passes the email, password and code in memory to a
+short-lived process in the downloader. Doppler does not save or log
+the password or code. Only the downloader can read the saved Apple session.
+The session may contain account identifiers. Local sign-out removes
+account access and can leave device information in the private file.
+
+Protect the entire connection. Use a browser and reverse proxy you trust.
+Disable request recording, body logging and disk buffering on `/api/account`.
+Never share network traces or allow an agent to handle the sign-in.
+Use a separate MCP token. A shared web token grants owner access.
 
 ## What is stored
 
@@ -35,7 +50,9 @@ separate music server can read them. Keep the music folder private.
 
 The downloader keeps its Apple session in a directory with mode `0700`
 and a file with mode `0600`. Compose masks this directory in the web UI
-and sync worker. They see a separate status value. They share other parts
+and sync worker. They see a separate status value. The web UI has read-only
+access to the volume containing the private login socket. No session files
+are stored there. All three services share other parts
 of `config/`, including the sync credentials. The music mount is read-only
 in the UI. No service needs the Docker socket.
 

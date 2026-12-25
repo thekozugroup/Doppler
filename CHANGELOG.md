@@ -11,7 +11,6 @@
 - **Secret checks.** CI scans the tested Git history for credentials and
   hides matching values. [Security](SECURITY.md#before-pushing-code)
   includes the checks to run locally before pushing.
-
 - **Doppler.** The project has a new name and a wave logo. The web app,
   browser tab, sign-in window and MCP server show Doppler. The Compose
   project, services, image names and storage locations stay the same.
@@ -26,6 +25,9 @@
 - **Apple Music sign-in.** Sign in again for downloads. Settings and MCP show
   when a new sign-in is needed. Playlist sync keeps its separate connections.
   A legacy cookie file stays in place and is no longer used.
+- **Sign-in window.** Sign in or out from Settings with a Doppler login on
+  localhost or the configured HTTPS address. Terminal access remains available.
+  The updater checks the browser sign-in API before activating a new gamdl.
 - **Downloads.** Doppler uses gamdl 5.x. The downloader reads its new exit
   codes and progress reports. Account errors and signed links stay out of Activity.
 - **Library upgrade.** A one-time scan finds files tagged with Apple track

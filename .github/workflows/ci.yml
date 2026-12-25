@@ -14,12 +14,9 @@ permissions:
   contents: read
 
 jobs:
-  # gamdl_sync only ever shells out to the `gamdl` binary (see gamdl_runner.py) —
-  # it never `import`s the gamdl package — so the whole point of this job is to
-  # prove that stays true. We install the package with --no-deps and add the
-  # dev/runtime extras by hand instead of letting `pip install .[dev]` pull
-  # gamdl in; if a future change adds a module-level `import gamdl`, this job
-  # fails with an ImportError instead of the coupling going unnoticed.
+  # Keep the daemon independent of the selected gamdl environment.
+  # Downloads and terminal sign-in use the CLI. Only the isolated browser
+  # sign-in worker imports the SDK. The image job checks its actual API.
   python:
     name: Python (downloader)
     runs-on: ubuntu-latest

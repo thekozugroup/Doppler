@@ -25,7 +25,10 @@ The downloader retries on its own. Reload the web page after a repair.
 
 | What you see | What to check |
 | --- | --- |
-| Sign-in required or expired | Open **Settings → Apple Music sign-in for downloads**. Run `docker compose exec gamdl-downloader doppler auth` in an interactive terminal. Apple may ask for a verification code |
+| Sign-in required or expired | Open **Settings → Apple Music sign-in for downloads** or run `docker compose exec gamdl-downloader doppler auth` in an interactive terminal. Apple may ask for a verification code |
+| No sign-in form | Check the [web login and address](CONFIGURATION.md#apple-music-sign-in-window). Use the same user IDs on both containers and keep the shared `doppler-login` volume. The trial uses only the terminal |
+| Browser sign-in unavailable | Check that the downloader can write to its private `/dev/shm` and both containers share the login volume. Use the terminal command above if needed |
+| Code expired | Start over in one window. Enter the code within two minutes. After five unsuccessful starts, wait ten minutes |
 | “Requires an interactive terminal” | Omit `-T`. Use a terminal on the host or an interactive SSH session. Keep the password and code out of scripts |
 | Downloader busy | Wait for the current download, update or sign-in. Use one downloader per config folder. Leave lock files in place |
 | Account unavailable | Check the [folder permissions](#permissions) and ownership. The account directory must be private. Do not replace it with a symbolic link |

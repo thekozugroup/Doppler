@@ -72,11 +72,28 @@ lock. The downloader also holds an advisory file lock while using its account.
 
 ### Apple sign-in
 
-**Settings → Apple Music sign-in for downloads** opens `/account`. It reads
-the public state and supplies terminal commands. The password and verification
-code go to the interactive `gamdl auth` process on the Docker host.
-[The CLI](../downloader/gamdl_sync/__main__.py) switches to the configured
-user before running the command. See [Sign in again](MIGRATION.md#sign-in-again-for-downloads).
+**Settings → Apple Music sign-in for downloads** opens `/account` in its
+own window. The [terminal command](MIGRATION.md#sign-in-again-for-downloads)
+switches to the configured user and runs interactive `gamdl auth`. The
+browser form uses the same gamdl account API in a separate process.
+
+1. [The web route](../webui/app/api/account/route.ts) requires a signed
+   browser session and a same-origin JSON POST on localhost or configured
+   HTTPS. An open UI, a bearer token or an MCP connection cannot use it.
+2. [The web server](../webui/lib/download-login.ts) connects to
+   `/run/doppler/auth.sock` in a local volume mounted read-only on the UI.
+   The sync worker and trial have no mount. [The downloader](../downloader/gamdl_sync/web_login.py)
+   checks the peer's user ID and acquires the account lock before the web
+   server forwards credentials.
+3. An [isolated worker](../downloader/gamdl_sync/auth_worker.py) in the
+   active gamdl environment reads the input from that socket. It has no
+   console output. Replies contain only fixed status values. A verification
+   request stays in memory for up to two minutes, tied to a random ID held
+   by that window. Cancelling closes the socket and stops the worker.
+   The SDK writes intermediate snapshots to a private temporary directory
+   on the downloader's in-memory `/dev/shm` mount.
+   A successful exchange with the window still connected replaces the
+   saved session. A failed or abandoned attempt leaves it in place.
 
 The private session is `.gamdl/apple-auth.json`. The folder has mode
 `0700` and the file `0600`. Only a successful sign-in sets `signed-in`.
@@ -100,7 +117,7 @@ addresses or account details.
 
 [updater.py](../downloader/gamdl_sync/updater.py) checks for stable
 `gamdl[widevine]>=5,<6` releases. It installs a candidate in a separate
-environment under `/opt/gamdl-updates`, checks its dependencies and CLI,
+environment under `/opt/gamdl-updates`, checks its dependencies, CLI and sign-in API,
 then switches the active link. A failed check keeps or restores the
 previous installation locally. Recreating the container starts from the
 image version. [The release watch](../.github/workflows/README.md) also

@@ -19,7 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from gamdl_sync import account, daemon
+from gamdl_sync import account, auth_worker, daemon
 from gamdl_sync.config import Settings
 from gamdl_sync.gamdl_runner import GamdlCapabilities, GamdlResult, build_args
 from gamdl_sync.media_index import index_library
@@ -65,6 +65,7 @@ def exercise_auth(config: Path) -> None:
     from gamdl.cli import session
     from gamdl.cli.main import main
 
+    auth_worker.check_api(AppleMusicApi)
     private = config / ".gamdl"
     snapshot = private / "apple-auth.json"
     prompts = []

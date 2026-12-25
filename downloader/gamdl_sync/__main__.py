@@ -16,6 +16,7 @@ from .daemon import Daemon, Paths
 from .gamdl_runner import GAMDL_REQUIREMENT, probe_capabilities
 from .logging_setup import setup_logging
 from .state import ConfigReadError
+from .web_login import serve
 
 
 def become_daemon_user() -> None:
@@ -107,7 +108,8 @@ def main(argv: list[str] | None = None) -> int:
 
         return run_doctor(paths)
 
-    return Daemon(paths).run()
+    with serve(paths.config_dir):
+        return Daemon(paths).run()
 
 
 if __name__ == "__main__":

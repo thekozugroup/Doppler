@@ -167,7 +167,7 @@ def update(tool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     calls = []
     subject = Updater(root=root, state_path=tmp_path / "update.json")
 
-    def run(*, release="5.0.1", failure=None, **options):
+    def run(*, release="5.0.1", failure=None, broken_api=False, **options):
         def pip(*args, target=None):
             calls.append(args)
             if target is None:
@@ -176,6 +176,16 @@ def update(tool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                 )
             if args[0] == "install":
                 tool("", destination=target / "bin" / "gamdl", **options)
+                # The login check must run in the candidate's interpreter.
+                api = next((target / "lib").glob("python*/site-packages")) / "gamdl"
+                api.mkdir()
+                (api / "__init__.py").touch()
+                params = "" if broken_api else ", *, get_credentials, get_2fa_code, sign_in_again"
+                (api / "api.py").write_text(
+                    "class AppleMusicApi:\n"
+                    f"    async def from_apple_auth(path{params}): raise AssertionError\n"
+                    "    async def logout_apple_auth(path): raise AssertionError\n"
+                )
                 if failure:
                     raise failure
             return ""
@@ -213,6 +223,7 @@ def test_a_good_update_is_kept(tool, update):
         {"version": "6.0"},
         {"auth_help": "--apple-auth-path"},
         {"scan_help": "--other"},
+        {"broken_api": True},
     ],
 )
 def test_a_bad_update_leaves_the_working_installation_intact(tool, update, options):
