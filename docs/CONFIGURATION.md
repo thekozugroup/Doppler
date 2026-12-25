@@ -74,6 +74,29 @@ which disables this check. A rejected host returns HTTP 421.
 4. Enable `WEBUI_TRUST_PROXY=1` only when the proxy controls the last
    address in `X-Forwarded-For` and direct connections are blocked.
 
+### Apple Music sign-in window
+
+**Settings → Apple Music sign-in for downloads** opens a separate window.
+To use its form, set a Doppler token or username and password, recreate
+the web container with `docker compose up -d` and sign in to Doppler.
+
+- On the Docker host use `http://localhost:3000` or a loopback IP address.
+  Adjust the port if necessary. Ordinary HTTP on a LAN address is refused.
+- For remote access use the exact HTTPS origin in `WEBUI_BASE_URL`.
+  Have the proxy set `X-Forwarded-Proto: https`. If it replaces `Host`,
+  it must set `X-Forwarded-Host` to the original host and port and you
+  must enable `WEBUI_TRUST_PROXY=1` as described above.
+- Disable request body logging, recording and disk buffering at the proxy
+  for `/api/account`. Use a trusted browser. Decline password saving.
+- Enter the code in the same window within two minutes. Cancel an unfinished
+  attempt before starting another. After five unsuccessful starts in ten
+  minutes, wait before retrying.
+
+Doppler passes the email, password and code through its web server in
+memory. To keep them on the downloader, use the [interactive terminal](MIGRATION.md#sign-in-again-for-downloads).
+This also works when the form is unavailable. The isolated trial uses
+only the terminal.
+
 ## Downloads
 
 | Saved key | Default | Effect |

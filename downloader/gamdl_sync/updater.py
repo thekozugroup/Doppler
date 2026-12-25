@@ -160,7 +160,7 @@ class Updater:
             self._pip("check", target=stage)
             executable = stage / "bin" / "gamdl"
             candidate = probe_capabilities(str(executable))
-            if candidate.usable and candidate.version == version:
+            if candidate.usable and candidate.version == version and self._supports_login(stage):
                 # Reserve the rollback link before switching, even if the disk
                 # fills or the last verification fails with an exception.
                 backup = stage / "previous"
@@ -191,3 +191,21 @@ class Updater:
             for release in self.root.glob("release-*") if accepted else (stage,):
                 if release not in active.parents and not release.is_symlink():
                     shutil.rmtree(release, ignore_errors=True)
+
+    @staticmethod
+    def _supports_login(stage: Path) -> bool:
+        """Check the staged SDK in its own interpreter before activating it."""
+        worker = Path(__file__).with_name("auth_worker.py")
+        try:
+            result = subprocess.run(
+                [str(stage / "bin" / "python"), "-I", "-B", str(worker), "--check"],
+                env=gamdl_env(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=30,
+            )
+            return result.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False

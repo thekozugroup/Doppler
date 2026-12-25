@@ -47,10 +47,33 @@ const nextConfig = {
               "img-src 'self' data: blob: https://*.mzstatic.com https://i.ytimg.com https://*.ggpht.com https://*.googleusercontent.com",
               "font-src 'self' data:",
               "connect-src 'self' https://*.music.apple.com https://*.itunes.apple.com",
-              "frame-src https://*.music.apple.com https://*.apple.com",
+              'frame-src https://*.music.apple.com https://*.apple.com',
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",
+              "object-src 'none'",
+            ].join('; '),
+          },
+        ],
+      },
+      {
+        // The download login never loads MusicKit or contacts any other origin.
+        source: '/account',
+        headers: [
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+          {
+            key: 'Content-Security-Policy',
+            value: [
+              "default-src 'self'",
+              "script-src 'self' 'unsafe-inline'" +
+                (process.env.NODE_ENV === 'production' ? '' : " 'unsafe-eval'"),
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' data:",
+              "connect-src 'self'",
+              "frame-src 'none'",
+              "frame-ancestors 'none'",
+              "base-uri 'none'",
+              "form-action 'none'",
               "object-src 'none'",
             ].join('; '),
           },

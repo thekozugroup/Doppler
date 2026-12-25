@@ -13,6 +13,7 @@
 *.pfx
 *.crt
 *.wvd
+*.sock
 compose.override.y*ml
 docker-compose.override.y*ml
 secrets/

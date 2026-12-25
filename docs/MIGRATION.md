@@ -14,11 +14,8 @@ or later and a free port 3300. Run it on a private computer. This local
 test uses no web login. It has its own containers, images, temporary volume
 and `trial/` folder. It ignores your installation's `.env` and Compose overrides.
 
-For the pre-release trial, use the upgrade branch. Once it reaches
-`main`, omit `--branch upgrade/gamdl-5`.
-
 ```sh
-git clone --branch upgrade/gamdl-5 https://github.com/thekozugroup/Doppler.git Doppler-test
+git clone https://github.com/thekozugroup/Doppler.git Doppler-test
 cd Doppler-test
 ./scripts/trial.sh build --pull
 ./scripts/trial.sh up -d --wait
@@ -73,8 +70,8 @@ for Compose commands.
 
 ## Upgrade
 
-After the upgrade reaches `main`, run this from the original checkout
-on `main`. If you use SSH, set the remote to `git@github.com:thekozugroup/Doppler.git` instead of the HTTPS address below.
+Run these commands from your original checkout on `main`. For SSH, replace
+the HTTPS URL in the first command with `git@github.com:thekozugroup/Doppler.git`.
 
 ```sh
 git remote set-url origin https://github.com/thekozugroup/Doppler.git
@@ -114,20 +111,25 @@ MCP report that a new sign-in is needed. The old `cookies.txt` stays in
 place and is no longer read. Protect it like a password. The MusicKit and
 Google connections for playlist sync are separate.
 
-Open **Settings → Apple Music sign-in for downloads**. In an interactive
-terminal on the Docker host, run
+Open **Settings → Apple Music sign-in for downloads**. Choose one method.
+
+- **In the browser**, with a Doppler login on localhost or [configured HTTPS](CONFIGURATION.md#apple-music-sign-in-window),
+  enter your Apple Account email and password in the separate window. If
+  prompted, enter the six-digit code within two minutes.
+- **In a terminal** on the Docker host, run the following command. It starts
+  `gamdl auth` as the downloader user. Enter your email, password and any
+  verification code at the prompts. Omit `-T` so the terminal stays interactive.
 
 ```sh
 docker compose exec gamdl-downloader doppler auth
-docker compose exec gamdl-downloader doppler doctor
 ```
 
-The first command runs `gamdl auth` as the downloader user. Enter your
-email, password and any verification code there. Omit `-T`. Keep credentials
-out of arguments and environment variables. The session is saved at
+Keep credentials out of arguments and environment variables. Both methods
+save the session at
 `/config/.gamdl/apple-auth.json`, with mode `0600` in a `0700` directory.
-The second command checks local access. Apple verifies the session on
-the next download. Sign out with `docker compose exec gamdl-downloader doppler logout`.
+Run `docker compose exec gamdl-downloader doppler doctor` to check local
+access. Apple verifies the session on the next download. To sign out
+locally, use the same window or run `docker compose exec gamdl-downloader doppler logout`.
 
 ## Verify the library
 

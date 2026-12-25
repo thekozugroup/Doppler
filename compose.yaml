@@ -58,12 +58,14 @@ services:
     ports:
       # Set authentication before allowing other hosts to reach the UI or MCP.
       - "${BIND_HOST:-127.0.0.1}:${WEBUI_PORT:-3000}:3000"
-    # The UI and playlist worker only need the sign-in status.
+    # Hide the Apple session. The browser can request sign-in over a socket.
     tmpfs:
       - /config/.gamdl:ro,noexec,nosuid,nodev,mode=000
     volumes:
       - ./config:/config
       - ${MUSIC_HOST_PATH:-./downloads}:/data/music:ro
+      # Private sign-in socket only. No session files on this volume.
+      - doppler-login:/run/doppler:ro
       # No docker socket. "Sync now" is a file in ./config/control that the
       # downloader watches, and logs are read from ./config/logs — mounting the
       # socket would have given this container root on the host.
@@ -125,9 +127,11 @@ services:
       # on the overlay filesystem is slow and counts against the container's
       # storage quota.
       - gamdl-temp:/data/temp
+      - doppler-login:/run/doppler
     environment:
       <<: [*runtime, *download-settings]
       TEMP_PATH: /data/temp
+      DOPPLER_WEB_LOGIN: "1"
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       NAVIDROME_URL: ${NAVIDROME_URL:-}
       NAVIDROME_USER: ${NAVIDROME_USER:-}
@@ -148,3 +152,4 @@ services:
 
 volumes:
   gamdl-temp:
+  doppler-login:

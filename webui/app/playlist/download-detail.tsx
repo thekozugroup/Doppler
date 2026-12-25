@@ -132,9 +132,9 @@ function DownloadState({ playlist }: { playlist: Playlist }) {
           {/* The fix is one click from the reason, on its own line as on a sync's page. */}
           <p className="mt-2 text-footnote">
             {aboutSignIn ? (
-              <Link href="/account" className="text-link">
-                Replace sign-in
-              </Link>
+              <a href="/account" className="text-link" target="_blank" rel="noopener noreferrer">
+                Sign in again<span className="sr-only"> (opens a new window)</span>
+              </a>
             ) : /\bSettings\b/.test(withoutNames(playlist.lastError)) ? (
               <Link href="/settings" className="text-link">
                 Open Settings

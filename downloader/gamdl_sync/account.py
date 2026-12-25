@@ -4,22 +4,26 @@ from __future__ import annotations
 
 import fcntl
 import os
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
 from .gamdl_runner import gamdl_env
-from .state import PRIVATE_FILE_MODE, FileLock, atomic_write_json, read_json
+from .state import PRIVATE_FILE_MODE, FileLock, atomic_write_bytes, atomic_write_json, read_json
 
 AccountState = Literal["required", "signed-in", "expired", "unavailable"]
 SIGN_IN_REQUIRED = "Sign in to Apple Music again in Settings to resume downloads."
 BUSY = "The downloader is busy. Wait for the current download or sign-in to finish."
 UNAVAILABLE = "Doppler cannot access the private Apple session. Check the config folder owner and permissions."
 STATUS_FILE = ".download-account.json"
+# The downloader's private tmpfs is discarded even after a forced shutdown.
+LOGIN_STAGING = Path("/dev/shm")
 
 
 class AccountBusyError(Exception):
@@ -67,6 +71,19 @@ def private_folder(config: Path) -> Path:
 
 
 @contextmanager
+def _lock(path: Path) -> Iterator[None]:
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, PRIVATE_FILE_MODE)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise AccountBusyError(BUSY) from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextmanager
 def exclusive(config: Path) -> Iterator[Path]:
     """Keep status changes, updates and rip from racing across processes.
 
@@ -74,17 +91,26 @@ def exclusive(config: Path) -> Iterator[Path]:
     gamdl process. Both locks survive atomic file replacement.
     """
     folder = private_folder(config)
-    fd = os.open(
-        folder / ".doppler.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, PRIVATE_FILE_MODE
-    )
-    try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise AccountBusyError(BUSY) from exc
+    with _lock(folder / ".doppler.lock"):
         yield folder
-    finally:
-        os.close(fd)
+
+
+@contextmanager
+def pending_login(private: Path) -> Iterator[Path]:
+    """Isolate the SDK's intermediate snapshots from the live session.
+
+    Hold the original session lock too. The SDK itself locks the temporary
+    copy, which starts with the existing device identity when available.
+    """
+    session = private / "apple-auth.json"
+    with (
+        _lock(private / "apple-auth.json.lock"),
+        tempfile.TemporaryDirectory(dir=LOGIN_STAGING, prefix=".doppler-login-") as folder,
+    ):
+        candidate = Path(folder) / session.name
+        if _secure(session):
+            shutil.copy(session, candidate, follow_symlinks=False)
+        yield candidate
 
 
 def set_state(config: Path, state: AccountState) -> None:
@@ -125,7 +151,7 @@ def signed_in(config: Path) -> None:
     set_state(config, "signed-in")
     path = config / "playlist-status.json"
     try:
-        with FileLock(path):
+        with FileLock(path, timeout=1, required=True):
             data = read_json(path)
             if not isinstance(data, dict):
                 return
@@ -149,6 +175,17 @@ def signed_in(config: Path) -> None:
 def auth_command() -> str:
     launcher = "./scripts/trial.sh" if os.environ.get("DOPPLER_TRIAL") == "1" else "docker compose"
     return f"{launcher} exec gamdl-downloader doppler auth"
+
+
+def confirm(config: Path, private: Path, candidate: Path | None = None) -> None:
+    """Require a successful exchange and a private, nonempty session."""
+    session = private / "apple-auth.json"
+    if not _secure(candidate or session):
+        raise PermissionError(UNAVAILABLE)
+    _secure(private / "auth.yml")
+    if candidate:
+        atomic_write_bytes(session, candidate.read_bytes())
+    signed_in(config)
 
 
 def authenticate(config: Path, *, logout: bool = False) -> int:
@@ -183,10 +220,7 @@ def authenticate(config: Path, *, logout: bool = False) -> int:
                 print(SIGN_IN_REQUIRED, file=sys.stderr)
                 return 1
             if not logout:
-                if not _secure(session):
-                    raise PermissionError(UNAVAILABLE)
-                _secure(private / "auth.yml")
-                signed_in(config)
+                confirm(config, private)
             return 0
     except AccountBusyError:
         print(BUSY, file=sys.stderr)

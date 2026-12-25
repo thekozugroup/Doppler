@@ -58,8 +58,10 @@ issues are `download_signin_missing`, `download_signin_expired` and
 Apple Music sign-in for downloads** or checks config permissions. A saved
 session is checked by Apple on the next download. Its expiry date is unknown.
 
-MusicKit and Google connections are reported separately. An agent cannot
-renew them. Never ask the owner for a password, code or session file.
+The sign-in window requires an authenticated browser session. MCP cannot
+open a sign-in, submit a code or sign out. MusicKit and Google connections
+are reported separately. An agent cannot renew them. Never ask the owner
+for a password, code or session file.
 
 ## Reviewing changes
 

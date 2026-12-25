@@ -32,12 +32,9 @@ playlist to copy from and review the proposed changes before applying them.
 </div>
 
 > [!IMPORTANT]
-> **Testing gamdl 5 before it reaches main?** [Try one playlist in isolation](./docs/MIGRATION.md#try-one-playlist).
-> The quick start below is for the release on `main`.
->
 > **Upgrading from Gamdldocker?** [Read the migration guide first](./docs/MIGRATION.md).
 > The existing folders and Compose names still work. Downloads pause until you
-> sign in again for gamdl 5.
+> sign in again for gamdl 5. You can [try one playlist in isolation](./docs/MIGRATION.md#try-one-playlist).
 
 ## What you can do
 
@@ -77,15 +74,16 @@ Open [localhost:3000](http://localhost:3000). Choose the feature you want to set
 ### Download an Apple Music playlist
 
 1. With an active Apple Music subscription, open **Settings → Apple Music
-   sign-in for downloads**. The sign-in window shows the account status and
-   the command to run on the Docker host.
+   sign-in for downloads**. Use the [sign-in window](./docs/CONFIGURATION.md#apple-music-sign-in-window)
+   if you have a Doppler login on localhost or HTTPS. You can always sign in
+   from a terminal on the Docker host.
 
    ```sh
    docker compose exec gamdl-downloader doppler auth
    ```
 
-2. Enter your Apple Account email, password and verification code if prompted
-   in that terminal. Keep credentials out of `.env`, issues and chats.
+2. Enter your Apple Account email and password, then a verification code
+   if Apple requests one. Keep credentials out of `.env`, issues and chats.
 3. In **Playlists → Add playlist**, paste a small Apple Music playlist link
    and select **Download**. Watch **Activity**. Check the tracks and their order in `./downloads/playlists`
    or in the music folder you selected.
@@ -127,7 +125,7 @@ Use the commands above to update Doppler. See the [changelog](./CHANGELOG.md).
 | [`webui/`](./webui/) | Next.js 16, React 19, Tailwind 4, Node 26 sync worker and MCP |
 | [`config/`](./config/) | Tracked examples and private, ignored runtime files |
 | [`docs/`](./docs/) | [Configuration](./docs/CONFIGURATION.md), [architecture](./docs/ARCHITECTURE.md) and [troubleshooting](./docs/TROUBLESHOOTING.md) |
-| [`scripts/`](./scripts/) | Downloader startup and privacy checks |
+| [`scripts/`](./scripts/) | Downloader startup, isolated trial and privacy checks |
 | [`.github/`](./.github/workflows/README.md) | CI, release builds and gamdl release checks |
 
 ## Development

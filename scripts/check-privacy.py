@@ -19,6 +19,7 @@ PRIVATE = (
     "cookies.txt",
     "AuthKey_example.p8",
     ".session-key",
+    "runtime/auth.sock",
     "credentials.json",
     "downloads/song.m4a",
     "trial/config/settings.json",
@@ -187,6 +188,17 @@ def check_compose(tmp: Path) -> None:
         }
         assert recipients == expected, f"Unexpected services for {key}: {recipients}"
     assert services["webui"]["ports"][0]["host_ip"] == "127.0.0.1"
+    login_volumes = {
+        name: (item["source"], item.get("read_only", False))
+        for name, service in services.items()
+        for item in service["volumes"]
+        if item["target"] == "/run/doppler" or item.get("source") == "doppler-login"
+    }
+    assert login_volumes == {
+        "webui": ("doppler-login", True),
+        "gamdl-downloader": ("doppler-login", False),
+    }
+    assert services["gamdl-downloader"]["environment"]["DOPPLER_WEB_LOGIN"] == "1"
     for name in ("webui", "playlist-sync"):
         assert any(
             item.startswith("/config/.gamdl:ro,") for item in services[name]["tmpfs"]
@@ -217,7 +229,10 @@ def check_compose(tmp: Path) -> None:
     for service in model["services"].values():
         assert service["image"].startswith("doppler-trial-")
         assert service["container_name"].startswith("doppler-trial-")
+        assert "DOPPLER_WEB_LOGIN" not in service["environment"]
         for mount in service["volumes"]:
+            assert mount["target"] != "/run/doppler"
+            assert mount.get("source") != "doppler-login"
             if mount["type"] == "bind":
                 assert Path(mount["source"]).is_relative_to(tmp / "trial")
 

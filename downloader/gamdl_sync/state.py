@@ -34,6 +34,7 @@ __all__ = [
     "FileLock",
     "NameCache",
     "StatusStore",
+    "atomic_write_bytes",
     "atomic_write_json",
     "atomic_write_text",
     "is_regular_file",
@@ -214,13 +215,20 @@ def atomic_write_text(
     progress tick, where an fsync costs 3-30ms on the SD cards and virtiofs
     mounts these stacks actually run on.
     """
+    atomic_write_bytes(path, text.encode("utf-8"), mode=mode, durable=durable)
+
+
+def atomic_write_bytes(
+    path: Path | str, data: bytes, *, mode: int | None = None, durable: bool = True
+) -> None:
+    """Publish opaque SDK data or encoded text without changing any bytes."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
             handle.flush()
             if durable:
                 os.fsync(handle.fileno())

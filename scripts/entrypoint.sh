@@ -45,6 +45,9 @@ if [ -n "${PUID:-}" ] || [ -n "${PGID:-}" ]; then
 
         # Leave the daemon and its original gamdl installation read-only.
         chown "$TARGET_UID:$TARGET_GID" /opt/gamdl-updates
+        if [ "${DOPPLER_WEB_LOGIN:-}" = 1 ] && [ -d /run/doppler ]; then
+            chown "$TARGET_UID:$TARGET_GID" /run/doppler
+        fi
 
         echo "Running as UID ${TARGET_UID}, GID ${TARGET_GID}"
         exec gosu "$TARGET_UID:$TARGET_GID" python -m gamdl_sync --config-dir "$CONFIG_DIR" run

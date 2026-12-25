@@ -30,7 +30,7 @@ COPY downloader/pyproject.toml /src/downloader/
 COPY downloader/gamdl_sync /src/downloader/gamdl_sync
 RUN pip install --no-cache-dir --no-deps /src/downloader
 
-RUN pip check && doppler check-gamdl
+RUN pip check && doppler check-gamdl && python -I -B -m gamdl_sync.auth_worker --check
 
 # Stage 2 — runtime
 FROM python:3.14-slim
