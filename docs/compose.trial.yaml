@@ -44,6 +44,7 @@ services:
     environment: !override
       CONFIG_DIR: /config
       OUTPUT_DIR: /data/music
+      DOPPLER_TRIAL: "1"
       PLAYLIST_M3U_DIR: /data/music/playlists
       TEMP_PATH: /data/temp
       AUTO_UPDATE: "false"

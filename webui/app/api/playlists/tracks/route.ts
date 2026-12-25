@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { configMessage } from '@/lib/fsx'
 import { canonicalKey } from '@/lib/apple-music'
 import { readSettings } from '@/lib/settings'
 import { readPlaylistTracks, readPlaylistUrls } from '@/lib/store'
@@ -28,8 +29,10 @@ export async function GET(request: Request) {
   } catch (error) {
     return NextResponse.json(
       {
-        error:
+        error: configMessage(
+          error,
           'The playlist file could not be read. Check that the playlist folder is readable, then try again.',
+        ),
         detail: errorDetail(error),
       },
       { status: 500 },

@@ -2,6 +2,7 @@
 // side-channel is gone: nothing reads it anymore, so writing it would only
 // preserve a second source of truth that can drift.
 import { NextResponse } from 'next/server'
+import { configMessage } from '@/lib/fsx'
 import { readJson } from '@/lib/body'
 import { requestReload } from '@/lib/control'
 import { readSettings, validateSettingsInput, writeSettings } from '@/lib/settings'
@@ -18,8 +19,10 @@ export async function GET() {
   } catch (error) {
     return NextResponse.json(
       {
-        error:
+        error: configMessage(
+          error,
           'Settings could not be read. Check that the config folder is readable, then try again.',
+        ),
         detail: errorDetail(error),
       },
       { status: 500 },
@@ -63,8 +66,10 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json(
       {
-        error:
+        error: configMessage(
+          error,
           'Settings were not saved because the web UI could not write to its config folder. Check that the folder is writable, then try again.',
+        ),
         detail: errorDetail(error),
       },
       { status: 500 },

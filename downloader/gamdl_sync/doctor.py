@@ -107,7 +107,7 @@ def _check_account(config: Path) -> Check:
         "Apple Music",
         FAIL,
         ("Sign-in expired. " if state == "expired" else "")
-        + "Sign in again with docker compose exec gamdl-downloader doppler auth",
+        + f"Sign in again with {account.auth_command()}",
     )
 
 

@@ -2,6 +2,7 @@
 // /config/control every second and picks the command up without aborting
 // whatever is already in flight.
 import { NextResponse } from 'next/server'
+import { isPlaylistUrl, normalizeUrl } from '@/lib/apple-music'
 import { readBody } from '@/lib/body'
 import { requestSync } from '@/lib/control'
 import { errorDetail } from '@/lib/utils'
@@ -16,9 +17,13 @@ export async function POST(request: Request) {
     if (text.trim()) {
       const body = JSON.parse(text)
       if (Array.isArray(body?.urls)) {
-        urls = body.urls.filter(
-          (u: unknown): u is string => typeof u === 'string' && u.trim() !== '',
-        )
+        if (!body.urls.every((u: unknown) => typeof u === 'string' && isPlaylistUrl(u))) {
+          return NextResponse.json(
+            { error: 'Choose a valid Apple Music playlist.' },
+            { status: 400 },
+          )
+        }
+        urls = body.urls.map(normalizeUrl)
       }
     }
   } catch (error) {

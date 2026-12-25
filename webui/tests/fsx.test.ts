@@ -6,10 +6,39 @@ import path from 'path'
 import {
   atomicWriteJson,
   atomicWriteText,
+  configMessage,
+  readConfigObject,
+  readConfigText,
   readJson,
   readTextTail,
   withFileLock,
 } from '../lib/fsx.ts'
+import { errorDetail } from '../lib/utils.ts'
+
+test('only safe file recovery instructions and known error codes reach the client', async () => {
+  const dir = await tmpDir()
+  const file = path.join(dir, 'settings.json')
+  const fallback = 'Check folder permissions.'
+  const privateText = 'sample-private-content'
+  const raw = new Error(privateText)
+  assert.equal(configMessage(raw, fallback), fallback)
+  assert.equal(errorDetail(raw), undefined)
+  assert.equal(errorDetail(new SyntaxError(privateText)), 'Invalid JSON.')
+  assert.equal(errorDetail(Object.assign(raw, { code: 'EACCES' })), 'EACCES')
+  for (const [bad, guide] of [
+    [Buffer.from('{"key":"' + privateText), 'Restore a valid backup'],
+    [Buffer.from([0xff]), 'UTF-8'],
+  ] as const) {
+    await fsp.writeFile(file, bad)
+    await assert.rejects(readConfigObject(file, {}), (error) => {
+      const message = configMessage(error, fallback)
+      return message.includes(guide) && !message.includes(privateText) && !message.includes(dir)
+    })
+  }
+  await fsp.symlink(file, path.join(dir, 'link'))
+  await assert.rejects(readConfigText(path.join(dir, 'link')), /regular file/)
+  await assert.rejects(readConfigText(dir), /regular file/)
+})
 
 async function tmpDir(): Promise<string> {
   return fsp.mkdtemp(path.join(os.tmpdir(), 'gamdl-fsx-'))

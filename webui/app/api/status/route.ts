@@ -2,6 +2,7 @@
 // filesystem the daemon shares with us — no outbound HTTP on this path, ever,
 // or a slow Apple response would make the whole UI feel broken.
 import { NextResponse } from 'next/server'
+import { configMessage } from '@/lib/fsx'
 import type { StatusSnapshot } from '@/lib/api'
 import { jsonWithEtag } from '@/lib/etag'
 import { readSettings } from '@/lib/settings'
@@ -58,8 +59,10 @@ export async function GET(request: Request) {
   } catch (error) {
     return NextResponse.json(
       {
-        error:
+        error: configMessage(
+          error,
           'The web UI could not read its status files. Check that the config folder is readable, then try again.',
+        ),
         detail: errorDetail(error),
       },
       { status: 500 },

@@ -154,6 +154,7 @@ def check_compose(tmp: Path) -> None:
     model = json.loads(trial)
     assert model["name"] == "doppler-trial"
     assert model["services"]["webui"]["environment"]["DOPPLER_TRIAL"] == "1"
+    assert model["services"]["gamdl-downloader"]["environment"]["DOPPLER_TRIAL"] == "1"
     assert model["services"]["webui"]["ports"][0]["host_ip"] == "127.0.0.1"
     for service in model["services"].values():
         assert service["image"].startswith("doppler-trial-")
