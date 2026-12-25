@@ -44,6 +44,22 @@ restrictions do not encrypt the files. Use encrypted storage if necessary.
 The optional [decision model](docs/CROSS_PLATFORM_SYNC.md#decision-model)
 receives track information. Choose an endpoint you trust.
 
+## Before pushing code
+
+Review `git status --short` and the staged changes privately. With
+[Gitleaks](https://github.com/gitleaks/gitleaks) installed, run
+
+```sh
+gitleaks git --staged --redact=100 --no-banner .
+gitleaks git --log-opts="--full-history -m HEAD" --redact=100 --no-banner .
+python3 scripts/check-privacy.py
+```
+
+The last command uses Docker and synthetic settings. CI repeats the
+history and privacy checks after a push to `main` or a pull request.
+Check before pushing because a public commit may already have been copied
+by the time CI runs. A clean scan can still miss private data.
+
 ## Before sharing a report
 
 Review excerpts by hand. Remove account details, local paths, host names,

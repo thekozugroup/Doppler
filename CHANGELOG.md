@@ -8,6 +8,9 @@
   be read. The web app protects unreadable settings, lists, library rules
   and model connections from being overwritten. Recovery messages identify
   invalid files without returning raw request data or server paths.
+- **Secret checks.** CI scans the tested Git history for credentials and
+  hides matching values. [Security](SECURITY.md#before-pushing-code)
+  includes the checks to run locally before pushing.
 
 - **Doppler.** The project has a new name and a wave logo. The web app,
   browser tab, sign-in window and MCP server show Doppler. The Compose

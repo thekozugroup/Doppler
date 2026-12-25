@@ -58,7 +58,47 @@ def check_git() -> None:
     tracked = subprocess.check_output(
         ["git", "ls-files", "-ci", "--exclude-standard"], cwd=ROOT, text=True
     )
-    assert not tracked, f"Ignored paths are already tracked: {tracked}"
+    assert not tracked, (
+        "Ignored files are tracked. Check git ls-files -ci --exclude-standard locally."
+    )
+
+
+def check_example(file: Path) -> None:
+    """Catch local deployment data in the public template, even low-entropy secrets."""
+    defaults = {
+        "MUSIC_HOST_PATH": "./downloads",
+        "BIND_HOST": "127.0.0.1",
+        "WEBUI_BASE_URL": "http://localhost:3000",
+        "TZ": "UTC",
+    }
+    empty = {
+        "WEBUI_ALLOWED_HOSTS",
+        "WEBUI_USERNAME",
+        "WEBUI_PASSWORD",
+        "WEBUI_AUTH_TOKEN",
+        "MCP_AUTH_TOKEN",
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET",
+        "NAVIDROME_URL",
+        "NAVIDROME_USER",
+        "NAVIDROME_PASSWORD",
+        "PUID",
+        "PGID",
+    }
+    for line in file.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        key = key.strip().removeprefix("export ").strip()
+        protected = (
+            key in defaults
+            or key in empty
+            or key.endswith(("_KEY", "_PASSWORD", "_SECRET", "_TOKEN"))
+        )
+        if protected and (not sep or value.strip() != defaults.get(key, "")):
+            raise ValueError(
+                "Restore public defaults in .env.example. Use .env for private values."
+            )
 
 
 def check_build_context(tmp: Path, directory: str, source: str) -> None:
@@ -132,7 +172,9 @@ def check_compose(tmp: Path) -> None:
         assert recipients == expected, f"Unexpected services for {key}: {recipients}"
     assert services["webui"]["ports"][0]["host_ip"] == "127.0.0.1"
     for name in ("webui", "playlist-sync"):
-        assert any(item.startswith("/config/.gamdl:ro,") for item in services[name]["tmpfs"])
+        assert any(
+            item.startswith("/config/.gamdl:ro,") for item in services[name]["tmpfs"]
+        )
     assert b"docker.sock" not in config
 
     # A one-playlist trial must stay separate even when host variables are set.
@@ -166,6 +208,7 @@ def check_compose(tmp: Path) -> None:
 
 if __name__ == "__main__":
     check_git()
+    check_example(ROOT / ".env.example")
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         check_compose(tmp)
