@@ -143,6 +143,13 @@ export interface Removal extends Track {
 /** How old the changes of a check may be when they are applied. Older ones need a new check. */
 export const PLAN_MAX_AGE_MS = 30 * 60_000
 
+/** Check before recording a decision, starting a search or changing a playlist. */
+export function planIsFresh(plan: Pick<Plan, 'createdAt'>, now = Date.now()): boolean {
+  if (typeof plan.createdAt !== 'string') return false
+  const age = now - Date.parse(plan.createdAt)
+  return Number.isFinite(age) && age >= 0 && age <= PLAN_MAX_AGE_MS
+}
+
 export interface Plan {
   id: string
   pairId: string

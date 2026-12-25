@@ -31,7 +31,7 @@ import {
   additionCertain,
   additionReady,
   otherProvider,
-  PLAN_MAX_AGE_MS,
+  planIsFresh,
   providerName,
   type BridgeState,
   type CompareRow,
@@ -1323,8 +1323,15 @@ function pending(state: BridgeState, planId: string): { plan: Plan; pair: Pair }
   const pair = state.pairs.find((p) => p.id === plan?.pairId)
   if (!plan || !pair || plan.state !== 'pending')
     throw new Refusal('These changes are out of date. Select Check now, then try again.')
+  requireFresh(plan)
   return { plan, pair }
 }
+
+function requireFresh(plan: Plan) {
+  if (!planIsFresh(plan))
+    throw new Refusal('These changes are out of date. Select Check now, then try again.')
+}
+
 /** `additions` in the order their tracks have on the leading playlist. */
 function inSourceOrder(additions: Match[], source: Track[]): Match[] {
   const used = new Set<number>()
@@ -1684,6 +1691,8 @@ export async function repairIssue(
       throw new Refusal(
         'That recording is the entry being replaced. Choose another recording. Nothing was done.',
       )
+    // A provider can take the rest of the review window to answer.
+    requireFresh(plan)
     const name = (issue.was || issue.now)?.title
     let added = false
     try {
@@ -2040,12 +2049,7 @@ export async function applyPlan(
 ): Promise<Applied> {
   return locked(async () => {
     const state = await readState()
-    const plan = state.plans.find((p) => p.id === planId)
-    const pair = state.pairs.find((p) => p.id === plan?.pairId)
-    if (!plan || !pair || plan.state !== 'pending')
-      throw new Refusal('These changes are out of date. Select Check now, then try again.')
-    if (Date.now() - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS)
-      throw new Refusal('These changes are out of date. Select Check now, then try again.')
+    const { plan, pair } = pending(state, planId)
     if (!options.auto) {
       // Removals this service cannot make are the person's to do; the
       // additions are still applied.
@@ -2094,6 +2098,7 @@ export async function applyPlan(
       // were marked as failed, so "nothing was done" would not be true.
       throw new Error(plan.error)
     }
+    requireFresh(plan)
     plan.state = 'applying'
     await saveState(state)
     const memory = await readMemory(pair.id)

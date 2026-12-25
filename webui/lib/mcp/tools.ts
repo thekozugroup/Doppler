@@ -30,7 +30,7 @@ import {
 import {
   additionReady,
   otherProvider,
-  PLAN_MAX_AGE_MS,
+  planIsFresh,
   providerName,
   type Pair,
   type Plan,
@@ -438,7 +438,7 @@ export const TOOLS: ToolDefinition[] = [
       'removals[].by_hand is true when the service cannot remove playlist tracks (Apple Music): the person makes that removal there. removals[].reason is `replaced` (the person replaced this entry with another recording) or `not_on_source` (the track is no longer on the playlist copied from).',
       'problems[].kind is `unavailable` (the service no longer offers it), `changed` (the entry now plays a different recording) or `not-original` (the entry is a recording the rules flag). `was` is the track as it was, `now` the track as it is.',
       'position, on removals and problems, is the track’s place in its playlist, counted from 1.',
-      'decisions lists the values decide accepts for that item; problems[].tools lists the tools to call for it. Both are empty when state is not `pending`: call check_sync first.',
+      'decisions lists the values decide accepts for that item; problems[].tools lists the tools to call for it. Both are empty unless the plan is pending and at most 30 minutes old. Call check_sync for a fresh plan.',
       'can_apply is true when apply_changes would be accepted now: state is `pending`, the check is at most 30 minutes old, no addition needs a decision, and apply_changes has a change to make. When false, cannot_apply_because says why.',
       'notes[] holds sentences about the whole plan, such as removals held back or the error of the last apply.',
       'problems[].searched is true once a search for replacements has run for it. While false, candidates[] may be empty only because none has run: call find_replacements.',
@@ -777,14 +777,18 @@ export const ALREADY_APPLIED =
  * sentence for one state, wherever it is said: `cannot_apply_because`, and
  * the refusals of decide, apply_changes and the two searches on a plan.
  */
-const notWaiting = (plan: Plan): string | undefined =>
+const notWaiting = (plan: Plan, now = Date.now()): string | undefined =>
   plan.state === 'applying'
     ? BEING_APPLIED
     : plan.state === 'applied'
       ? ALREADY_APPLIED
       : plan.state !== 'pending'
         ? 'These changes are out of date. Call check_sync.'
-        : undefined
+        : planIsFresh(plan, now)
+          ? undefined
+          : Date.parse(plan.createdAt) < now
+            ? 'These changes are more than 30 minutes old. Call check_sync before applying.'
+            : 'These changes are out of date. Call check_sync.'
 /**
  * The refusal for a plan_id that cannot be used: no plan has it any more,
  * which every decision and search brings about, or its plan no longer waits.
@@ -812,13 +816,13 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
   const writable = plan.blocked
     ? plan.additions.length
     : plan.additions.length + plan.removals.length
-  const fresh = now - Date.parse(plan.createdAt) <= PLAN_MAX_AGE_MS
+  const unavailable = notWaiting(plan, now)
   const leading = providerName(pair.source)
   const following = providerName(otherProvider(pair.source))
   const limited = unsearched(plan)
   const bare = plan.additions.filter((match) => !match.candidates.length && !match.target)
   // decide and the searches are refused for a plan that is not waiting.
-  const open = plan.state === 'pending'
+  const open = !unavailable
   return {
     pair_id: pair.id,
     playlist: pair.name,
@@ -827,22 +831,20 @@ export function describePlan(pair: Pair, plan: Plan, now = Date.now(), rules?: R
     copy_to_service: following,
     checked_at: plan.createdAt,
     state: plan.state,
-    can_apply: plan.state === 'pending' && fresh && !undecided && writable > 0,
+    can_apply: open && !undecided && writable > 0,
     cannot_apply_because:
-      notWaiting(plan) ||
-      (!fresh
-        ? 'These changes are more than 30 minutes old. Call check_sync before applying.'
-        : undecided
-          ? `${undecided} of the additions still ${undecided === 1 ? 'needs' : 'need'} a decision.`
-          : writable
-            ? undefined
-            : plan.blocked && plan.removals.length
-              ? emptiedNote(plan)
-                ? 'There is nothing to apply. Read `notes` before anyone removes a track.'
-                : forAgent(plan.blocked)
-              : plan.issues?.length
-                ? ONLY_PROBLEMS_LEFT
-                : NOTHING_WAITING),
+      unavailable ||
+      (undecided
+        ? `${undecided} of the additions still ${undecided === 1 ? 'needs' : 'need'} a decision.`
+        : writable
+          ? undefined
+          : plan.blocked && plan.removals.length
+            ? emptiedNote(plan)
+              ? 'There is nothing to apply. Read `notes` before anyone removes a track.'
+              : forAgent(plan.blocked)
+            : plan.issues?.length
+              ? ONLY_PROBLEMS_LEFT
+              : NOTHING_WAITING),
     notes: [
       plan.blocked && plan.removals.length ? REMOVALS_BY_HAND : '',
       emptiedNote(plan),
@@ -1330,9 +1332,7 @@ export async function callTool(
           const why = plan && pair ? describePlan(pair, plan).cannot_apply_because : undefined
           // So is one whose only changes are removals the person has to make.
           const onlyByHand = plan?.blocked && !plan.additions.length
-          // One older than a check may be is refused in the words
-          // get_decisions has for it.
-          const past = plan && Date.now() - Date.parse(plan.createdAt) > PLAN_MAX_AGE_MS
+          const past = plan && !planIsFresh(plan)
           if (why && (why === ONLY_PROBLEMS_LEFT || why === NOTHING_WAITING || onlyByHand || past))
             return refused(`${why} Nothing was done.`)
           // Additions that wait for a decision: the sentence get_decisions
