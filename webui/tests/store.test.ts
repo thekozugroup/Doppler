@@ -28,6 +28,26 @@ const HEADER = [
 const A = 'https://music.apple.com/us/playlist/chill/pl.aaaa1111'
 const B = 'https://music.apple.com/us/playlist/focus/pl.bbbb2222'
 
+test('an I/O error reading the existing list blocks adding, removing and rewriting', async (t) => {
+  await fsp.writeFile(PLAYLISTS_FILE, A)
+  const original = fsp.open
+  t.mock.method(fsp, 'open', (...args: Parameters<typeof fsp.open>) => {
+    if (args[0] === PLAYLISTS_FILE) throw Object.assign(new Error('read failed'), { code: 'EIO' })
+    return original(...args)
+  })
+  await assert.rejects(addPlaylistUrl(B), /read failed/)
+  await assert.rejects(removePlaylistUrl(A), /read failed/)
+  await assert.rejects(writePlaylistUrls([B]), /read failed/)
+  assert.equal(await fsp.readFile(PLAYLISTS_FILE, 'utf8'), A)
+})
+
+test('an invalid encoding never causes a partial playlist rewrite', async () => {
+  const contents = Buffer.concat([Buffer.from(A), Buffer.from([0xff])])
+  await fsp.writeFile(PLAYLISTS_FILE, contents)
+  await assert.rejects(addPlaylistUrl(B))
+  assert.deepEqual(await fsp.readFile(PLAYLISTS_FILE), contents)
+})
+
 test('writePlaylistUrls preserves the comment header', async () => {
   await fsp.writeFile(PLAYLISTS_FILE, [...HEADER, A].join('\n') + '\n', 'utf-8')
   await writePlaylistUrls([A, B])

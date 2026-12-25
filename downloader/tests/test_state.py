@@ -109,6 +109,12 @@ def test_file_lock_times_out_rather_than_hanging(tmp_path: Path):
         pass  # proceeds unlocked after the timeout
 
 
+def test_required_locks_prevent_writes_when_busy(tmp_path: Path):
+    path = tmp_path / "settings.json"
+    with FileLock(path), pytest.raises(TimeoutError), FileLock(path, timeout=0, required=True):
+        pytest.fail("unlocked write")
+
+
 # --------------------------------------------------------------------------- #
 # StatusStore
 # --------------------------------------------------------------------------- #

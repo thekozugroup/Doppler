@@ -94,6 +94,30 @@ def loop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         item.thread.join(5)
 
 
+@pytest.mark.parametrize("name", ["settings.json", "playlists.txt"])
+def test_unreadable_config_pauses_until_repaired(tmp_path, monkeypatch, name, caplog):
+    run = Loop(tmp_path, monkeypatch, [A])
+    path = run.config / name
+    original = path.read_bytes() if path.exists() else b'{"schemaVersion": 2}'
+    path.write_bytes(b"sample-private-content\xff")
+    waits = []
+
+    def wait(_interval):
+        waits.append(run.daemon._state)
+        if len(waits) == 1:
+            assert run.synced == []
+            assert path.read_bytes() == b"sample-private-content\xff"
+            path.write_bytes(original)
+        else:
+            run.daemon.stop_event.set()
+
+    monkeypatch.setattr(run.daemon, "_sleep", wait)
+    assert run.daemon.run() == 0
+    assert waits == [name.split(".")[0] + "-unavailable", "sleeping"]
+    assert run.synced == [(2, A)]
+    assert "sample-private-content" not in caplog.text
+
+
 def test_a_playlist_added_during_a_cycle_is_downloaded_right_after_it(loop):
     run = loop([A, B, C])
 

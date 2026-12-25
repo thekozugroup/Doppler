@@ -19,6 +19,7 @@ from gamdl_sync.playlists import (
     normalize_url,
     write_playlist_urls,
 )
+from gamdl_sync.state import ConfigReadError
 
 BASE = "https://music.apple.com/us/playlist/jams/pl.u-qxyl1KBu2ALAyAr"
 
@@ -152,6 +153,17 @@ def test_load_preserves_order(tmp_path: Path):
 
 def test_load_of_a_missing_file_is_empty(tmp_path: Path):
     assert load_playlist_urls(tmp_path / "nope.txt") == []
+
+
+def test_damaged_playlist_list_is_never_partially_used_or_overwritten(tmp_path: Path):
+    path = tmp_path / "playlists.txt"
+    original = BASE.encode() + b"\n\xff"
+    path.write_bytes(original)
+    with pytest.raises(ConfigReadError):
+        load_playlist_urls(path)
+    with pytest.raises(ConfigReadError):
+        write_playlist_urls(path, [])
+    assert path.read_bytes() == original
 
 
 def test_write_preserves_the_comment_header(tmp_path: Path):

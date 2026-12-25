@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **Saved files.** Downloads pause if settings or the playlist list cannot
+  be read. The web app protects unreadable settings, lists, library rules
+  and model connections from being overwritten.
+
 - **Doppler.** The project has a new name and a wave logo. The web app,
   browser tab, sign-in window and MCP server show Doppler. The Compose
   project, services, image names and storage locations stay the same.

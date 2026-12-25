@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 
-from .state import FileLock, atomic_write_text
+from .state import FileLock, atomic_write_text, read_config_text
 
 log = logging.getLogger(__name__)
 
@@ -85,10 +85,8 @@ def is_playlist_url(url: str) -> bool:
 
 def load_playlist_urls(path: Path | str) -> list[str]:
     """Read the configured playlist URLs, in order, de-duplicated."""
-    try:
-        # Some editors put a byte order mark first; it would join the first address.
-        text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
-    except (OSError, FileNotFoundError):
+    text = read_config_text(path)
+    if text is None:
         return []
 
     seen: set[str] = set()
@@ -99,7 +97,7 @@ def load_playlist_urls(path: Path | str) -> list[str]:
             continue
         key = canonical_key(stripped)
         if key in seen:
-            log.debug("skipping duplicate playlist entry: %s", stripped)
+            log.debug("skipping duplicate playlist entry")
             continue
         seen.add(key)
         urls.append(stripped)
@@ -109,15 +107,12 @@ def load_playlist_urls(path: Path | str) -> list[str]:
 def write_playlist_urls(path: Path | str, urls: list[str]) -> None:
     """Rewrite the file, keeping the leading comment block intact."""
     path = Path(path)
-    with FileLock(path):
+    with FileLock(path, required=True):
         header: list[str] = []
-        try:
-            for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-                if line.strip().startswith("#") or not line.strip():
-                    header.append(line)
-                else:
-                    break
-        except (OSError, FileNotFoundError):
-            header = []
+        for line in (read_config_text(path) or "").splitlines():
+            if line.strip().startswith("#") or not line.strip():
+                header.append(line)
+            else:
+                break
         body = "\n".join([*header, *urls])
         atomic_write_text(path, body.rstrip("\n") + "\n")

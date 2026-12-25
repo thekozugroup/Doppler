@@ -23,6 +23,7 @@ import {
   testAi,
   validBaseUrl,
 } from '@/lib/bridge/ai'
+import { normalizeUrl } from '@/lib/apple-music'
 import { addPlaylistUrl, writeNameCacheEntry } from '@/lib/store'
 import { AppleProvider, providerFor } from '@/lib/bridge/providers'
 import { explain, parseAction, reasonOf } from '@/lib/bridge/errors'
@@ -63,7 +64,7 @@ async function linkDownload(pair: Pair, url: string | undefined): Promise<string
   const listed = (await addPlaylistUrl(url)).duplicate ?? url
   const name = pair.source === 'apple' ? pair.sourceName : pair.destinationName
   await writeNameCacheEntry(listed, { name })
-  return listed
+  return normalizeUrl(listed)
 }
 const json = (value: unknown, status = 200) =>
   NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } })
@@ -94,6 +95,9 @@ export async function GET(request: Request) {
     // a 304 and no body, the constant `presets` list included.
     return jsonWithEtag(request, {
       ...state,
+      pairs: state.pairs.map((pair) =>
+        pair.downloadUrl ? { ...pair, downloadUrl: normalizeUrl(pair.downloadUrl) } : pair,
+      ),
       checking,
       ai: aiStatus(ai),
       rules,

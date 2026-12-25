@@ -5,6 +5,15 @@ import pytest
 from gamdl_sync.__main__ import become_daemon_user, main
 
 
+@pytest.mark.parametrize("command", ["doctor", "show-config"])
+def test_diagnostic_refuses_unreadable_settings(command, tmp_path, capsys, ids):
+    (tmp_path / "settings.json").write_text('{"secret": "sample-private-content"')
+    assert main(["--config-dir", str(tmp_path), command]) == 1
+    out, err = capsys.readouterr()
+    assert "Invalid settings.json" in out + err
+    assert "sample-private-content" not in out + err
+
+
 @pytest.fixture
 def ids(monkeypatch: pytest.MonkeyPatch):
     """Records the changes of user instead of making them."""

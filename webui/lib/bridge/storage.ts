@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { CONFIG_DIR } from '../paths.ts'
-import { atomicWriteJson } from '../fsx.ts'
+import { atomicWriteJson, readConfigObject, readConfigText } from '../fsx.ts'
 import { Refusal } from './errors.ts'
 import { optionsAffectPlan, type PlanOptions } from './options.ts'
 import { cleanRules, DEFAULT_RULES, type Rules } from './rules.ts'
@@ -17,25 +17,8 @@ export interface Credentials {
   apple?: { developerToken: string; userToken: string; storefront: string }
   youtube?: { accessToken: string; refreshToken?: string; expiresAt: number }
 }
-async function readStrict<T>(file: string, fallback: T): Promise<T> {
-  let raw: string
-  try {
-    raw = await fs.readFile(file, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fallback
-    throw error
-  }
-  // Never replace corrupt sync state or credentials with defaults on a write.
-  try {
-    return JSON.parse(raw) as T
-  } catch {
-    throw new Error(
-      `The saved ${path.basename(file)} is invalid. Restore a valid backup before continuing.`,
-    )
-  }
-}
 export async function readState(): Promise<BridgeState> {
-  return readStrict(STATE_FILE, { pairs: [], plans: [], events: [] })
+  return readConfigObject(STATE_FILE, { pairs: [], plans: [], events: [] })
 }
 export async function saveState(state: BridgeState): Promise<void> {
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })
@@ -179,18 +162,20 @@ export function setPicked(memory: Memory, picked: Record<string, Track>): void {
   if (kept.length) memory.picked = Object.fromEntries(kept)
   else delete memory.picked
 }
+const validPairId = (id: string) => /^[A-Za-z0-9_-]{1,80}$/.test(id)
 const memoryFile = (pairId: string) => {
-  if (!/^[A-Za-z0-9_-]{1,80}$/.test(pairId))
-    throw new Error('That sync no longer exists. Reload the page.')
+  if (!validPairId(pairId)) throw new Error('That sync no longer exists. Reload the page.')
   return path.join(BRIDGE_DIR, 'pairs', `${pairId}.json`)
 }
 export async function readMemory(pairId: string): Promise<Memory> {
+  if (!validPairId(pairId)) return cleanMemory({})
+  // Corrupt search results can be rebuilt. A storage error must still stop
+  // the check before it can overwrite a potentially intact file.
+  const raw = await readConfigText(memoryFile(pairId))
   try {
-    // Memory is a cache: losing it costs one round of searches, so a corrupt
-    // file is dropped rather than treated as an outage.
-    return cleanMemory(JSON.parse(await fs.readFile(memoryFile(pairId), 'utf8')))
+    return cleanMemory(JSON.parse(raw ?? '{}'))
   } catch {
-    return { source: [], destination: [], links: {}, verdicts: {} }
+    return cleanMemory({})
   }
 }
 export async function saveMemory(pairId: string, memory: Memory): Promise<void> {
@@ -201,13 +186,9 @@ export async function removeMemory(pairId: string): Promise<void> {
   await fs.rm(memoryFile(pairId), { force: true })
 }
 const RULES_FILE = path.join(BRIDGE_DIR, 'rules.json')
-/** The library rules. A missing or unreadable file means the defaults. */
+/** Only a new installation should use the defaults without checking saved rules. */
 export async function readRules(): Promise<Rules> {
-  try {
-    return cleanRules(JSON.parse(await fs.readFile(RULES_FILE, 'utf8')))
-  } catch {
-    return DEFAULT_RULES
-  }
+  return cleanRules(await readConfigObject(RULES_FILE, DEFAULT_RULES))
 }
 /**
  * Save the library rules. Changes that wait were proposed under the old
@@ -301,7 +282,7 @@ export function spendQuota(units: number, full = false): Promise<void> {
 }
 
 export async function readCredentials(): Promise<Credentials> {
-  return readStrict(CREDENTIALS_FILE, {})
+  return readConfigObject(CREDENTIALS_FILE, {})
 }
 export async function saveCredentials(credentials: Credentials): Promise<void> {
   await fs.mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 })

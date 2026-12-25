@@ -30,12 +30,14 @@ log = logging.getLogger(__name__)
 __all__ = [
     "PLAYLIST_FILE_MODE",
     "PRIVATE_FILE_MODE",
+    "ConfigReadError",
     "FileLock",
     "NameCache",
     "StatusStore",
     "atomic_write_json",
     "atomic_write_text",
     "is_regular_file",
+    "read_config_text",
     "read_heartbeat",
     "read_json",
     "stat_if_present",
@@ -85,7 +87,7 @@ def unused_path(path: Path) -> Path:
 
 
 @contextmanager
-def FileLock(path: Path, *, timeout: float = 30.0) -> Iterator[None]:  # noqa: N802
+def FileLock(path: Path, *, timeout: float = 30.0, required: bool = False) -> Iterator[None]:  # noqa: N802
     """Exclusive lock on ``<path>.lock``, shared with the web UI.
 
     The obvious implementation is ``flock``, and that is what this used to be —
@@ -113,6 +115,8 @@ def FileLock(path: Path, *, timeout: float = 30.0) -> Iterator[None]:  # noqa: N
                     lock_path.unlink()
                 continue
             if time.monotonic() >= deadline:
+                if required:
+                    raise TimeoutError(f"Another writer is using {path.name}.") from None
                 # Proceeding unlocked is better than stalling the sync loop
                 # forever. Writes are atomic regardless, so the worst case is a
                 # lost concurrent update, not a corrupt file.
@@ -121,6 +125,8 @@ def FileLock(path: Path, *, timeout: float = 30.0) -> Iterator[None]:  # noqa: N
             time.sleep(0.05)
             continue
         except OSError as exc:
+            if required:
+                raise
             log.warning("could not create a lock for %s (%s); proceeding", path.name, exc)
             break
 
@@ -144,6 +150,31 @@ def _lock_is_stale(lock_path: Path) -> bool:
         # It vanished between the failed create and the stat. The caller tries
         # again. Calling it stale would delete a lock another writer has made since.
         return False
+
+
+class ConfigReadError(Exception):
+    """A saved configuration file must be recovered before it can be used."""
+
+
+def read_config_text(path: Path | str) -> str | None:
+    """Treat only a missing file as first use. Never follow a link or wait on a FIFO."""
+    path = Path(path)
+    try:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return None
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError
+            with open(fd, encoding="utf-8-sig", closefd=False) as handle:
+                return handle.read()
+        finally:
+            os.close(fd)
+    except (OSError, UnicodeError):
+        raise ConfigReadError(
+            f"Cannot read {path.name}. Check the permissions and UTF-8 encoding."
+        ) from None
 
 
 def read_json(path: Path | str, default: Any = None) -> Any:
