@@ -69,6 +69,14 @@ def test_atomic_write_applies_the_requested_mode(tmp_path: Path):
     assert oct(path.stat().st_mode)[-3:] == "600"
 
 
+def test_replacing_private_config_does_not_make_content_public(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text("{}")
+    path.chmod(0o600)
+    atomic_write_json(path, {"saved": True})
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
 def test_file_lock_is_exclusive(tmp_path: Path):
     path = tmp_path / "locked.json"
     order: list[str] = []

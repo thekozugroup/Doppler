@@ -29,6 +29,10 @@ daemon, configuration folder and backups as access to your accounts.
 | Other files in `config/` | Private playlist links, settings, cache, status, logs and any legacy cookies |
 | `MUSIC_HOST_PATH` | Music, artwork, lyrics and playlist files |
 
+The three services use the same user for settings, playlist links and
+status files with mode `0600`. Published `.m3u8` files use `0644` so a
+separate music server can read them. Keep the music folder private.
+
 The downloader keeps its Apple session in a directory with mode `0700`
 and a file with mode `0600`. Compose masks this directory in the web UI
 and sync worker. They see a separate status value. They share other parts

@@ -34,6 +34,7 @@ test('atomicWriteJson round-trips and leaves no temp files behind', async () => 
   const file = path.join(dir, 'data.json')
   const payload = { url: 'https://example.com', n: 3, nested: { ok: true } }
   await atomicWriteJson(file, payload)
+  assert.equal((await fsp.stat(file)).mode & 0o777, 0o600)
   assert.deepEqual(await readJson(file, null), payload)
   const leftovers = (await fsp.readdir(dir)).filter((name) => name.endsWith('.tmp'))
   assert.deepEqual(leftovers, [])
@@ -46,6 +47,17 @@ test('atomicWriteText creates parent directories and honors mode', async () => {
   assert.equal(await fsp.readFile(file, 'utf-8'), 'hello\n')
   const stat = await fsp.stat(file)
   assert.equal(stat.mode & 0o777, 0o600)
+})
+
+test('private text and JSON stay owner-only when a file is updated', async () => {
+  const folder = await tmpDir()
+  for (const name of ['settings.json', 'mcp.json', 'playlists.txt']) {
+    const file = path.join(folder, name)
+    await fsp.writeFile(file, '', { mode: 0o600 })
+    if (name.endsWith('.json')) await atomicWriteJson(file, { value: true })
+    else await atomicWriteText(file, 'playlist')
+    assert.equal((await fsp.stat(file)).mode & 0o777, 0o600)
+  }
 })
 
 test('a write that replaces an existing file never exposes a partial state', async () => {

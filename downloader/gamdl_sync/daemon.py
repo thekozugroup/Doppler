@@ -48,6 +48,7 @@ from .naming import (
 )
 from .playlists import canonical_key, load_playlist_urls
 from .state import (
+    PLAYLIST_FILE_MODE,
     NameCache,
     StatusStore,
     atomic_write_text,
@@ -667,7 +668,7 @@ class Daemon:
                 "partial", "The playlist file is incomplete. Check the music folder and try again."
             )
         m3u_dir.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(target, repaired.text)
+        atomic_write_text(target, repaired.text, mode=PLAYLIST_FILE_MODE)
         # Retire the old extension only after a complete replacement exists.
         if finished:
             legacy.unlink(missing_ok=True)
@@ -741,7 +742,7 @@ class Daemon:
                     tag_cache=self.tags,
                 ).text
                 # Each is written before one is put in place: two can swap names.
-                atomic_write_text(move.staged, text)
+                atomic_write_text(move.staged, text, mode=PLAYLIST_FILE_MODE)
             except OSError as exc:
                 broken[url] = exc
 

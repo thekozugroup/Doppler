@@ -198,3 +198,29 @@ def test_expiry_stops_the_cycle_and_survives_restart(tmp_path, monkeypatch, capl
             account.SIGN_IN_REQUIRED in entry["lastError"] for entry in app.status.read().values()
         )
     assert len(calls) == 1 and account.SIGN_IN_REQUIRED in caplog.text
+
+
+def test_private_upgrade_skips_examples_and_linked_files(tmp_path):
+    paths = daemon.Paths(tmp_path)
+    paths.logs.mkdir()
+    paths.control.mkdir()
+    paths.migrations.write_text('{"2024.secure-config-permissions":true}')
+    protected = [
+        paths.settings,
+        paths.playlists,
+        paths.status,
+        paths.config_dir / "mcp.json",
+        paths.logs / "downloader.log.1",
+        paths.control / "sync-now",
+    ]
+    sample = paths.config_dir / "settings.json.example"
+    for path in [*protected, sample]:
+        path.write_text("{}")
+        path.chmod(0o644)
+    paths.overrides.symlink_to(sample)
+    paths.tag_cache.hardlink_to(sample)
+    assert "2026.private-config-files" in run_migrations(paths)
+    for path in protected:
+        assert path.stat().st_mode & 0o777 == 0o600 and path.read_text() == "{}"
+    assert sample.stat().st_mode & 0o777 == 0o644
+    assert "2026.private-config-files" not in run_migrations(paths)

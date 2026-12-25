@@ -3631,7 +3631,15 @@ test('read_log removes credentials before matching, including in old logs', asyn
   await fs.mkdir(path.dirname(file), { recursive: true })
   await fs.writeFile(
     file,
-    'gamdl | WEBUI_PASSWORD=sample-private\ngamdl | verification code: sample-private\ngamdl | Disk full\n',
+    [
+      'gamdl | WEBUI_PASSWORD=sample-private',
+      'gamdl | verification code: sample-private',
+      'gamdl | Two-factor authentication code: sample-private',
+      '{"developerToken":"sample-private"}',
+      '{"musicUserToken":"sample-private"}',
+      'gamdl | Disk full',
+      '',
+    ].join('\n'),
   )
   try {
     const raw = (await callTool('read_log', {})).content[0].text
