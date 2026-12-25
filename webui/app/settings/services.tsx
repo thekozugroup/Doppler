@@ -131,7 +131,7 @@ export function StatusGroup({ signedIn = false }: { signedIn?: boolean }) {
                     : 'Offline'
                   : running > 0
                     ? `Downloading ${formatCount(running, 'playlist')}`
-                    : 'Ready'
+                    : 'Running'
             }
           >
             <Button asChild variant="ghost" size="sm">
@@ -546,7 +546,7 @@ export function AgentsGroup({
       ) : (
         <SettingSwitch
           label="Let agents make changes you approved"
-          description="When off, an agent can read, check and retry, and has to send you to the playlist’s page to decide or apply. When on, it can record a decision or apply changes after you approve it in your conversation with it."
+          description="When off, agents can read, check and retry. When on, they can record decisions, change rules, apply changes and replace tracks immediately, even on the source playlist. Only enable this for agents you trust to wait for your approval."
           checked={state.writes}
           onChange={(value) => void setWrites(value)}
           error={saveError || undefined}

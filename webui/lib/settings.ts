@@ -1,6 +1,6 @@
 // Port of the settings handling in downloader/gamdl_sync/config.py.
-// The daemon overlays defaults < environment < JSON, and compose hands this
-// container the same `env_file: .env`, so all three layers are reproduced here
+// The daemon overlays defaults < environment < JSON. Compose passes the same
+// download settings to both services, so all three layers are reproduced here
 // — including the v1 migration (fileFormat/quality/savePlaylist/outputStructure).
 // Skipping the environment layer would make the UI report a configuration the
 // daemon is not running, and then persist it into settings.json, which the
