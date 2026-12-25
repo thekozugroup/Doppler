@@ -339,7 +339,10 @@ export function findIssues(input: IssueInput): SystemIssue[] {
       severity: 'error',
       actor: 'user',
       message: 'The downloader is not responding, so nothing is being downloaded.',
-      next: 'Ask the person to start it with `docker compose up -d gamdl-downloader`. The read_log tool shows why it stopped.',
+      next:
+        process.env.DOPPLER_TRIAL === '1'
+          ? 'Ask the person to start it with `./scripts/trial.sh up -d gamdl-downloader` in the test folder.'
+          : 'Ask the person to start it with `docker compose up -d gamdl-downloader`. The read_log tool shows why it stopped.',
     })
   // Someone who only syncs downloads nothing, so a sign-in for it is not missed.
   const downloads = downloadsMatter(input.playlists.length, input.pairs.length)

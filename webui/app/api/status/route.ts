@@ -46,6 +46,7 @@ export async function GET(request: Request) {
         detail: beat.detail || '',
       },
       downloadAccount,
+      ...(process.env.DOPPLER_TRIAL === '1' && { trial: true }),
       settings: {
         frequency: settings.frequency,
         outputLocation: settings.outputLocation,

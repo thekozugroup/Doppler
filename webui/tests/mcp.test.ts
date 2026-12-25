@@ -145,6 +145,19 @@ test('a healthy system has no issues', () => {
   assert.deepEqual(findIssues(healthy), [])
 })
 
+test('the trial tells an owner to start only the trial downloader', () => {
+  const original = process.env.DOPPLER_TRIAL
+  try {
+    process.env.DOPPLER_TRIAL = '1'
+    const [issue] = findIssues({ ...healthy, downloaderAlive: false })
+    assert.match(issue.next, /\.\/scripts\/trial\.sh up -d gamdl-downloader/)
+    assert.doesNotMatch(issue.next, /docker compose/)
+  } finally {
+    if (original === undefined) delete process.env.DOPPLER_TRIAL
+    else process.env.DOPPLER_TRIAL = original
+  }
+})
+
 test('sign-ins and the downloader are for the person to fix', () => {
   assert.deepEqual(
     kinds({

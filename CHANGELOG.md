@@ -7,6 +7,8 @@
 - **Doppler.** The project has a new name and a wave logo. The web app,
   browser tab, sign-in window and MCP server show Doppler. The Compose
   project, services, image names and storage locations stay the same.
+- **Trial installation.** [Try one playlist](docs/MIGRATION.md#try-one-playlist)
+  in a separate local installation before upgrading an existing library.
 - **Phones.** Short status labels keep the appearance control inside the
   header on small screens.
 - **Apple Music sign-in.** Sign in again for downloads. Settings and MCP show

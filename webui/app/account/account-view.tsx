@@ -17,8 +17,8 @@ const titles = {
   unavailable: 'The downloader cannot access the Apple session',
 }
 
-function Command({ action }: { action: 'auth' | 'logout' }) {
-  const command = `docker compose exec gamdl-downloader doppler ${action}`
+function Command({ action, compose }: { action: 'auth' | 'logout'; compose: string }) {
+  const command = `${compose} exec gamdl-downloader doppler ${action}`
   const [feedback, setFeedback] = React.useState('')
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   React.useEffect(() => () => clearTimeout(timer.current), [])
@@ -53,6 +53,7 @@ export function AccountPage() {
   const { data, error, refresh } = useStatus()
   const state = data?.downloadAccount
   const saved = state === 'signed-in'
+  const compose = data?.trial ? './scripts/trial.sh' : 'docker compose'
   return (
     <div className="page">
       <PageHeader
@@ -83,21 +84,27 @@ export function AccountPage() {
         )}
         {data && !data.downloader.alive ? (
           <p className="form-error">
-            Start the downloader first with <code>docker compose up -d gamdl-downloader</code>.
+            Start the downloader first with <code>{compose} up -d gamdl-downloader</code>.
           </p>
         ) : null}
       </section>
-      <section className="flex max-w-2xl flex-col gap-3" aria-labelledby="terminal-heading">
-        <h2 id="terminal-heading" className="section-title">
-          {saved ? 'Sign in again' : 'Sign in from a terminal'}
-        </h2>
-        <p className="text-subhead">In the project folder on the Docker host, run this command.</p>
-        <Command action="auth" />
-        <p className="form-help">
-          Enter your Apple Account email and password in the terminal, then a verification code if
-          prompted. This page updates automatically. Never send credentials to an agent.
-        </p>
-      </section>
+      {data && (
+        <section className="flex max-w-2xl flex-col gap-3" aria-labelledby="terminal-heading">
+          <h2 id="terminal-heading" className="section-title">
+            {saved ? 'Sign in again' : 'Sign in from a terminal'}
+          </h2>
+          <p className="text-subhead">
+            {data.trial
+              ? 'This is a trial. Run this command in the test folder on the Docker host.'
+              : 'In the project folder on the Docker host, run this command.'}
+          </p>
+          <Command action="auth" compose={compose} />
+          <p className="form-help">
+            Enter your Apple Account email and password in the terminal, then a verification code if
+            prompted. This page updates automatically. Never send credentials to an agent.
+          </p>
+        </section>
+      )}
       {saved || state === 'expired' ? (
         <section className="flex max-w-2xl flex-col gap-3" aria-labelledby="logout-heading">
           <h2 className="section-title" id="logout-heading">
@@ -106,7 +113,7 @@ export function AccountPage() {
           <p className="text-subhead">
             Remove the local session and pause downloads. Your files stay in place.
           </p>
-          <Command action="logout" />
+          <Command action="logout" compose={compose} />
         </section>
       ) : null}
       <div className="flex flex-wrap gap-2">
