@@ -21,13 +21,16 @@ from gamdl_sync.config import Settings
 from gamdl_sync.gamdl_runner import GamdlCapabilities, GamdlResult, build_args
 from gamdl_sync.media_index import index_library
 
-URL = "https://music.apple.com/us/playlist/example/pl.123"
+URL = "https://embed.music.apple.com/us/playlist/example/pl.u-Example123?i=42#top"
+PRIVATE_URL = "https://music.apple.com/library/playlist/p.Example123?l=en#top"
 FILES = [f"Artist/Album/{n:02} Song {n}.m4a" for n in range(1, 6)]
 SCENARIOS = {
     "ok": 0,
     "parallel": 0,
     "indexed": 0,
     "legacy": 0,
+    "private": 0,
+    "private_unindexed": 0,
     "unindexed": 0,
     "not_offered": 0,
     "empty": 1,
@@ -65,21 +68,27 @@ def exercise(case: str, root: Path, record: bool) -> None:
     from gamdl.cli.main import main
     from gamdl.download import Tags
     from gamdl.download.playlist import PlaylistWriter
+    from gamdl.media.enums import SelectionKind
     from gamdl.media.models import MediaSource
+    from gamdl.media.url import AppleMusicUrlInfo
 
     music = root / "music"
     music.mkdir(exist_ok=True)
     playlist = music / "playlists" / "Sample.m3u8"
-    repeated = case in ("parallel", "indexed", "unindexed", "legacy")
+    private = case in ("private", "private_unindexed")
+    url = PRIVATE_URL if private else URL
+    playlist_id = "p.Example123" if private else "pl.u-Example123"
+    repeated = private or case in ("parallel", "indexed", "unindexed", "legacy")
     order = [1, 2, 3, 2] if repeated else [1, 2, 3, 4, 5]
     before = {}
     if case in ("indexed", "unindexed"):
         before = {path: path.stat().st_mtime_ns for path in music.rglob("*.m4a")}
         assert len(before) == 3
         playlist.unlink()  # Each pass must write all its entries from scratch.
-    if case == "legacy":
+    if case == "legacy" or private:
         # Minimal MP4 metadata only. No audio, video or credentials. The old
-        # paths deliberately disagree with the current naming templates.
+        # paths for catalog songs deliberately disagree with the templates.
+        # Private library IDs differ from catalog tags. Keep the old paths.
         def atom(tag, data):
             return struct.pack(">I4s", len(data) + 8, tag) + data
 
@@ -87,7 +96,8 @@ def exercise(case: str, root: Path, record: bool) -> None:
             item = atom(b"cnID", atom(b"data", struct.pack(">III", 21, 0, n)))
             header = atom(b"mvhd", bytes(12) + struct.pack(">I", 1000) + bytes(84))
             tags = atom(b"udta", atom(b"meta", bytes(4) + atom(b"ilst", item)))
-            path = music / f"legacy-{n}.m4a"
+            path = music / (FILES[n - 1] if private else f"legacy-{n}.m4a")
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(
                 atom(b"ftyp", b"M4A " + bytes(4) + b"M4A isom") + atom(b"moov", header + tags)
             )
@@ -96,7 +106,7 @@ def exercise(case: str, root: Path, record: bool) -> None:
     api = SimpleNamespace(active_subscription=True, storefront="us")
     collection = SimpleNamespace(
         get_metadata=AsyncMock(
-            return_value=SimpleNamespace(title="Sample", artist="Example", id="pl.123")
+            return_value=SimpleNamespace(title="Sample", artist="Example", id=playlist_id)
         )
     )
     first_blocked = asyncio.Event()
@@ -123,8 +133,15 @@ def exercise(case: str, root: Path, record: bool) -> None:
         for i, num in enumerate(order):
             if case == "source" and i == 2:
                 raise GamdlTransportError("")
-            song = runner.Song(str(num), api=api, metadata={"attributes": {"name": f"Song {num}"}})
-            song.source = MediaSource("playlist-tracks", "pl.123", i, collection)
+            song = runner.Song(
+                f"i.{num}" if private else str(num),
+                api=api,
+                is_library=private,
+                metadata={"attributes": {"name": f"Song {num}"}},
+            )
+            song.source = MediaSource(
+                SelectionKind.PLAYLIST_TRACKS.value, playlist_id, i, collection
+            )
             song.is_uploaded = AsyncMock(return_value=False)
             song.get_stream = AsyncMock(
                 return_value=SimpleNamespace(codec=runner.SongCodec("aac-web"))
@@ -132,7 +149,7 @@ def exercise(case: str, root: Path, record: bool) -> None:
             yield song
 
     async def tags(_self, media, **_kwargs):
-        n = int(media.id)
+        n = int(media.id.removeprefix("i."))
         if case == "not_offered" and n in {2, 4}:
             raise runner.MediaNotStreamableError("")
         if case == "refused_all" or (case == "refused_after_two" and n > 2):
@@ -176,12 +193,16 @@ def exercise(case: str, root: Path, record: bool) -> None:
     )
     args = build_args(
         settings,
-        URL,
+        url,
         config_dir=root,
         playlist_folder_template="playlists",
         playlist_file_template="Sample",
         caps=GamdlCapabilities.permissive(),
     )
+    parsed = AppleMusicUrlInfo.parse(args[-1])
+    assert parsed.kind == "playlist" and parsed.media_id == playlist_id
+    assert parsed.is_library == private and parsed.sub_id is None
+    assert "?" not in args[-1] and "#" not in args[-1]
     # Keep the real CLI, mapping of settings, concurrency, path checks, media
     # index, publication, playlist writer, error formatter and return codes.
     with (
@@ -207,7 +228,7 @@ def exercise(case: str, root: Path, record: bool) -> None:
             # subprocess boundary changes so the stubs stay in effect.
             def invoke(argv, *, on_line, **_kwargs):
                 nonlocal result
-                if case == "unindexed":
+                if case in {"unindexed", "private_unindexed"}:
                     argv.insert(-1, "--no-database")
                 result = CliRunner().invoke(main, argv, prog_name="gamdl", catch_exceptions=False)
                 for line in result.output.splitlines():
@@ -216,9 +237,10 @@ def exercise(case: str, root: Path, record: bool) -> None:
 
             agent = daemon.Daemon(daemon.Paths(root))
             with patch.object(daemon, "run_gamdl", invoke):
-                outcome = agent.sync_one(settings, URL, "Sample")
+                outcome = agent.sync_one(settings, url, "Sample")
             assert outcome.status == "complete" and outcome.available == 4, (case, outcome)
             assert "#PLAYLIST:Sample" in playlist.read_text()
+            assert playlist.stat().st_mode & 0o777 == 0o644
         else:
             result = CliRunner().invoke(main, args, prog_name="gamdl", catch_exceptions=False)
     output = result.output.replace(str(root), "/sample")

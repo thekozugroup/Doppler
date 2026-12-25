@@ -14,7 +14,7 @@ import {
 } from './paths.ts'
 import { redactLog } from './log.ts'
 import { atomicWriteJson, atomicWriteText, readJson, withFileLock } from './fsx.ts'
-import { canonicalKey, extractSlugName } from './apple-music.ts'
+import { canonicalKey, extractSlugName, normalizeUrl } from './apple-music.ts'
 import { artworkUrl } from './bridge/artwork.ts'
 
 export interface StatusEntry {
@@ -406,7 +406,9 @@ export async function buildPlaylistViews(playlistM3uDir: string): Promise<Playli
     const matched = matchM3u(entry, name, m3uInfos)
 
     return {
-      url,
+      // Look up legacy cache and status by their original key above, then
+      // omit any tracking data before returning the view to the UI or MCP.
+      url: normalizeUrl(url),
       name,
       status: asStatus(entry.status),
       songCount: Number(entry.songCount ?? cache.songCount ?? matched?.songCount ?? 0),

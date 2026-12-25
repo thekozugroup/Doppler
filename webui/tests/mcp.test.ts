@@ -3651,3 +3651,29 @@ test('read_log removes credentials before matching, including in old logs', asyn
     await fs.rm(file)
   }
 })
+
+test('manual playlist URLs keep status and omit query data from MCP and UI output', async () => {
+  const { buildPlaylistViews } = await import('../lib/store.ts')
+  const playlistFile = path.join(directory, 'playlists.txt')
+  const statusFile = path.join(directory, 'playlist-status.json')
+  const clean = 'https://music.apple.com/library/playlist/p.AbC'
+  const raw = clean + '?token=sample-private#sample-fragment'
+  const status = { [raw]: { name: 'Original name', status: 'failed', lastError: 'Disk full' } }
+  await fs.writeFile(playlistFile, raw + '\n')
+  await fs.writeFile(statusFile, JSON.stringify(status))
+  try {
+    await saveState({ pairs: [], plans: [], events: [] })
+    const [view] = await buildPlaylistViews(path.join(directory, 'playlists'))
+    assert.deepEqual([view.url, view.name, view.status], [clean, 'Original name', 'failed'])
+    for (const name of ['list_playlists', 'get_status']) {
+      const result = await callTool(name, {})
+      assert.doesNotMatch(JSON.stringify(result), /sample-private|sample-fragment/)
+      assert.ok(result.content[0].text.includes(clean))
+    }
+    assert.equal(await fs.readFile(playlistFile, 'utf8'), raw + '\n')
+    assert.deepEqual(JSON.parse(await fs.readFile(statusFile, 'utf8')), status)
+  } finally {
+    await fs.rm(playlistFile)
+    await fs.rm(statusFile)
+  }
+})

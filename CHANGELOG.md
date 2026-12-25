@@ -27,6 +27,9 @@
   An interrupted or incomplete run keeps the last published playlist.
 - **Playlist names.** Playlists with identical names and matching short IDs
   get distinct files. The ASCII naming option keeps slashes out of filenames.
+- **Playlist links.** Private library IDs stay case-sensitive. Beta and
+  embedded links use the regular Apple Music host. The UI, MCP and downloader
+  omit tracking parameters and fragments from manually entered URLs.
 - **Parallel downloads.** The previous concurrency setting now controls tracks
   within one playlist. Playlists run one at a time to share the Apple session.
 - **Artwork.** The cover size applies to saved and embedded artwork. Older

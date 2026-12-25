@@ -26,7 +26,8 @@ __all__ = [
     "write_playlist_urls",
 ]
 
-_PLAYLIST_ID_RE = re.compile(r"(pl\.[A-Za-z0-9][A-Za-z0-9._-]*)")
+_PLAYLIST_ID_RE = re.compile(r"(?:^|/)(pl\.[A-Za-z0-9][A-Za-z0-9._-]*)$")
+_LIBRARY_ID_RE = re.compile(r"/library/playlist/(p\.[A-Za-z0-9]+)$")
 _APPLE_HOSTS = {"music.apple.com", "beta.music.apple.com", "embed.music.apple.com"}
 
 
@@ -37,18 +38,20 @@ def normalize_url(url: str) -> str:
     hint); neither identifies a different playlist, and keeping them would let
     the same playlist be added twice.
     """
-    text = (url or "").strip()
+    text = (url or "").strip().split("?", 1)[0].split("#", 1)[0]
     if not text:
         return ""
     try:
         parsed = urlparse(text)
+        if not parsed.scheme:
+            parsed = urlparse("https://" + text)
     except ValueError:
-        return text
-    if not parsed.scheme:
-        parsed = urlparse("https://" + text)
-    host = (parsed.netloc or "").lower()
+        return ""
+    host = (parsed.netloc or "").rsplit("@", 1)[-1].lower()
     if host.startswith("www."):
         host = host[4:]
+    if host in _APPLE_HOSTS:
+        host = "music.apple.com"
     path = parsed.path.rstrip("/")
     return urlunparse(("https", host, path, "", "", ""))
 
@@ -57,13 +60,13 @@ def canonical_key(url: str) -> str:
     """A stable identity for a playlist, used for duplicate detection.
 
     Apple serves the same playlist under every storefront and with an arbitrary
-    slug, so only the ``pl.*`` id is meaningful. URLs without one fall back to
-    the normalized form.
+    slug. Catalog and private library IDs are both case-sensitive.
     """
-    match = _PLAYLIST_ID_RE.search(url or "")
+    normalized = normalize_url(url)
+    match = _PLAYLIST_ID_RE.search(normalized) or _LIBRARY_ID_RE.search(normalized)
     if match:
         return match.group(1)
-    return normalize_url(url).lower()
+    return normalized.lower()
 
 
 def is_playlist_url(url: str) -> bool:
@@ -75,7 +78,9 @@ def is_playlist_url(url: str) -> bool:
     if parsed.netloc.lower() not in _APPLE_HOSTS:
         return False
     parts = [p for p in parsed.path.split("/") if p]
-    return "playlist" in parts and bool(_PLAYLIST_ID_RE.search(url or ""))
+    return "playlist" in parts and bool(
+        _PLAYLIST_ID_RE.search(parsed.path) or _LIBRARY_ID_RE.search(parsed.path)
+    )
 
 
 def load_playlist_urls(path: Path | str) -> list[str]:

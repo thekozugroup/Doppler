@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { readJson } from '@/lib/body'
-import { fetchPlaylistMetadata, isPlaylistUrl } from '@/lib/apple-music'
-import { writeNameCacheEntry } from '@/lib/store'
+import { canonicalKey, fetchPlaylistMetadata, isPlaylistUrl, normalizeUrl } from '@/lib/apple-music'
+import { readPlaylistUrls, writeNameCacheEntry } from '@/lib/store'
 import { errorDetail } from '@/lib/utils'
 
 export const runtime = 'nodejs'
@@ -26,7 +26,6 @@ export async function POST(request: Request) {
       {
         error:
           'That is not an Apple Music playlist link. Copy the link from the playlist’s Share menu in Apple Music.',
-        detail: `Received: ${url || '(nothing)'}`,
       },
       { status: 400 },
     )
@@ -44,7 +43,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    await writeNameCacheEntry(url, meta)
+    const key = canonicalKey(url)
+    const original = (await readPlaylistUrls()).find((item) => canonicalKey(item) === key)
+    await writeNameCacheEntry(original ?? normalizeUrl(url), meta)
   } catch (error) {
     return NextResponse.json(
       {
@@ -55,5 +56,9 @@ export async function POST(request: Request) {
       { status: 500 },
     )
   }
-  return NextResponse.json({ url, name: meta.name || null, songCount: meta.songCount ?? null })
+  return NextResponse.json({
+    url: normalizeUrl(url),
+    name: meta.name || null,
+    songCount: meta.songCount ?? null,
+  })
 }

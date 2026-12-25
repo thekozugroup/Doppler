@@ -5,6 +5,6 @@ Finished: 0 downloaded, 0 overwritten, 0 skipped, 5 failed, 0 finalization failu
 Errors (5):
   ✗ Song 2: Apple Music request failed (HTTP 403)
   ✗ Song 1: Apple Music request failed (HTTP 403)
-  ✗ Song 4: Apple Music request failed (HTTP 403)
   ✗ Song 3: Apple Music request failed (HTTP 403)
   ✗ Song 5: Apple Music request failed (HTTP 403)
+  ✗ Song 4: Apple Music request failed (HTTP 403)

@@ -166,3 +166,26 @@ test('a lone surrogate is dropped rather than emitted', async () => {
 test('falls back to the title tag when og:title is absent', async () => {
   assert.equal(await titleFrom('<title>Deep Focus on Apple Music</title>'), 'Deep Focus')
 })
+
+test('private IDs preserve case across storefronts and never use a public metadata request', async () => {
+  const base = 'https://music.apple.com/library/playlist/p.AbC'
+  assert.equal(canonicalKey(base + '?other=pl.Wrong#top'), 'p.AbC')
+  assert.equal(canonicalKey(base.replace('/library', '/gb/library')), 'p.AbC')
+  assert.notEqual(canonicalKey(base), canonicalKey(base.toLowerCase()))
+  assert.equal(isPlaylistUrl(base), true)
+  assert.equal(isPlaylistUrl('https://music.apple.com/us/playlist/name?item=pl.abc'), false)
+  for (const prefix of ['beta.', 'embed.', 'www.'])
+    assert.equal(normalizeUrl(base.replace('music.apple.com', prefix + 'music.apple.com')), base)
+  const original = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls++
+    throw new Error('Unexpected request')
+  }
+  try {
+    assert.deepEqual(await fetchPlaylistMetadata(base), {})
+    assert.equal(calls, 0)
+  } finally {
+    globalThis.fetch = original
+  }
+})

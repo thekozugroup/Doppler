@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error: 'That playlist is already on the Playlists page.',
-          detail: `Already configured as ${result.duplicate}`,
+          detail: `Already configured as ${normalizeUrl(result.duplicate || url)}`,
           key: canonicalKey(url),
         },
         { status: 409 },
@@ -153,7 +153,7 @@ export async function DELETE(request: Request) {
     for (const entry of removed) {
       await removeStatusEntry(entry)
     }
-    return NextResponse.json({ removed })
+    return NextResponse.json({ removed: removed.map(normalizeUrl) })
   } catch (error) {
     return NextResponse.json(
       {
