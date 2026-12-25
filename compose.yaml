@@ -30,7 +30,6 @@ x-download-settings: &download-settings
   OUTPUT_DIR: ${OUTPUT_LOCATION:-/data/music}
   PLAYLIST_M3U_DIR: ${PLAYLIST_M3U_DIR:-/data/music/playlists}
   FREQUENCY: ${FREQUENCY:-3600}
-  DOWNLOAD_MODE: ${DOWNLOAD_MODE:-nm3u8dlre}
   AUTO_UPDATE: ${AUTO_UPDATE:-true}
   AUTO_UPDATE_INTERVAL: ${AUTO_UPDATE_INTERVAL:-86400}
   AUTO_UPDATE_GAMDL: ${AUTO_UPDATE_GAMDL:-true}
@@ -109,15 +108,8 @@ services:
     build:
       context: .
       args:
-        # Empty means "the newest 3.x at build time". Pin to a version string for a
-        # reproducible image; the runtime updater can still move past it.
+        # Empty selects the latest gamdl 5.x. Turn off auto-update to keep a pin.
         GAMDL_VERSION: ${GAMDL_VERSION:-}
-        # "pinned" uses a known-good release without contacting the GitHub API.
-        # "latest" resolves the newest release during the build.
-        NM3U8DLRE_VERSION: ${NM3U8DLRE_VERSION:-pinned}
-        # For networks that cannot reach github.com at all — see
-        # docs/TROUBLESHOOTING.md. Empty means "use NM3U8DLRE_VERSION".
-        NM3U8DLRE_URL: ${NM3U8DLRE_URL:-}
     image: gamdl-downloader:latest
     container_name: gamdl-downloader
     restart: unless-stopped
@@ -131,8 +123,6 @@ services:
     environment:
       <<: [*runtime, *download-settings]
       TEMP_PATH: /data/temp
-      NM3U8DLRE_PATH: ${NM3U8DLRE_PATH:-/usr/local/bin/N_m3u8DL-RE}
-      FFMPEG_PATH: ${FFMPEG_PATH:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       NAVIDROME_URL: ${NAVIDROME_URL:-}
       NAVIDROME_USER: ${NAVIDROME_USER:-}

@@ -34,7 +34,6 @@ from typing import Any
 
 from . import account, navidrome
 from .account import SIGN_IN_REQUIRED
-from .compat import apply_compat_patches
 from .config import Settings, load_settings, migrate_settings_file
 from .control import CANCEL, RELOAD, SYNC_NOW, ControlChannel
 from .gamdl_output import RunReport
@@ -205,7 +204,6 @@ class Daemon:
         heartbeat.start()
         run_migrations(self.paths)
         migrate_settings_file(self.paths.settings)
-        apply_compat_patches()
 
         try:
             with account.exclusive(self.paths.config_dir):
@@ -895,30 +893,23 @@ class Daemon:
         }
 
     def _maybe_update(self, settings: Settings) -> None:
-        if not settings.auto_update:
+        if not (settings.auto_update and settings.auto_update_gamdl):
             return
         from .updater import Updater  # imported lazily; only needed on update cycles
 
-        repair = settings.auto_update_gamdl and not self.caps.usable
+        repair = not self.caps.usable
         updater = Updater(
-            nm3u8dlre_path=settings.nm3u8dlre_path,
             state_path=self.paths.update_state,
             interval=settings.auto_update_interval,
         )
         if not updater.due(self.caps.version) and not repair:
             return
         self._beat("updating-tools")
-        changed = True
         try:
-            outcome = updater.run(update_gamdl=settings.auto_update_gamdl)
-            changed = outcome.gamdl_changed or outcome.gamdl_rolled_back or repair
+            updater.run()
         finally:
-            # Also when the update ended with an error: gamdl can have been
-            # replaced before that. The new build came without our guards, and
-            # options may have been added or removed.
-            if changed:
-                apply_compat_patches()
-                self.caps = probe_capabilities()
+            # A process can stop after the active program changed.
+            self.caps = probe_capabilities()
 
     def _beat(self, state: str, *, detail: str = "", force: bool = False) -> None:
         """Record what the daemon is doing, and publish it if it is time.

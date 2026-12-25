@@ -30,9 +30,6 @@ def clean_env(monkeypatch: pytest.MonkeyPatch):
             "OUTPUT_LOCATION",
             "PLAYLIST_M3U_DIR",
             "TEMP_PATH",
-            "NM3U8DLRE_PATH",
-            "FFMPEG_PATH",
-            "DOWNLOAD_MODE",
             "SONG_CODEC",
             "LANGUAGE",
             "SAFE_FILENAMES",
@@ -63,7 +60,6 @@ def test_defaults_when_no_file_exists(tmp_path: Path):
     settings = load_settings(tmp_path / "missing.json")
     assert settings.frequency == 3600
     assert settings.output_location == "/data/music"
-    assert settings.download_mode == "nm3u8dlre"
 
 
 def test_env_overrides_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -115,9 +111,11 @@ def test_non_numeric_frequency_falls_back(tmp_path: Path):
     assert load_settings(path).frequency == 3600
 
 
-def test_unknown_download_mode_falls_back(tmp_path: Path):
-    path = write(tmp_path / "s.json", {"downloadMode": "bittorrent"})
-    assert load_settings(path).download_mode == "nm3u8dlre"
+def test_legacy_download_mode_is_ignored(tmp_path: Path):
+    path = write(tmp_path / "s.json", {"downloadMode": "legacy", "frequency": 120})
+    settings = load_settings(path)
+    assert settings.frequency == 120
+    assert "downloadMode" not in settings.to_json()
 
 
 def test_legacy_txt_lyrics_format_becomes_lrc(tmp_path: Path):
@@ -160,7 +158,7 @@ V1_SETTINGS = {
     "quality": "high",
     "savePlaylist": True,
     "overwrite": False,
-    "downloadMode": "nm3u8dlre",
+    "downloadMode": "legacy",
     "autoUpdate": True,
     "autoUpdateInterval": 86400,
 }
@@ -169,7 +167,6 @@ V1_SETTINGS = {
 def test_v1_settings_file_loads(tmp_path: Path):
     settings = load_settings(write(tmp_path / "s.json", V1_SETTINGS))
     assert settings.frequency == 3600
-    assert settings.download_mode == "nm3u8dlre"
     assert settings.download_lyrics is True
 
 
@@ -283,10 +280,8 @@ def test_env_still_applies_after_migration(tmp_path: Path, monkeypatch: pytest.M
     path = write(tmp_path / "s.json", V1_SETTINGS)
     migrate_settings_file(path)
     monkeypatch.setenv("SAFE_FILENAMES", "true")
-    monkeypatch.setenv("DOWNLOAD_MODE", "ytdlp")
     settings = load_settings(path)
     assert settings.safe_filenames is True
-    assert settings.download_mode == "nm3u8dlre"  # the file set this one, so it wins
 
 
 def test_migration_writes_only_what_the_v1_file_carried(tmp_path: Path):

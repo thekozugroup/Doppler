@@ -463,8 +463,8 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
         <SettingRow
           error={errors.concurrency}
           htmlFor="concurrency-field"
-          label="Playlists at a time"
-          description="1 to 8. Higher finishes sooner but sends Apple more requests at once."
+          label="Tracks at a time"
+          description="Download 1 to 8 tracks at once. Playlists run one at a time."
         >
           <NumberField
             id="concurrency-field"
@@ -499,21 +499,6 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
             value={settings.songCodec}
             options={[...CODECS]}
             onChange={(value) => update('songCodec', value)}
-          />
-        </SettingRow>
-
-        <SettingRow
-          error={errors.downloadMode}
-          label="Download engine"
-          description="N_m3u8DL-RE is faster and more reliable. Switch to yt-dlp only if it is failing."
-        >
-          <SegmentedControl
-            value={settings.downloadMode}
-            options={[
-              { value: 'nm3u8dlre', label: 'N_m3u8DL-RE' },
-              { value: 'ytdlp', label: 'yt-dlp' },
-            ]}
-            onChange={(value) => update('downloadMode', value)}
           />
         </SettingRow>
 
@@ -659,35 +644,27 @@ export function SettingsPage({ signedIn = false }: { signedIn?: boolean }) {
         />
       </SettingGroup>
 
-      <SettingGroup
-        title="Updates"
-        description="Apple changes its web player often. Current tools keep downloads working."
-      >
+      <SettingGroup title="Updates">
         <SettingSwitch
-          error={errors.autoUpdate}
-          label="Keep tools updated"
-          description="Installs new N_m3u8DL-RE releases on a schedule. gamdl is updated too if the setting below is on."
-          checked={settings.autoUpdate}
-          onChange={(value) => update('autoUpdate', value)}
+          error={errors.autoUpdate ?? errors.autoUpdateGamdl}
+          label="Update gamdl automatically"
+          description="Check for new 5.x releases. Keep the current version if the new one fails its checks."
+          checked={settings.autoUpdate && settings.autoUpdateGamdl}
+          onChange={(value) => {
+            const changes = { autoUpdate: value, autoUpdateGamdl: value }
+            edit(changes)
+            persist(changes)
+          }}
         />
 
-        {settings.autoUpdate ? (
-          <>
-            <SettingSwitch
-              error={errors.autoUpdateGamdl}
-              label="Update gamdl automatically"
-              description="Installs new gamdl releases on the same schedule. A failed upgrade rolls back to the previous version."
-              checked={settings.autoUpdateGamdl}
-              onChange={(value) => update('autoUpdateGamdl', value)}
+        {settings.autoUpdate && settings.autoUpdateGamdl ? (
+          <SettingRow error={errors.autoUpdateInterval} label="Check for updates every">
+            <SettingSelect
+              value={String(settings.autoUpdateInterval)}
+              options={intervalOptions(UPDATE_INTERVALS, settings.autoUpdateInterval)}
+              onChange={(value) => update('autoUpdateInterval', Number(value))}
             />
-            <SettingRow error={errors.autoUpdateInterval} label="Check for updates every">
-              <SettingSelect
-                value={String(settings.autoUpdateInterval)}
-                options={intervalOptions(UPDATE_INTERVALS, settings.autoUpdateInterval)}
-                onChange={(value) => update('autoUpdateInterval', Number(value))}
-              />
-            </SettingRow>
-          </>
+          </SettingRow>
         ) : null}
       </SettingGroup>
     </div>

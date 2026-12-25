@@ -51,7 +51,6 @@ export async function GET(request: Request) {
         outputLocation: settings.outputLocation,
         playlistM3uDir: settings.playlistM3uDir,
         songCodec: settings.songCodec,
-        downloadMode: settings.downloadMode,
       },
     }
     return jsonWithEtag(request, snapshot)

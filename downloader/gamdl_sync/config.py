@@ -32,7 +32,6 @@ MIN_FREQUENCY = 60
 MIN_UPDATE_INTERVAL = 300
 
 LYRICS_FORMATS = ("lrc", "srt", "ttml")
-DOWNLOAD_MODES = ("nm3u8dlre", "ytdlp")
 COVER_FORMATS = ("jpg", "png", "raw")
 
 # What the UI calls "quality" mapped to gamdl's --song-codec-priority. Ordered
@@ -74,8 +73,6 @@ class Settings:
     output_location: str = "/data/music"
     playlist_m3u_dir: str = "/data/music/playlists"
     temp_path: str = "/data/temp"
-    nm3u8dlre_path: str = "/usr/local/bin/N_m3u8DL-RE"
-    ffmpeg_path: str = "ffmpeg"
 
     # gamdl output templates
     album_folder_template: str = "{album_artist}/{album}"
@@ -87,7 +84,6 @@ class Settings:
 
     # Media selection
     song_codec: str = "aac-legacy"
-    download_mode: str = "nm3u8dlre"
     language: str = "en-US"
     truncate: int | None = None
     overwrite: bool = False
@@ -127,7 +123,6 @@ class Settings:
             "multiDiscFileTemplate": self.multi_disc_file_template,
             "noAlbumFileTemplate": self.no_album_file_template,
             "songCodec": self.song_codec,
-            "downloadMode": self.download_mode,
             "language": self.language,
             "truncate": self.truncate,
             "overwrite": self.overwrite,
@@ -235,14 +230,6 @@ def _from_env(base: Settings) -> Settings:
         values["playlist_m3u_dir"] = _as_path(raw, base.playlist_m3u_dir)
     if (raw := get("TEMP_PATH")) is not None:
         values["temp_path"] = _as_path(raw, base.temp_path)
-    if (raw := get("NM3U8DLRE_PATH")) is not None:
-        values["nm3u8dlre_path"] = str(raw).strip()
-    if (raw := get("FFMPEG_PATH")) is not None:
-        values["ffmpeg_path"] = str(raw).strip()
-    if (raw := get("DOWNLOAD_MODE")) is not None:
-        values["download_mode"] = _as_choice(
-            raw, DOWNLOAD_MODES, base.download_mode, label="DOWNLOAD_MODE"
-        )
     if (raw := get("SONG_CODEC")) is not None:
         values["song_codec"] = _as_choice(
             raw, tuple(SONG_CODEC_PRIORITIES), base.song_codec, label="SONG_CODEC"
@@ -345,10 +332,6 @@ def _from_json(base: Settings, data: dict[str, Any]) -> Settings:
         if has(json_key):
             values[attr] = str(data[json_key]).strip()
 
-    if has("downloadMode"):
-        values["download_mode"] = _as_choice(
-            data["downloadMode"], DOWNLOAD_MODES, base.download_mode, label="downloadMode"
-        )
     if has("coverFormat"):
         values["cover_format"] = _as_choice(
             data["coverFormat"], COVER_FORMATS, base.cover_format, label="coverFormat"

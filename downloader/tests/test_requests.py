@@ -58,7 +58,6 @@ class Loop:
         monkeypatch.setattr(
             module, "probe_capabilities", lambda: GamdlCapabilities(flags=frozenset({"--x"}))
         )
-        monkeypatch.setattr(module, "apply_compat_patches", lambda: None)
         monkeypatch.setattr(module, "index_library", lambda *_: True)
         monkeypatch.setattr(module, "run_migrations", lambda _paths: None)
         monkeypatch.setattr(self.daemon, "sync_one", sync)

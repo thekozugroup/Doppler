@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,26 +41,6 @@ def run_doctor(paths: Paths) -> int:
             f"version {caps.version or 'unknown'}, {len(caps.flags)} options detected"
             if caps.usable
             else f"{caps.problem} — rebuild the image; it needs {GAMDL_REQUIREMENT}",
-        )
-    )
-
-    nm3u8dlre = Path(settings.nm3u8dlre_path)
-    if settings.download_mode == "nm3u8dlre":
-        present = nm3u8dlre.is_file() and os.access(nm3u8dlre, os.X_OK)
-        checks.append(
-            Check(
-                "N_m3u8DL-RE",
-                OK if present else FAIL,
-                str(nm3u8dlre)
-                if present
-                else f"not executable at {nm3u8dlre} — in Settings, set Download engine to yt-dlp, or rebuild",
-            )
-        )
-    checks.append(
-        Check(
-            "ffmpeg",
-            OK if shutil.which(settings.ffmpeg_path) else FAIL,
-            shutil.which(settings.ffmpeg_path) or "not found in PATH",
         )
     )
 

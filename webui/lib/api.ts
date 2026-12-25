@@ -38,10 +38,7 @@ export interface StatusSnapshot {
   summary: StatusSummary
   downloader: DownloaderState
   downloadAccount: DownloadAccount
-  settings: Pick<
-    Settings,
-    'frequency' | 'outputLocation' | 'playlistM3uDir' | 'songCodec' | 'downloadMode'
-  >
+  settings: Pick<Settings, 'frequency' | 'outputLocation' | 'playlistM3uDir' | 'songCodec'>
 }
 
 /** An error whose message was written for the person using the page, and is shown as it is. */
