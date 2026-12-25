@@ -23,7 +23,7 @@ FROM node:26-alpine AS runner
 
 LABEL org.opencontainers.image.title="Doppler web UI" \
       org.opencontainers.image.description="Apple Music and YouTube Music playlist sync and downloads" \
-      org.opencontainers.image.source="https://github.com/thekozugroup/Doppler" \
+      org.opencontainers.image.source="https://github.com/thekozugroup/Gamdldocker" \
       org.opencontainers.image.licenses="MIT"
 
 WORKDIR /app

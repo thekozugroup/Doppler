@@ -2,9 +2,9 @@
 
 [Quick start](../README.md#quick-start) · [Configuration](CONFIGURATION.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-**Downloads need a new Apple Music sign-in.** The repository changed from
-`thekozugroup/Gamdldocker` to `thekozugroup/Doppler`. Keep the same checkout,
-`.env`, `config/`, music folder and Compose project for your upgrade.
+**Downloads need a new Apple Music sign-in.** Gamdldocker is now called
+Doppler. Keep the same checkout, `.env`, `config/`, music folder and
+Compose project for your upgrade.
 You can keep the old directory name.
 
 ## Try one playlist
@@ -14,11 +14,11 @@ or later and a free port 3300. Run it on a private computer. This local
 test uses no web login. It has its own containers, images, temporary volume
 and `trial/` folder. It ignores your installation's `.env` and Compose overrides.
 
-When testing a branch before it reaches `main`, add `--branch upgrade/gamdl-5`
-immediately after `git clone` in the first command.
+For the pre-release trial, use the upgrade branch. Once it reaches
+`main`, omit `--branch upgrade/gamdl-5`.
 
 ```sh
-git clone https://github.com/thekozugroup/Doppler.git Doppler-test
+git clone --branch upgrade/gamdl-5 https://github.com/thekozugroup/Gamdldocker.git Doppler-test
 cd Doppler-test
 ./scripts/trial.sh build --pull
 ./scripts/trial.sh up -d --wait
@@ -73,11 +73,11 @@ for Compose commands.
 
 ## Upgrade
 
-From the original checkout on `main`, update the remote if it still has
-the old URL. For SSH, use `git@github.com:thekozugroup/Doppler.git`.
+After the upgrade reaches `main`, run this from the original checkout
+on `main`. If the repository address changes, use the URL under **Code**
+on GitHub to update your remote with `git remote set-url origin <URL>`.
 
 ```sh
-git remote set-url origin https://github.com/thekozugroup/Doppler.git
 git pull --ff-only
 ```
 
