@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -65,40 +66,55 @@ def check_git() -> None:
 
 def check_example(file: Path) -> None:
     """Catch local deployment data in the public template, even low-entropy secrets."""
+    # All other settings, including newly added credentials, must be blank.
     defaults = {
         "MUSIC_HOST_PATH": "./downloads",
         "BIND_HOST": "127.0.0.1",
+        "WEBUI_PORT": "3000",
         "WEBUI_BASE_URL": "http://localhost:3000",
+        "FREQUENCY": "3600",
+        "OUTPUT_LOCATION": "/data/music",
+        "PLAYLIST_M3U_DIR": "/data/music/playlists",
+        "SAFE_FILENAMES": "false",
+        "AUTO_UPDATE": "true",
+        "AUTO_UPDATE_INTERVAL": "86400",
+        "AUTO_UPDATE_GAMDL": "true",
         "TZ": "UTC",
+        "LOG_LEVEL": "INFO",
     }
-    empty = {
-        "WEBUI_ALLOWED_HOSTS",
-        "WEBUI_USERNAME",
-        "WEBUI_PASSWORD",
-        "WEBUI_AUTH_TOKEN",
-        "MCP_AUTH_TOKEN",
-        "GOOGLE_CLIENT_ID",
-        "GOOGLE_CLIENT_SECRET",
-        "NAVIDROME_URL",
-        "NAVIDROME_USER",
-        "NAVIDROME_PASSWORD",
-        "PUID",
-        "PGID",
-    }
-    for line in file.read_text(encoding="utf-8").splitlines():
+    seen = set()
+    for line in file.read_text(encoding="utf-8-sig").splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        key, sep, value = line.partition("=")
-        key = key.strip().removeprefix("export ").strip()
-        protected = (
-            key in defaults
-            or key in empty
-            or key.endswith(("_KEY", "_PASSWORD", "_SECRET", "_TOKEN"))
-        )
-        if protected and (not sep or value.strip() != defaults.get(key, "")):
+        assignment = re.fullmatch(r"([A-Z][A-Z0-9_]*)=(.*)", line)
+        if not assignment or assignment[1] in seen:
+            raise ValueError("Use one KEY=value line per setting in .env.example.")
+        key, value = assignment.groups()
+        seen.add(key)
+        if value != defaults.get(key, ""):
             raise ValueError(
                 "Restore public defaults in .env.example. Use .env for private values."
             )
+
+
+def check_template_guard(tmp: Path) -> None:
+    """Alternate Compose syntax must not bypass the public defaults check."""
+    sample = tmp / "test.env"
+    for line in (
+        "WEBUI_PASSWORD: sample",
+        "export\tGOOGLE_CLIENT_SECRET=sample",
+        "\ufeffMCP_AUTH_TOKEN=sample",
+        "OUTPUT_LOCATION=/sample",
+        "PLAYLIST_M3U_DIR=/sample",
+        "NEW_OPTION=sample",
+        "WEBUI_PASSWORD=\nWEBUI_PASSWORD=",
+    ):
+        sample.write_text(line, encoding="utf-8")
+        try:
+            check_example(sample)
+        except ValueError:
+            continue
+        raise AssertionError("The public template check missed an unsafe assignment.")
 
 
 def check_build_context(tmp: Path, directory: str, source: str) -> None:
@@ -211,6 +227,7 @@ if __name__ == "__main__":
     check_example(ROOT / ".env.example")
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
+        check_template_guard(tmp)
         check_compose(tmp)
         for folder, source in (
             (".", "downloader/pyproject.toml"),
