@@ -13,8 +13,8 @@
 // that closed its stream passes the last one as `?after=`, and gets what it has
 // missed as `log` instead of everything again.
 import fsp from 'fs/promises'
-import { readWholeTail, wholeLines } from '@/lib/fsx'
-import { linesWith, LOG_HISTORY_LINES, LOG_MAX_LINES, WHOLE_LOG } from '@/lib/log'
+import { openLogFile, readWholeTail, wholeLines } from '@/lib/fsx'
+import { linesWith, redactLog, LOG_HISTORY_LINES, LOG_MAX_LINES, WHOLE_LOG } from '@/lib/log'
 import { DOWNLOADER_LOG } from '@/lib/paths'
 
 export const runtime = 'nodejs'
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
   const query = new URL(request.url).searchParams
   const contains = query.get('contains') || ''
   const after = query.get('after')?.match(/^(\d+)-(\d+)$/)
-  const search = (text: string) => linesWith(text.split('\n'), contains)
+  const search = (text: string) => linesWith(redactLog(text).split('\n'), contains)
   let file = 0
   let offset = 0
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -51,8 +51,11 @@ export async function GET(request: Request) {
         controller.enqueue(encoder.encode(sseEvent(event, data, `${file}-${offset}`)))
       }
 
-      const now = await fsp.stat(DOWNLOADER_LOG).catch(() => null)
-      const missed = now && after && Number(after[1]) === now.ino ? now.size - Number(after[2]) : -1
+      const now = await fsp.lstat(DOWNLOADER_LOG).catch(() => null)
+      const missed =
+        now?.isFile() && now.nlink === 1 && after && Number(after[1]) === now.ino
+          ? now.size - Number(after[2])
+          : -1
       file = now?.ino ?? 0
       if (missed >= 0 && missed <= MAX_CHUNK_BYTES) {
         offset = Number(after![2])
@@ -77,25 +80,35 @@ export async function GET(request: Request) {
           return
         }
         try {
-          const stat = await fsp.stat(DOWNLOADER_LOG).catch(() => null)
-          if (stat) {
-            if (stat.size < offset || stat.ino !== file) offset = 0
-            file = stat.ino
-            if (stat.size > offset) {
-              const want = Math.min(stat.size - offset, MAX_CHUNK_BYTES)
-              const handle = await fsp.open(DOWNLOADER_LOG, 'r')
-              try {
-                const buffer = Buffer.alloc(want)
-                const { bytesRead } = await handle.read(buffer, 0, want, offset)
-                const lines = wholeLines(buffer.subarray(0, bytesRead), MAX_CHUNK_BYTES)
+          const handle = await openLogFile(DOWNLOADER_LOG)
+          if (handle) {
+            try {
+              const stat = await handle.stat()
+              if (stat.size < offset || stat.ino !== file) offset = 0
+              file = stat.ino
+              if (stat.size > offset) {
+                // A caller can choose an offset inside a password. Read the
+                // preceding byte too and drop any incomplete first line.
+                const prefix = offset > 0 ? 1 : 0
+                const want = Math.min(stat.size - offset, MAX_CHUNK_BYTES)
+                const buffer = Buffer.alloc(want + prefix)
+                const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset - prefix)
+                let chunk = buffer.subarray(prefix, bytesRead)
+                if (prefix && buffer[0] !== 0x0a) {
+                  const end = chunk.indexOf(0x0a)
+                  const skip = end < 0 ? chunk.length : end + 1
+                  offset += skip
+                  chunk = chunk.subarray(skip)
+                }
+                const lines = wholeLines(chunk, MAX_CHUNK_BYTES)
                 if (lines) {
                   offset += lines.bytes
-                  const text = contains ? search(lines.text).join('\n') : lines.text
+                  const text = search(lines.text).join('\n')
                   if (text || !contains) send('log', text)
                 }
-              } finally {
-                await handle.close()
               }
+            } finally {
+              await handle.close()
             }
           }
           if (Date.now() - lastBeat >= HEARTBEAT_MS) {

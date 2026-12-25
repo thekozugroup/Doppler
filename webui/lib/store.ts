@@ -12,6 +12,7 @@ import {
   PLAYLISTS_FILE,
   STATUS_FILE,
 } from './paths.ts'
+import { redactLog } from './log.ts'
 import { atomicWriteJson, atomicWriteText, readJson, withFileLock } from './fsx.ts'
 import { canonicalKey, extractSlugName } from './apple-music.ts'
 import { artworkUrl } from './bridge/artwork.ts'
@@ -414,7 +415,7 @@ export async function buildPlaylistViews(playlistM3uDir: string): Promise<Playli
       lastDownloaded: entry.lastDownloaded || matched?.mtime || null,
       startedAt: entry.startedAt || null,
       failedAt: entry.failedAt || null,
-      lastError: entry.lastError || '',
+      lastError: typeof entry.lastError === 'string' ? redactLog(entry.lastError) : '',
       progress: entry.progress || null,
       playlistFile: entry.playlistFile || null,
       artwork: artworkUrl(cache.artwork, 320) || null,

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Literal
 
 from .gamdl_runner import gamdl_env
-from .state import PRIVATE_FILE_MODE, atomic_write_json, read_json
+from .state import PRIVATE_FILE_MODE, FileLock, atomic_write_json, read_json
 
 AccountState = Literal["required", "signed-in", "expired", "unavailable"]
 SIGN_IN_REQUIRED = "Sign in to Apple Music again in Settings to resume downloads."
@@ -120,6 +120,32 @@ def refresh(config: Path) -> AccountState:
     return state
 
 
+def signed_in(config: Path) -> None:
+    """Keep counts and unrelated failures. Only the account pause is over."""
+    set_state(config, "signed-in")
+    path = config / "playlist-status.json"
+    try:
+        with FileLock(path):
+            data = read_json(path)
+            if not isinstance(data, dict):
+                return
+            changed = False
+            for entry in data.values():
+                if not isinstance(entry, dict) or entry.get("status") != "failed":
+                    continue
+                reason = entry.get("lastError")
+                if isinstance(reason, str) and (
+                    reason.endswith(SIGN_IN_REQUIRED) or reason in (UNAVAILABLE, BUSY)
+                ):
+                    entry.update(status="idle", lastError="")
+                    entry.pop("failedAt", None)
+                    changed = True
+            if changed:
+                atomic_write_json(path, data)
+    except OSError:
+        print("Signed in. Check the playlist status file permissions.", file=sys.stderr)
+
+
 def authenticate(config: Path, *, logout: bool = False) -> int:
     """Run upstream's masked prompts on the owner's TTY, outside daemon logs."""
     if not logout and not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -155,7 +181,7 @@ def authenticate(config: Path, *, logout: bool = False) -> int:
                 if not _secure(session):
                     raise PermissionError(UNAVAILABLE)
                 _secure(private / "auth.yml")
-                set_state(config, "signed-in")
+                signed_in(config)
             return 0
     except AccountBusyError:
         print(BUSY, file=sys.stderr)

@@ -104,12 +104,15 @@ class RunReport:
             # Strip the title. Only infrastructure failures have a source or
             # session label. Never infer song positions from this list.
             label, _, detail = line.removeprefix("✗ ").partition(": ")
+            # Titles can contain ": " or "HTTP 401". Only the diagnostic
+            # after the final separator can invalidate the Apple sign-in.
+            diagnostic = detail.rsplit(": ", 1)[-1][:512]
             detail = detail[:512]
             if label in ("Session", "Source", "Error"):
                 self.errors.append(detail)
             else:
                 self.track_errors.append(detail)
-            if _NEEDS_LOGIN.search(detail):
+            if _NEEDS_LOGIN.search(diagnostic):
                 self.needs_login = True
         return []
 

@@ -129,23 +129,36 @@ async function fsyncDir(dir: string): Promise<void> {
 const TAIL_BYTES_PER_LINE = 512
 const TAIL_MAX_BYTES = 4 * 1024 * 1024
 
-export async function readTextTail(filePath: string, lines: number): Promise<string | null> {
-  let handle: fsp.FileHandle
+// Refuse redirected logs and special files, including pipes that could hold a
+// request open. Check the opened descriptor so a path swap cannot change it.
+export async function openLogFile(filePath: string): Promise<fsp.FileHandle | null> {
+  let handle: fsp.FileHandle | undefined
   try {
-    handle = await fsp.open(filePath, 'r')
+    if (!(await fsp.lstat(path.dirname(filePath))).isDirectory()) return null
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+    handle = await fsp.open(filePath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    const stat = await handle.stat()
+    if (stat.isFile() && stat.nlink === 1) return handle
   } catch {
-    return null
+    // An absent log is normal on the first run and during rotation.
   }
+  await handle?.close()
+  return null
+}
+
+export async function readTextTail(filePath: string, lines: number): Promise<string | null> {
+  const handle = await openLogFile(filePath)
+  if (!handle) return null
   try {
     const { size } = await handle.stat()
     const want = Math.min(size, Math.min(TAIL_MAX_BYTES, Math.max(1, lines) * TAIL_BYTES_PER_LINE))
     const buffer = Buffer.alloc(want)
-    await handle.read(buffer, 0, want, size - want)
-    let text = buffer.toString('utf-8')
+    const { bytesRead } = await handle.read(buffer, 0, want, size - want)
+    let text = buffer.toString('utf-8', 0, bytesRead)
     if (want < size) {
       // We started mid-line; drop the partial first line.
       const firstBreak = text.indexOf('\n')
-      text = firstBreak >= 0 ? text.slice(firstBreak + 1) : text
+      text = firstBreak >= 0 ? text.slice(firstBreak + 1) : ''
     }
     const all = text.split('\n')
     if (all.length && all[all.length - 1] === '') all.pop()
@@ -166,12 +179,8 @@ export async function readWholeTail(
   filePath: string,
   lines: number,
 ): Promise<{ text: string; end: number } | null> {
-  let handle: fsp.FileHandle
-  try {
-    handle = await fsp.open(filePath, 'r')
-  } catch {
-    return null
-  }
+  const handle = await openLogFile(filePath)
+  if (!handle) return null
   try {
     const { size } = await handle.stat()
     const want = Math.min(size, Math.min(TAIL_MAX_BYTES, Math.max(1, lines) * TAIL_BYTES_PER_LINE))

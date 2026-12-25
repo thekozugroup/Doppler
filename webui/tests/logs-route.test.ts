@@ -161,3 +161,47 @@ test('without a log the stream says so, and the whole log can be saved', async (
   const read = await plain.GET(new Request('http://ui/api/logs?lines=20&contains=MIX'))
   assert.equal(((await read.json()) as { logs: string }).logs.split('\n').length, 20)
 })
+
+test('legacy credentials are removed before searching, streaming and downloading logs', async () => {
+  const safe = line('Mix', 'Sign in to Apple Music again in Settings to resume downloads.')
+  const unsafe = [
+    'Authorization: Bearer private-sample',
+    'Apple Account password: private-sample with spaces',
+    'verification code: private-sample',
+    'media-user-token=private-sample',
+    'https://example.test/?signature=private-sample',
+    'WEBUI_PASSWORD=private-sample',
+    'private-sample@example.test',
+    '{"refresh_token":"private-sample"}',
+  ]
+    .map((text) => line('Mix', text))
+    .join('')
+  await fsp.writeFile(LOG, unsafe + safe)
+  for (const suffix of ['', '?file=1', '?contains=private-sample']) {
+    const response = await plain.GET(new Request('http://ui/api/logs' + suffix))
+    const text = await response.text()
+    assert.doesNotMatch(text, /private-sample/)
+    if (suffix.includes('contains')) assert.equal(JSON.parse(text).logs, '')
+    else assert.match(text, /Sign in to Apple Music again/)
+  }
+  const messages = await listen('', 2, () => fsp.appendFile(LOG, unsafe))
+  assert.equal(messages.length, 2)
+  assert.doesNotMatch(JSON.stringify(messages), /private-sample/)
+  const { ino } = await fsp.stat(LOG)
+  const [resumed] = await listen('?after=' + ino + '-' + unsafe.indexOf('private-sample'), 1)
+  assert.doesNotMatch(resumed.data, /private-sample/)
+  assert.match(resumed.data, /Sign in to Apple Music again/)
+})
+
+test('a log link cannot disclose a different file', async () => {
+  const target = path.join(sandbox, 'private')
+  await fsp.writeFile(target, 'private-sample\n')
+  for (const link of [fsp.symlink, fsp.link]) {
+    await fsp.rm(LOG, { force: true })
+    await link(target, LOG)
+    assert.equal((await plain.GET(new Request('http://ui/api/logs?file'))).status, 404)
+    const [empty] = await listen('', 1)
+    assert.equal(empty.data, '')
+  }
+  await fsp.rm(LOG)
+})
