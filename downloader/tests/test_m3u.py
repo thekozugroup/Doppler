@@ -28,6 +28,32 @@ def _track(library: Path, relative: str) -> Path:
     return path
 
 
+@pytest.mark.parametrize("absolute", [True, False])
+def test_staged_absolute_and_relative_symlinks_cannot_escape(library, absolute):
+    outside = library.parent / "private.m4a"
+    outside.touch()
+    link = library / "track.m4a"
+    link.symlink_to(outside)
+    with pytest.raises(PermissionError, match="outside the music folder"):
+        _repair(library, str(link) if absolute else "../track.m4a", library_only=True)
+
+
+def test_each_relative_track_is_resolved_only_once(library, monkeypatch):
+    _track(library, "song.m4a")
+    original = Path.resolve
+    seen = []
+
+    def resolve(path, *args, **kwargs):
+        if path.name == "song.m4a":
+            seen.append(path)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    result = _repair(library, "../song.m4a", library_only=True)
+    assert result.available == 1
+    assert len(seen) == 1
+
+
 def _repair(library: Path, raw: str, **kwargs):
     source = library / "playlists" / "raw.m3u"
     source.write_text(raw, encoding="utf-8")
