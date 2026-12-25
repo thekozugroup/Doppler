@@ -43,9 +43,10 @@ the config folder and library root. It skips the full music tree.
 | `WEBUI_TRUST_PROXY` | Empty | Set to `1` only behind a trusted proxy that sets `X-Forwarded-For` |
 
 Generate each token privately with `openssl rand -hex 32`. Put only the
-result in `.env`. A browser sign-in lasts 30 days. Changing the web token
-or Basic credentials invalidates existing sessions. To sign out, go to
-**Settings → This browser**.
+result in `.env`. A browser session lasts 30 days. Changing the web token
+or Basic credentials invalidates existing sessions. For token sign-in,
+sign out under **Settings → This browser**. With HTTP Basic, clear site
+data and cached HTTP credentials in the browser.
 
 After ten wrong attempts, new credentials are refused for 60 seconds
 with HTTP 429 and `Retry-After`. The count clears after ten minutes

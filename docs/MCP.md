@@ -17,7 +17,8 @@ switch. Leave writes off unless you want the agent to act on your decisions.
    ending in `/api/mcp`. Use the client's secret store to send
    `Authorization: Bearer <MCP_AUTH_TOKEN>`. Replace the placeholder privately.
    Never include a key in a URL, a shared project file or a chat.
-4. Ask for `get_status`. Check that the server identifies itself as **Doppler**.
+4. Check that `initialize` returns **Doppler** in `serverInfo.title`.
+   Call `get_status` to check connections and current problems.
 
 The separate token works only on `/api/mcp`. It cannot open Settings or
 change write permissions. With `MCP_AUTH_TOKEN` unset, MCP keeps the web
@@ -42,6 +43,11 @@ wait for explicit approval. The owner must enable **Let agents make changes
 you approved**. Each call must include `approved_by_user: true`. This flag
 is the agent's assertion. The server cannot read the approval conversation.
 Keep the switch off for an untrusted client.
+
+**A replacement can write immediately.** With `decide` and the decision
+`replace_entry`, the change takes effect during that call, even on the
+source playlist. Get approval for the recording and the affected playlist
+before calling it. Check the result before making another change.
 
 ## Sign-in problems
 
