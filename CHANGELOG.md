@@ -4,6 +4,8 @@
 
 ### Changed
 
+- **Web UI.** Updated Next.js to 16.5.3 and the controls for dialogs, menus,
+  lists, switches, tabs and tooltips. The layout and themes stay the same.
 - **The downloader image can be built again.** The address of the
   N_m3u8DL-RE release it fetches did not exist (404), so every new build
   failed. It is now 0.6.0. `NM3U8DLRE_VERSION` with a version number, which
