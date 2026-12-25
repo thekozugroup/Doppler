@@ -43,6 +43,7 @@ downloads/
 /data/
 music/
 .gamdl-staging/
+_doppler-staging/
 *.m3u
 *.m3u8
 *.m4a

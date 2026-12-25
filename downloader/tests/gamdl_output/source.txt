@@ -1,0 +1,9 @@
+Gamdl 5.0
+
+✓ Authenticated
+Created database at /sample/.gamdl/media-v5.sqlite3
+✓ Song 1: downloaded → /sample/music/Artist/Album/01 Song 1.m4a
+✓ Song 2: downloaded → /sample/music/Artist/Album/02 Song 2.m4a
+Finished: 2 downloaded, 0 overwritten, 0 skipped, 1 failed, 0 finalization failures (2 discovered)
+Errors (1):
+  ✗ Source: Network request failed

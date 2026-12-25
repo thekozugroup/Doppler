@@ -11,8 +11,8 @@ Design commitments worth stating out loud:
   playlist, and stepped over.
 * A stop signal is honoured within a second, not at the end of an hour-long
   sleep.
-* We compute where gamdl will write instead of searching for whatever changed
-  recently, so two playlists syncing concurrently cannot claim each other's file.
+* Each playlist gets an empty staging folder. Only a complete run can
+  replace a published playlist.
 """
 
 from __future__ import annotations
@@ -24,10 +24,10 @@ import logging
 import re
 import shutil
 import signal
+import tempfile
 import threading
 import time
 from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -41,7 +41,6 @@ from .gamdl_runner import GamdlCapabilities, GamdlResult, build_args, probe_capa
 from .m3u import read_entries, repair_playlist
 from .migrations import run_migrations
 from .naming import (
-    predict_gamdl_name,
     resolve_playlist_name,
     resolve_playlist_title,
     uniquify,
@@ -68,7 +67,7 @@ EMPTY_RETRY_SECONDS = 60
 
 #: Where gamdl is told to write playlist files, relative to the library root.
 #: Deliberately not the published playlist directory — see sync_one.
-STAGING_DIRNAME = ".gamdl-staging"
+STAGING_DIRNAME = "_doppler-staging"
 
 
 @dataclass(frozen=True)
@@ -321,8 +320,15 @@ class Daemon:
         for folder in (m3u_dir, Path(settings.output_location), Path(settings.temp_path)):
             folder.mkdir(parents=True, exist_ok=True)
 
-        # What a run that was cut short left behind.
-        shutil.rmtree(Path(settings.output_location) / STAGING_DIRNAME, ignore_errors=True)
+        # Clean up only our scratch files. Never remove an entire folder that
+        # could also contain music, even if a user chose the same name.
+        staging = Path(settings.output_location) / STAGING_DIRNAME
+        if not staging.is_symlink():
+            for scratch in staging.glob("run-????????"):
+                if not scratch.is_symlink():
+                    with contextlib.suppress(OSError):
+                        (scratch / "tracks.m3u8").unlink(missing_ok=True)
+                        scratch.rmdir()
         self.names.prune(configured)
 
         overrides = self._read_overrides()
@@ -381,22 +387,14 @@ class Daemon:
         if len(work) != len(plan):
             log.info("syncing %d of %d playlist(s) this cycle", len(work), len(plan))
 
-        if settings.concurrency > 1 and len(work) > 1:
-            log.info("syncing %d playlists (%d at a time)", len(work), settings.concurrency)
-            with ThreadPoolExecutor(max_workers=settings.concurrency) as pool:
-                list(pool.map(lambda item: self._sync_guarded(settings, *item), work))
-        else:
-            for url, name, _title in work:
-                # Between playlists is the only safe point to notice a cancel,
-                # and it is the only place the control directory gets read while
-                # a cycle is running.
-                self._handle_commands()
-                if self.stop_event.is_set() or self.cancel_event.is_set():
-                    log.info(
-                        "cycle cancelled after %d playlist(s)", work.index((url, name, _title))
-                    )
-                    break
-                self._sync_guarded(settings, url, name, _title)
+        # gamdl holds an exclusive Apple Account lock for the whole run.
+        # Parallelism belongs inside rip, where it applies to individual tracks.
+        for index, item in enumerate(work):
+            self._handle_commands()
+            if self.stop_event.is_set() or self.cancel_event.is_set():
+                log.info("cycle cancelled after %d playlist(s)", index)
+                break
+            self._sync_guarded(settings, *item)
 
         self._sweep_orphans(settings, [name for _, name, _ in plan])
         self._persist_tag_cache(m3u_dir, [name for _, name, _ in plan])
@@ -480,30 +478,15 @@ class Daemon:
 
         output_root = Path(settings.output_location)
 
-        # gamdl always writes into a staging folder, never into the published
-        # playlist directory.
-        #
-        # It has to be a separate directory because the file must be deleted
-        # before each run — gamdl only overwrites the lines it touches and never
-        # truncates, so a surviving file would keep tracks the playlist no longer
-        # contains. Pointing gamdl straight at the published path meant that
-        # delete removed the live playlist, and a run that then failed left the
-        # user with no playlist file at all.
-        #
-        # gamdl can only write beneath its own --output-path, so staging lives
-        # there, hidden, and is emptied as we go.
-        #
-        # Each playlist has a folder of its own. With a limit on the length of
-        # names, two playlists downloaded at the same time can end up with the
-        # same file name.
-        folder = hashlib.sha256(url.encode()).hexdigest()[:12]
-        staging_dir = output_root / STAGING_DIRNAME / folder
-        shutil.rmtree(staging_dir, ignore_errors=True)
-        staging_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            return self._sync_staged(settings, url, name, title, staging_dir)
-        finally:
-            shutil.rmtree(staging_dir, ignore_errors=True)
+        # gamdl 5 rewrites a leading dot, limits UTF-8 byte lengths and
+        # updates an existing file in place. Use short, constant components
+        # and a new directory for every attempt, including interrupted runs.
+        staging = output_root / STAGING_DIRNAME
+        staging.mkdir(parents=True, exist_ok=True)
+        if staging.is_symlink():
+            raise PermissionError("The staging folder cannot be a symbolic link")
+        with tempfile.TemporaryDirectory(dir=staging, prefix="run-") as folder:
+            return self._sync_staged(settings, url, name, title, Path(folder))
 
     def _sync_staged(
         self, settings: Settings, url: str, name: str, title: str, staging_dir: Path
@@ -511,9 +494,7 @@ class Daemon:
         """Download one playlist, with ``staging_dir`` for gamdl's playlist file."""
         output_root = Path(settings.output_location)
         m3u_dir = Path(settings.playlist_m3u_dir)
-        # gamdl replaces its own illegal characters, so the file it writes may
-        # not carry the name we asked for.
-        staged = staging_dir / f"{predict_gamdl_name(name, settings.truncate)}.m3u"
+        staged = staging_dir / "tracks.m3u8"
         target = m3u_dir / f"{name}.m3u8"
 
         report = RunReport()
@@ -540,8 +521,9 @@ class Daemon:
             settings,
             url,
             playlist_folder_template=f"{STAGING_DIRNAME}/{staging_dir.name}",
-            playlist_file_template=name,
+            playlist_file_template="tracks",
             caps=self.caps,
+            config_dir=self.paths.config_dir,
         )
         result = run_gamdl(
             args,
@@ -550,139 +532,104 @@ class Daemon:
             stop_event=self.stop_event,
         )
 
-        publish(report.close())
+        report.close()
+        stopped = self.stop_event.is_set() or result.ended_for == "stop"
+        finished = result.ok and not result.ended_for and report.complete
+        error = "" if finished or stopped else _explain(report, settings, result)
+        if error:
+            publish([f"Error: the download stopped, {_how_it_ended(result)}. {error}"])
 
-        # gamdl also ends with exit code 0 after it gave up on the playlist.
-        finished = result.ok and not report.gave_up
-        # Ended with the container. The next start goes on with it.
-        stopped = not finished and self.stop_event.is_set()
-        error = "" if finished else _explain(report, settings, result)
-        if not finished and not stopped:
-            # On a line of its own: gamdl does not say that it was ended, and
-            # "error" and the playlist's name are what the log is searched for.
-            publish([f"Error: the download stopped, {_how_it_ended(report, result)}"])
+        legacy = m3u_dir / f"{name}.m3u"
+        summary = report.summary
 
-        # The folder holds this playlist only, so any playlist file in it is the
-        # one, whatever gamdl made of the name.
-        produced = _first_existing(
-            staged, staged.with_suffix(".m3u8"), *sorted(staging_dir.glob("*.m3u*"))
-        )
-
-        if produced is None:
-            # No playlist file this cycle. Keep whatever is already published so
-            # the library does not lose a playlist because of one bad run.
-            existing = _first_existing(target, m3u_dir / f"{name}.m3u")
-            counts = len(read_entries(existing)) if existing is not None else 0
-            offered = len(report.started) - len(report.not_offered)
-            if stopped:
-                status, error = "idle", ""
-            elif not finished:
-                status = "failed"
-            elif report.failed:
-                status = "failed"
-                error = _tracks_failed(report, settings, len(report.failed))
-            elif report.started and not offered:
-                # Apple offers none of its tracks. gamdl had nothing to write.
-                status = "partial"
-            elif existing is None:
-                status = "failed"
-                error = (
-                    "The download finished, but no playlist file was written. "
-                    "Check this playlist again."
-                    if report.started
-                    else "Apple lists no tracks in this playlist."
+        # 5.x never prints track positions for failed items. In particular,
+        # two songs named "Intro" cannot safely be matched by completion order.
+        # Keep the entire last good file on failure, including legacy .m3u.
+        def keep(status: str, reason: str) -> SyncOutcome:
+            existing = _first_existing(target, legacy)
+            count = available = 0
+            if existing:
+                previous = repair_playlist(
+                    existing, m3u_dir=m3u_dir, output_root=output_root, title="", read_tags=False
                 )
-            else:
-                status = "complete"
+                count, available = previous.total, previous.available
             return SyncOutcome(
                 status=status,
                 name=name,
-                playlist_file=str(existing) if existing is not None else "",
-                total=counts or len(report.started),
-                available=counts,
-                missing=len(report.not_offered),
-                error=error,
+                playlist_file=str(existing or ""),
+                total=max(count, report.discovered),
+                available=available,
+                missing=report.unavailable,
+                error=reason,
             )
 
-        if (report.failed or report.no_tool or not finished) and is_regular_file(target):
-            # Its entries are needed. One that cannot be read would look empty and
-            # be replaced, so this raises.
-            target.read_text(encoding="utf-8", errors="replace")
+        if stopped:
+            return keep("idle", "")
+        if not finished:
+            some = bool(
+                summary
+                and (
+                    summary.downloaded
+                    or summary.overwritten
+                    or summary.skipped > report.unavailable
+                )
+            )
+            if (
+                _first_existing(target, legacy)
+                or not some
+                or report.errors
+                or report.invalid
+                or not summary
+                or summary.finalization_failed
+                or report.needs_login
+            ):
+                return keep("partial" if some and not report.needs_login else "failed", error)
+
+        if staged.is_symlink() or not is_regular_file(staged):
+            if finished and report.unavailable == report.discovered:
+                return keep("partial", "")
+            return keep(
+                "failed",
+                error
+                or "The download finished, but no playlist file was written. Check this playlist again.",
+            )
+
         repaired = repair_playlist(
-            produced,
+            staged,
             m3u_dir=m3u_dir,
             output_root=output_root,
             title=title or name,
             prune_missing=settings.prune_playlist_entries,
-            source_dir=produced.parent,
+            source_dir=staging_dir,
             tag_cache=self.tags,
-            failed={**report.failed, **report.no_tool},
-            previous=target,
+            library_only=True,
         )
-
-        # A run that died partway leaves a partial file. Publishing it would
-        # replace a complete playlist with a truncated one, so an incomplete
-        # result is only accepted when it has every track that is there now.
-        if not finished:
-            published = self._tracks_on_disk(target, output_root=output_root)
-            lacking = published - {str(e.absolute_path) for e in repaired.entries}
-            if lacking:
-                log.warning(
-                    "%s: the download was cut short and %d known track(s) are not in it — "
-                    "keeping the previous playlist file",
-                    name,
-                    len(lacking),
-                )
-                return SyncOutcome(
-                    status="idle" if stopped else "partial",
-                    name=name,
-                    playlist_file=str(target),
-                    total=len(published),
-                    available=len(published),
-                    error="" if stopped else error,
-                )
-
+        if not repaired.available:
+            return keep("failed", error or "No playable files were found. Check the music folder.")
+        if finished and (
+            repaired.total + report.unavailable != report.discovered or repaired.missing
+        ):
+            return keep(
+                "partial", "The playlist file is incomplete. Check the music folder and try again."
+            )
         m3u_dir.mkdir(parents=True, exist_ok=True)
         atomic_write_text(target, repaired.text)
-        # An older run may have left a .m3u beside the .m3u8 we now write.
-        legacy = m3u_dir / f"{name}.m3u"
-        if legacy != target:
+        # Retire the old extension only after a complete replacement exists.
+        if finished:
             legacy.unlink(missing_ok=True)
-
-        # What Apple does not offer, and nothing that failed here.
-        missing = len(
-            report.not_offered | (repaired.absent - set(report.failed) - set(report.no_tool))
-        )
-        lost = set(report.failed) | set(report.no_tool)
-        # With every track lost nothing was downloaded, whatever is still there.
-        some = "partial" if repaired.available and lost != report.started else "failed"
-        if stopped:
-            status, error = "idle", ""
-        elif not finished:
-            status = some
-        elif report.no_tool:
-            # Those tracks were skipped for one reason, and Apple is not it.
-            status, error = some, NO_TOOL
-        elif report.failed:
-            status, error = some, _tracks_failed(report, settings, len(report.failed))
-        else:
-            status = "partial" if missing else "complete"
-
-        total = max(repaired.total, len(report.started))
+        missing = report.unavailable + repaired.missing
         log.info(
-            "%s: %d track(s), %d available%s%s",
+            "%s: %d tracks, %d available, %d missing",
             name,
-            total,
+            report.discovered,
             repaired.available,
-            f", {missing} not offered by Apple" if missing else "",
-            f", {len(report.failed)} failed" if report.failed else "",
+            missing,
         )
-
         return SyncOutcome(
-            status=status,
+            status="complete" if finished and not missing else "partial",
             name=name,
             playlist_file=str(target),
-            total=total,
+            total=max(repaired.total, report.discovered),
             available=repaired.available,
             missing=missing,
             error=error,
@@ -833,14 +780,6 @@ class Daemon:
                 else:
                     state = "partial" if entry.get("missingCount") else "complete"
                 self.status.update(url, status=state, lastError="")
-
-    @staticmethod
-    def _tracks_on_disk(playlist: Path, *, output_root: Path) -> set[str]:
-        """The entries of a published playlist file whose track is on disk"""
-        entries = repair_playlist(
-            playlist, title="", m3u_dir=playlist.parent, output_root=output_root, read_tags=False
-        ).entries
-        return {str(entry.absolute_path) for entry in entries}
 
     def _recorded_files(self) -> set[Path]:
         """Where each playlist is published, as the status has it."""
@@ -1012,7 +951,7 @@ def _is_one_of(path: Path, others: Iterable[Path]) -> bool:
     return any(same(other) for other in others)
 
 
-_ERROR_LINE = re.compile(r"\[(ERROR|CRITICAL) |Error: ")
+_ERROR_LINE = re.compile(r"Error: ")
 
 UNUSABLE_GAMDL = (
     "The installed gamdl cannot be used with this version. Turn on Update gamdl automatically "
@@ -1024,12 +963,11 @@ _STATUS_RE = re.compile(
     r"(?:status code:?|http(?: error)?|(?:client|server) error '?)\s*(\d{3})\b", re.I
 )
 
-NO_TOOL = "N_m3u8DL-RE failed. In Settings, set Download engine to yt-dlp."
 NO_KEY = "Apple refused some tracks in this audio quality. In Settings, set Quality to AAC."
-_COOKIES = "The Apple Music cookies are missing or expired. Upload a fresh cookies.txt."
+SIGN_IN_REQUIRED = "Sign in to Apple Music again in Settings to resume downloads."
 _BY_STATUS = {
-    "401": "Apple rejected the sign-in (401). The cookies have probably expired.",
-    "403": "Apple refused the request (403). Upload fresh cookies, and check the account can play this playlist.",
+    "401": "Apple rejected the sign-in (401). " + SIGN_IN_REQUIRED,
+    "403": "Apple refused the request (403). Check that this account can play the tracks.",
     "404": "Apple could not find that playlist. Check that its link still opens in Apple Music.",
     "429": "Apple is limiting requests (429). Wait an hour, then check this playlist again.",
 }
@@ -1044,16 +982,24 @@ NOT_ALLOWED = (
 )
 _KNOWN_FAILURES = (
     (r"no space left on device|\berrno 28\b", DISK_FULL),
-    (r"media-user-token|netscape format|cookies?\S* does not exist|cookies\.txt", _COOKIES),
+    (r"authentication failed|requires an interactive terminal", SIGN_IN_REQUIRED),
+    (
+        r"another process is using this apple account",
+        "The Apple Account is busy. Wait for sign-in or the current download to finish.",
+    ),
+    (r"apple music rate limit reached", _BY_STATUS["429"]),
+    (
+        r"requested codec or stream unavailable",
+        "This quality is unavailable. Check Quality in Settings.",
+    ),
     (
         r"no active apple music subscription",
         "This Apple Music account does not have an active subscription.",
     ),
     (r"url is not valid or supported", _BY_STATUS["404"]),
-    (r"n_m3u8dl-re", NO_TOOL),
     (r"permission denied|\berrno 13\b|read-only file system", NOT_ALLOWED),
     (
-        r"\bConnect(?:Error|Timeout)\b|\b(?:Read|Write|Pool)(?:Error|Timeout)\b|\bRemoteProtocolError\b",
+        r"network request failed|\bConnect(?:Error|Timeout)\b|\b(?:Read|Write|Pool)(?:Error|Timeout)\b|\bRemoteProtocolError\b",
         "Apple Music could not be reached. Check the internet connection of the machine.",
     ),
 )
@@ -1072,7 +1018,7 @@ _ENDED = {
 }
 _KILLED = (
     "The system ended the download, usually because the memory was full. "
-    "Set Playlists at a time to 1 in Settings, or give the container more memory."
+    "Set Tracks at a time to 1 in Settings, or give the container more memory."
 )
 _STOPPED = "The download stopped with an error. The activity log has the details."
 
@@ -1080,7 +1026,10 @@ _STOPPED = "The download stopped with an error. The activity log has the details
 def _known_reason(texts: Iterable[str], settings: Settings, *, tracks: bool = False) -> str:
     """What a person can do about the first of ``texts`` that is known, or nothing."""
     for text in texts:
-        if re.search(r"license exchange", text, re.I) and settings.song_codec != "aac-legacy":
+        if (
+            re.search(r"license exchange|unable to acquire or process decryption key", text, re.I)
+            and settings.song_codec != "aac-legacy"
+        ):
             return NO_KEY
         # The last code is that of the last thing that went wrong.
         for code in reversed(_STATUS_RE.findall(text)):
@@ -1095,46 +1044,44 @@ def _known_reason(texts: Iterable[str], settings: Settings, *, tracks: bool = Fa
     return ""
 
 
-def _how_it_ended(report: RunReport, result: GamdlResult) -> str:
-    """The end of a failed run for the log, in gamdl's own words where it has some"""
+def _how_it_ended(result: GamdlResult) -> str:
     if result.ended_for == "idle":
         return "there was no output for 15 minutes"
     if result.ended_for == "limit":
         return "it took longer than 6 hours"
     if result.returncode < 0:
         return f"gamdl was ended by signal {-result.returncode}"
-    said = [*report.other, *report.errors][-1:]
-    # It also ends with code 0 when it could not read the playlist.
-    how = f"ended with code {result.returncode}" if result.returncode else "gave up"
-    return " | ".join([f"gamdl {how}", *said])
+    return f"gamdl ended with code {result.returncode}"
 
 
 def _explain(report: RunReport, settings: Settings, result: GamdlResult) -> str:
-    """Why gamdl gave up on a playlist, in one sentence a user can act on."""
-    # What went wrong with a track before that did not end the run.
+    """Only return fixed text. Diagnostics may include account data and signed URLs."""
     if result.ended_for in _ENDED:
         return _ENDED[result.ended_for]
     if result.returncode == -signal.SIGKILL:
         return _KILLED
-    # The last error is the one that ended the run. What gamdl or a tool said
-    # outside its log is looked at only when the log names no reason.
-    return (
-        _known_reason(reversed(report.errors), settings)
-        or _known_reason(reversed(report.track_errors), settings, tracks=True)
-        or _known_reason(reversed(report.other), settings)
-        # The tool's own wording is written for its developers; it stays in the log.
-        or _STOPPED
-    )
-
-
-def _tracks_failed(report: RunReport, settings: Settings, count: int) -> str:
-    """How many tracks failed, and why the last of them did."""
-    of = max(len(report.started), count)
-    reason = _known_reason(reversed(report.track_errors), settings, tracks=True)
-    return (
-        f"{count} of {of} {'track' if of == 1 else 'tracks'} failed. "
-        f"{reason or 'The activity log says why.'}"
-    )
+    if report.empty:
+        return "Apple lists no supported tracks in this playlist."
+    reason = _known_reason(reversed(report.errors), settings)
+    if report.needs_login:
+        return reason if SIGN_IN_REQUIRED in reason else SIGN_IN_REQUIRED
+    if reason:
+        return reason
+    detail = _known_reason(reversed(report.track_errors), settings, tracks=True)
+    summary = report.summary
+    if summary and summary.finalization_failed:
+        return "Some files could not be saved in the playlist, index or folders. " + (
+            detail or "Check folder permissions."
+        )
+    if summary and summary.failed and not report.errors and summary.discovered:
+        count = summary.failed
+        return (
+            f"{count} of {summary.discovered} {'track' if summary.discovered == 1 else 'tracks'} failed. "
+            + (detail or "Check the audio quality and try again.")
+        )
+    if result.ok:
+        return "The download ended without a complete result. Check the playlist again."
+    return detail or _STOPPED
 
 
 def _explain_exception(exc: Exception) -> str:

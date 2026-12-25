@@ -1,35 +1,4 @@
-[INFO     12:00:00] Starting Gamdl 3.9.1
-[INFO     12:00:00] [URL   1/1  ] Processing "https://music.apple.com/us/playlist/rock/pl.u-AAAAAA111111"
-Traceback (most recent call last):
-  File "/usr/local/lib/python3.13/site-packages/gamdl/api/apple_music.py", line 284, in _amp_request
-    response.raise_for_status()
-    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
-  File "/usr/local/lib/python3.13/site-packages/httpx/_models.py", line 829, in raise_for_status
-    raise HTTPStatusError(message, request=request, response=self)
-httpx.HTTPStatusError: Client error '401 Unauthorized' for url 'https://amp-api.music.apple.com/v1/catalog/us/playlists/pl.u-AAAAAA111111?limit%5Btracks%5D=300&extend=extendedAssetUrls'
-For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401
+Gamdl 5.0
 
-During handling of the above exception, another exception occurred:
-
-Traceback (most recent call last):
-  File "/usr/local/lib/python3.13/site-packages/gamdl/cli/cli.py", line 281, in main
-    await downloader.download(download_item)
-  File "/usr/local/lib/python3.13/site-packages/gamdl/downloader/downloader.py", line 87, in download
-    raise item.media.error
-  File "/usr/local/lib/python3.13/site-packages/gamdl/interface/interface.py", line 251, in _get_playlist_media
-    await (
-    ...<7 lines>...
-    )
-  File "/usr/local/lib/python3.13/site-packages/gamdl/api/apple_music.py", line 393, in get_playlist
-    playlist = await self._amp_request(
-               ^^^^^^^^^^^^^^^^^^^^^^^^
-    ...<8 lines>...
-    )
-    ^
-  File "/usr/local/lib/python3.13/site-packages/gamdl/api/apple_music.py", line 287, in _amp_request
-    raise GamdlApiResponseError(
-    ...<3 lines>...
-    )
-gamdl.api.exceptions.GamdlApiResponseError: Error fetching from AMP API (Status code: 401): {"errors":[{"status":"401","title":"x"}]}
-[ERROR    12:00:00] [Track   1/-  ] Error downloading "Unknown Title"
-[INFO     12:00:00] Finished with 1 error(s)
+Errors (1):
+  ✗ Session: Apple Music request failed (HTTP 401)

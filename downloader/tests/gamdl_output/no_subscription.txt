@@ -1,2 +1,4 @@
-[INFO     12:00:00] Starting Gamdl 3.9.1
-[CRITICAL 12:00:00] No active Apple Music subscription found, you won't be able to download anything
+Gamdl 5.0
+
+Errors (1):
+  ✗ Session: No active Apple Music subscription

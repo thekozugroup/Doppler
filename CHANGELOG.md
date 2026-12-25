@@ -4,6 +4,14 @@
 
 ### Changed
 
+- **Downloads.** Doppler uses gamdl 5.x. The downloader reads its new exit
+  codes and progress reports. Account errors and signed links stay out of Activity.
+- **Playlists.** Existing tracks and deliberate repeats keep their order.
+  An interrupted or incomplete run keeps the last published playlist.
+- **Parallel downloads.** The previous concurrency setting now controls tracks
+  within one playlist. Playlists run one at a time to share the Apple session.
+- **Artwork.** The cover size applies to saved and embedded artwork. Older
+  settings that requested raw artwork use JPEG.
 - **Network access.** The web UI and MCP default to localhost. Existing
   `BIND_HOST` values still apply. Set up authentication before allowing remote access.
 - **Private files.** The build uses only the files each image needs. Compose

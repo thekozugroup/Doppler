@@ -47,16 +47,14 @@ def test_url_is_the_last_argument():
 
 
 def test_core_paths_are_passed():
-    args = args_for(
-        Settings(output_location="/mnt/music", temp_path="/tmp/x", cookies_path="/config/c.txt")
-    )
-    assert value_after(args, "--output-path") == "/mnt/music"
+    args = args_for(Settings(output_location="/mnt/music", temp_path="/tmp/x"))
+    assert value_after(args, "--output-dir") == "/mnt/music"
     assert value_after(args, "--temp-path") == "/tmp/x"
-    assert value_after(args, "--cookies-path") == "/config/c.txt"
+    assert value_after(args, "--apple-auth-path") == "/config/.gamdl/apple-auth.json"
 
 
-def test_download_mode_is_passed():
-    assert value_after(args_for(Settings(download_mode="ytdlp")), "--download-mode") == "ytdlp"
+def test_track_concurrency():
+    assert value_after(args_for(Settings(concurrency=2)), "--concurrent-downloads") == "2"
 
 
 def test_song_codec_becomes_a_priority_list():
@@ -84,14 +82,14 @@ def test_folder_and_file_templates_are_passed():
 
 def test_lyrics_enabled_passes_the_format():
     args = args_for(Settings(download_lyrics=True, lyrics_format="ttml"))
-    assert value_after(args, "--synced-lyrics-format") == "ttml"
-    assert "--no-synced-lyrics" not in args
+    assert value_after(args, "--lyrics-file-format") == "ttml"
+    assert "--no-lyrics-file" not in args
 
 
 def test_lyrics_disabled_passes_the_switch():
     args = args_for(Settings(download_lyrics=False))
-    assert "--no-synced-lyrics" in args
-    assert "--synced-lyrics-format" not in args
+    assert "--no-lyrics-file" in args
+    assert "--lyrics-file-format" not in args
 
 
 def test_cover_options_only_appear_when_enabled():
@@ -99,7 +97,12 @@ def test_cover_options_only_appear_when_enabled():
     args = args_for(Settings(save_cover=True, cover_format="png", cover_size=3000))
     assert "--save-cover" in args
     assert value_after(args, "--cover-format") == "png"
-    assert value_after(args, "--cover-size") == "3000"
+    assert value_after(args, "--file-cover-size") == "3000"
+    assert value_after(args, "--embedded-cover-size") == "3000"
+    assert (
+        value_after(args_for(Settings(save_cover=True, cover_format="raw")), "--cover-format")
+        == "jpg"
+    )
 
 
 def test_overwrite_is_a_switch():
@@ -116,15 +119,11 @@ def test_save_playlist_is_always_on():
     assert "--save-playlist" in args_for()
 
 
-def test_config_file_is_disabled():
-    # A stray ~/.gamdl/config.ini would otherwise override everything we pass.
-    assert "--no-config-file" in args_for()
-
-
-def test_database_path_is_never_passed():
-    # Its flat filter skips media before gamdl writes the m3u line, which would
-    # silently drop already-downloaded tracks from the playlist file.
-    assert "--database-path" not in args_for()
+def test_global_options_and_subcommand():
+    args = args_for()
+    assert args[:2] == ["--no-config", "rip"]
+    assert "--no-progress" in args and "--no-tracebacks" in args
+    assert value_after(args, "--database-path") == "/config/.gamdl/media-v5.sqlite3"
 
 
 # --------------------------------------------------------------------------- #
@@ -162,25 +161,27 @@ def test_folder_template_is_escaped_too():
 
 def test_unsupported_flags_are_dropped():
     caps = GamdlCapabilities(
-        flags=frozenset({"--cookies-path", "--output-path", "--save-playlist"})
+        flags=frozenset({"--apple-auth-path", "--output-dir", "--save-playlist"})
     )
     args = args_for(caps=caps)
     assert "--song-codec-priority" not in args
-    assert "--cookies-path" in args
+    assert "--apple-auth-path" in args
     assert args[-1] == URL
 
 
 def test_a_build_with_no_known_flags_still_passes_the_url():
     args = args_for(caps=GamdlCapabilities(flags=frozenset()))
-    assert args == [URL]
+    assert args == ["--no-config", "rip", URL]
 
 
 def test_value_flags_do_not_leave_an_orphan_value_when_dropped():
     caps = GamdlCapabilities(flags=frozenset({"--save-playlist"}))
     args = args_for(caps=caps)
-    assert args == ["--save-playlist", URL]
+    assert args == ["--no-config", "rip", "--save-playlist", URL]
 
 
-@pytest.mark.parametrize("flag", ["--output-path", "--download-mode", "--song-codec-priority"])
+@pytest.mark.parametrize(
+    "flag", ["--output-dir", "--concurrent-downloads", "--song-codec-priority"]
+)
 def test_permissive_capabilities_include_the_common_flags(flag: str):
     assert GamdlCapabilities.permissive().has(flag)

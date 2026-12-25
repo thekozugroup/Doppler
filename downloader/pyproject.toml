@@ -9,7 +9,7 @@ description = "Scheduled Apple Music playlist sync built on top of gamdl"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
-    "gamdl>=3.8,<4",
+    "gamdl[widevine]>=5,<6",
     "mutagen>=1.48.1",
 ]
 

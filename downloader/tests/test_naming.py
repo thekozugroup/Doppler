@@ -14,7 +14,6 @@ from gamdl_sync.naming import (
     escape_for_gamdl_template,
     playlist_short_id,
     playlist_slug_from_url,
-    predict_gamdl_name,
     resolve_playlist_name,
     resolve_playlist_title,
     sanitize_filename,
@@ -164,16 +163,6 @@ def test_escaped_template_round_trips_through_string_formatter():
     name = "{brace} ; test"
     rendered = string.Formatter().vformat(escape_for_gamdl_template(name), (), {})
     assert rendered == name
-
-
-def test_predict_gamdl_name_matches_gamdl_sanitizer():
-    assert predict_gamdl_name('a\\b/c:d*e?f"g<h>i|j;k') == "a_b_c_d_e_f_g_h_i_j_k"
-
-
-def test_predict_gamdl_name_leaves_fullwidth_lookalikes_alone():
-    # This is the whole point of mapping to lookalikes: gamdl has nothing to eat.
-    sanitized = sanitize_filename('Rock/Roll: "Best"?', "fb")
-    assert predict_gamdl_name(sanitized) == sanitized
 
 
 # --------------------------------------------------------------------------- #
@@ -345,28 +334,6 @@ def test_short_ids_differ_between_catalog_playlists():
     first = playlist_short_id("https://music.apple.com/us/playlist/a/pl.1111aaaa2222")
     second = playlist_short_id("https://music.apple.com/us/playlist/b/pl.3333bbbb4444")
     assert first != second
-
-
-# --------------------------------------------------------------------------- #
-# gamdl's --truncate changes where it writes
-# --------------------------------------------------------------------------- #
-
-
-def test_predict_gamdl_name_models_truncate():
-    # gamdl keeps truncate - len(extension) characters of the stem. Predicting
-    # the full-length name meant we looked in the wrong place and reported
-    # "gamdl produced no playlist file" for every name over the limit.
-    name = "A" * 46
-    assert predict_gamdl_name(name, truncate=20) == "A" * 16
-
-
-def test_predict_gamdl_name_without_truncate_is_unchanged():
-    name = "A" * 46
-    assert predict_gamdl_name(name) == name
-
-
-def test_predict_gamdl_name_truncate_still_replaces_illegal_chars():
-    assert predict_gamdl_name("ab/cd:ef", truncate=10) == "ab_cd_"
 
 
 # --------------------------------------------------------------------------- #
