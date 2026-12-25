@@ -38,6 +38,7 @@ export interface StatusSnapshot {
   summary: StatusSummary
   downloader: DownloaderState
   downloadAccount: DownloadAccount
+  trial?: boolean
   settings: Pick<Settings, 'frequency' | 'outputLocation' | 'playlistM3uDir' | 'songCodec'>
 }
 

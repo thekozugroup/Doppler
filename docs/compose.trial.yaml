@@ -1,0 +1,49 @@
+# Start with scripts/trial.sh from a separate checkout. Compose 2.24.4+.
+# Keep real service settings, folders, images and containers out of this test.
+x-playlist-sync: !reset null
+x-runtime: !reset null
+x-download-settings: !reset null
+services:
+  webui:
+    image: doppler-trial-webui:local
+    container_name: doppler-trial-webui
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:3300:3000"
+    volumes: !override
+      - ./trial/config:/config
+      - ./trial/downloads:/data/music:ro
+    environment: !override
+      NODE_ENV: production
+      CONFIG_DIR: /config
+      WEBUI_BASE_URL: http://localhost:3300
+      DOPPLER_TRIAL: "1"
+      AUTO_UPDATE: "false"
+
+  playlist-sync:
+    image: doppler-trial-webui:local
+    pull_policy: never
+    container_name: doppler-trial-playlist-sync
+    restart: "no"
+    volumes: !override
+      - ./trial/config:/config
+    environment: !override
+      CONFIG_DIR: /config
+
+  gamdl-downloader:
+    image: doppler-trial-downloader:local
+    container_name: doppler-trial-downloader
+    restart: "no"
+    build:
+      args: !override
+        GAMDL_VERSION: ""
+    volumes: !override
+      - ./trial/config:/config
+      - ./trial/downloads:/data/music
+      - gamdl-temp:/data/temp
+    environment: !override
+      CONFIG_DIR: /config
+      OUTPUT_DIR: /data/music
+      PLAYLIST_M3U_DIR: /data/music/playlists
+      TEMP_PATH: /data/temp
+      AUTO_UPDATE: "false"

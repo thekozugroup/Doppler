@@ -51,17 +51,18 @@ function firstIssue(snapshot: StatusSnapshot): Issue | null {
   const { downloader, downloadAccount } = snapshot
 
   if (!downloader.alive) {
+    const compose = snapshot.trial ? './scripts/trial.sh' : 'docker compose'
     return {
       title: 'The downloader is not responding',
       detail: downloader.lastHeartbeat ? (
         <>
           Last seen {formatRelativeInline(downloader.lastHeartbeat)}. Start it with{' '}
-          <code>docker compose up -d gamdl-downloader</code>. Activity shows why it stopped.
+          <code>{compose} up -d gamdl-downloader</code>. Activity shows why it stopped.
         </>
       ) : (
         <>
           It has not reported in yet. It may still be starting. If this stays, start it with{' '}
-          <code>docker compose up -d gamdl-downloader</code>.
+          <code>{compose} up -d gamdl-downloader</code>.
         </>
       ),
       href: '/activity',

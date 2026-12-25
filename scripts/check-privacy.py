@@ -20,6 +20,8 @@ PRIVATE = (
     ".session-key",
     "credentials.json",
     "downloads/song.m4a",
+    "trial/config/settings.json",
+    "trial/downloads/cover.jpg",
     "webui/downloads/song.m4a",
     "library/Artist/track.m4a",
     "library/Artist/track.lrc",
@@ -132,6 +134,33 @@ def check_compose(tmp: Path) -> None:
     for name in ("webui", "playlist-sync"):
         assert any(item.startswith("/config/.gamdl:ro,") for item in services[name]["tmpfs"])
     assert b"docker.sock" not in config
+
+    # A one-playlist trial must stay separate even when host variables are set.
+    for name in ("scripts/trial.sh", "docs/compose.trial.yaml", ".env.example"):
+        (tmp / name).parent.mkdir(exist_ok=True)
+        shutil.copyfile(ROOT / name, tmp / name)
+    trial = subprocess.check_output(
+        ["sh", "scripts/trial.sh", "config", "--format", "json"],
+        cwd=tmp,
+        env={
+            **{k: os.environ[k] for k in ("HOME", "PATH")},
+            **{key: f"sample-{key}" for key in allowed},
+            "MUSIC_HOST_PATH": "/sample-production",
+            "COMPOSE_PROJECT_NAME": "gamdl",
+            "BIND_HOST": "0.0.0.0",
+        },
+    )
+    assert b"sample-" not in trial
+    model = json.loads(trial)
+    assert model["name"] == "doppler-trial"
+    assert model["services"]["webui"]["environment"]["DOPPLER_TRIAL"] == "1"
+    assert model["services"]["webui"]["ports"][0]["host_ip"] == "127.0.0.1"
+    for service in model["services"].values():
+        assert service["image"].startswith("doppler-trial-")
+        assert service["container_name"].startswith("doppler-trial-")
+        for mount in service["volumes"]:
+            if mount["type"] == "bind":
+                assert Path(mount["source"]).is_relative_to(tmp / "trial")
 
 
 if __name__ == "__main__":
