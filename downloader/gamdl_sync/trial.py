@@ -66,7 +66,9 @@ def check(config: Path, root: Path, *, snapshot: bool) -> str:
         raise TrialError("A check started during the comparison. Try again after it finishes.")
     run = _digest([url, entry["lastDownloaded"]])
     digest = _digest([url, str(playlist), order, files])
-    counts = f"{len(order)} playlist entries, {len(files)} media files."
+    entries = "1 playlist entry" if len(order) == 1 else f"{len(order)} playlist entries"
+    media = "1 media file" if len(files) == 1 else f"{len(files)} media files"
+    counts = f"{entries}, {media}."
     if snapshot:
         atomic_write_json(saved, {"run": run, "digest": digest})
         return f"Saved a private comparison. {counts} Select Check downloads now."
