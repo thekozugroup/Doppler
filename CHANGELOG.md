@@ -9,6 +9,8 @@
   project, services, image names and storage locations stay the same.
 - **Trial installation.** [Try one playlist](docs/MIGRATION.md#try-one-playlist)
   in a separate local installation before upgrading an existing library.
+- **Retrying downloads.** The app tells you when to check again after signing
+  in. Settings explains which playlist and rule changes an agent can make.
 - **Phones.** Short status labels keep the appearance control inside the
   header on small screens.
 - **Apple Music sign-in.** Sign in again for downloads. Settings and MCP show

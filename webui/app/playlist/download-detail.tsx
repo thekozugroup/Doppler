@@ -66,7 +66,7 @@ function useCheck(playlist: Playlist) {
     try {
       await api.sync([playlist.url])
       const waiting = waitingFor(data)
-      if (waiting) toast.message(`The check will start once ${waiting}.`)
+      if (waiting) toast.message(waiting)
       else notifySuccess('Checking the download now.')
       // The downloader takes a moment to start; the status then says Downloading.
       await new Promise((resolve) => setTimeout(resolve, 1500))

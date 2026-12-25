@@ -68,11 +68,11 @@ function AddDialog({
       toast.success(result.name ? `Added “${result.name}”.` : 'Playlist added.', {
         // Only promise a download that can happen: the downloader has to be
         // running, signed in, and told about the new playlist.
-        description: waiting
-          ? `It will be downloaded once ${waiting}.`
-          : result.syncRequested
-            ? 'The download is starting now.'
-            : 'It will be downloaded at the next scheduled check.',
+        description:
+          waiting ??
+          (result.syncRequested
+            ? 'The download was requested.'
+            : 'The next scheduled check includes this playlist.'),
       })
       onAdded(result.syncRequested)
     } catch (err) {
@@ -197,7 +197,7 @@ export function PlaylistsPage() {
     setChecking(true)
     try {
       await api.sync()
-      if (waiting) toast.message(`The check will start once ${waiting}.`)
+      if (waiting) toast.message(waiting)
       else toast.success('Checking all downloads now.')
       await new Promise((resolve) => setTimeout(resolve, 1500))
       await refresh()

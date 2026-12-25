@@ -1,16 +1,16 @@
 import type { StatusSnapshot } from '@/lib/api'
 
 /**
- * What a download is waiting for, as the end of a sentence that starts
- * "It will start once …", or null when nothing stands in its way. Asking for a
- * check always succeeds, because the request is only left for the downloader
- * to pick up, so a message must not promise a check that cannot run yet.
+ * A check can be consumed while sign-in is missing. Retrying the check is
+ * safe. Adding the playlist a second time is unnecessary.
  */
 export function waitingFor(status: StatusSnapshot | null): string | null {
   if (!status) return null
-  if (!status.downloader.alive) return 'the downloader is running'
-  if (status.downloadAccount === 'unavailable') return 'the downloader can read its account files'
-  if (status.downloadAccount !== 'signed-in') return 'you sign in to Apple Music for downloads'
+  if (!status.downloader.alive) return 'Start the downloader, then check downloads again.'
+  if (status.downloadAccount === 'unavailable')
+    return 'Check the config folder permissions, then check downloads again.'
+  if (status.downloadAccount !== 'signed-in')
+    return 'Sign in to Apple Music in Settings, then check downloads again.'
   return null
 }
 
