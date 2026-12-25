@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Literal
 
 from .config import Settings
+from .gamdl_output import read_summary
 from .naming import escape_for_gamdl_template
 
 log = logging.getLogger(__name__)
@@ -42,26 +43,32 @@ __all__ = [
     "run_gamdl",
 ]
 
-#: The releases this project can drive. gamdl 4 replaced its command line and no
-#: longer signs in with cookies.txt. The same text is in pyproject.toml and the
-#: Dockerfile; a test compares the three.
-GAMDL_REQUIREMENT = "gamdl>=3.8,<4"
+# Keep the same dependency in pyproject.toml and the Dockerfile.
+GAMDL_REQUIREMENT = "gamdl[widevine]>=5,<6"
 
-#: Without one of these a run downloads nothing, or writes where nobody looks.
+# Missing these can write to the wrong location, change a user's filenames,
+# discard the session or prevent us from checking a run.
 REQUIRED_FLAGS = (
-    "--cookies-path",
-    "--output-path",
+    "--apple-auth-path",
+    "--output-dir",
+    "--temp-path",
+    "--database-path",
+    "--concurrent-downloads",
     "--save-playlist",
     "--playlist-folder-template",
     "--playlist-file-template",
+    "--album-folder-template",
+    "--compilation-folder-template",
+    "--no-album-folder-template",
+    "--single-disc-file-template",
+    "--multi-disc-file-template",
+    "--no-album-file-template",
+    "--song-codec-priority",
+    "--no-progress",
+    "--no-tracebacks",
 )
+_AUTH_FLAGS = {"--apple-auth-path", "--sign-in-again", "--logout"}
 
-
-# gamdl's human-readable progress line, with a dash where it does not know the
-# total, which is every playlist. The structlog output uses key=value pairs
-# instead, so both shapes are matched.
-_TRACK_RE = re.compile(r"[Tt]rack\s+(\d+)\s*/\s*(\d+|-)")
-_STRUCTLOG_TRACK_RE = re.compile(r"\bmedia_num=(\d+)\b.*?\bmedia_total=(\d+)\b")
 
 #: Kill gamdl if it produces no output at all for this long. A real download
 #: prints steadily; silence means a stalled connection or a wedged helper.
@@ -100,7 +107,7 @@ class GamdlCapabilities:
 
     @property
     def usable(self) -> bool:
-        return not self.missing
+        return not self.error and not self.missing
 
     @property
     def problem(self) -> str:
@@ -113,68 +120,81 @@ class GamdlCapabilities:
 
 
 _ALL_KNOWN_FLAGS = {
-    "--cookies-path",
-    "--output-path",
-    "--temp-path",
-    "--download-mode",
-    "--nm3u8dlre-path",
-    "--ffmpeg-path",
-    "--save-playlist",
-    "--playlist-folder-template",
-    "--playlist-file-template",
-    "--album-folder-template",
-    "--compilation-folder-template",
-    "--no-album-folder-template",
-    "--single-disc-file-template",
-    "--multi-disc-file-template",
-    "--no-album-file-template",
-    "--song-codec-priority",
-    "--synced-lyrics-format",
-    "--no-synced-lyrics",
+    *REQUIRED_FLAGS,
+    "--lyrics-file-format",
+    "--no-lyrics-file",
     "--save-cover",
     "--cover-format",
-    "--cover-size",
+    "--embedded-cover-size",
+    "--file-cover-size",
     "--overwrite",
     "--truncate",
     "--language",
-    "--log-level",
-    "--no-config-file",
 }
 
 
-def _ask(executable: str, flag: str, timeout: float) -> tuple[str, str]:
-    """What gamdl prints for ``flag``, and what went wrong instead.
+def gamdl_env(*, interactive: bool = False) -> dict[str, str]:
+    """Click reads GAMDL_* automatically. Do not forward account keys or overrides."""
+    allowed = (
+        "PATH",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "TZ",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "REQUESTS_CA_BUNDLE",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+    )
+    env = {key: os.environ[key] for key in allowed if key in os.environ}
+    env.update(PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", HOME="/")
+    if interactive:
+        env["TERM"] = os.environ.get("TERM", "xterm")
+    else:
+        env.update(NO_COLOR="1", TERM="dumb", COLUMNS="1024")
+    return env
 
-    Only an answer with exit code 0 counts. A gamdl that crashes prints a
-    traceback, and version numbers and options can be read out of that too.
-    """
+
+def _ask(executable: str, flags: list[str], timeout: float) -> tuple[str, str]:
+    """Only trust successful commands. Do not copy tool diagnostics to public logs."""
+    flag = " ".join(flags)
     resolved = shutil.which(executable)
     if not resolved:
         return "", "gamdl is not installed"
     try:
         proc = subprocess.run(
-            [resolved, flag], capture_output=True, text=True, timeout=timeout, check=False
+            [resolved, *flags],
+            env=gamdl_env(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return "", f"gamdl {flag} gave no answer within {timeout:.0f} seconds"
     except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as exc:
-        return "", f"gamdl {flag} could not be run: {exc}"
+        return "", f"gamdl {flag} could not be run ({type(exc).__name__})"
     if proc.returncode != 0:
-        said = (proc.stderr or proc.stdout or "").strip().splitlines()
-        reason = f": {said[-1].strip()[:200]}" if said else ""
-        return "", f"gamdl {flag} failed with exit code {proc.returncode}{reason}"
+        return "", f"gamdl {flag} failed with exit code {proc.returncode}"
     return proc.stdout or "", ""
 
 
 def probe_capabilities(executable: str = "gamdl", timeout: float = 60.0) -> GamdlCapabilities:
     """Ask gamdl what it supports. Cached by the caller for the process lifetime."""
-    text, error = _ask(executable, "--help", timeout)
-    flags = frozenset(re.findall(r"(--[a-z0-9][a-z0-9-]*)", text))
-    if not error and not flags:
-        error = "gamdl --help listed no options"
-    caps = GamdlCapabilities(
-        flags=flags, version="" if error else gamdl_version(executable), error=error
-    )
+    # Without --no-config even 'rip --help' may create a YAML file in $HOME.
+    text, error = _ask(executable, ["--no-config", "rip", "--help"], timeout)
+    flags = frozenset(re.findall(r"--[a-z0-9][a-z0-9-]*", text))
+    version = "" if error else gamdl_version(executable, timeout)
+    if not error and not re.fullmatch(r"5(?:\.\d+)+", version):
+        error = f"Expected gamdl 5.x, found {version or 'an unknown version'}"
+    if not error and set(REQUIRED_FLAGS) <= flags:
+        auth, error = _ask(executable, ["--no-config", "auth", "--help"], timeout)
+        if not error and _AUTH_FLAGS.difference(re.findall(r"--[a-z0-9][a-z0-9-]*", auth)):
+            error = "gamdl auth lacks the required sign-in options"
+    caps = GamdlCapabilities(flags=flags, version=version, error=error)
     if caps.usable:
         log.info(
             "gamdl capabilities: %d options detected (%s)",
@@ -191,6 +211,7 @@ def build_args(
     playlist_folder_template: str,
     playlist_file_template: str,
     caps: GamdlCapabilities,
+    config_dir: Path = Path("/config"),
 ) -> list[str]:
     """Assemble the full gamdl argv for one playlist.
 
@@ -198,7 +219,7 @@ def build_args(
     (already sanitised); they are brace-escaped here because gamdl renders
     templates through ``string.Formatter`` and a literal ``{`` would raise.
     """
-    args: list[str] = []
+    args = ["--no-config", "rip"]
 
     def add(flag: str, *values: str) -> None:
         if caps.has(flag):
@@ -211,16 +232,15 @@ def build_args(
         if enabled and caps.has(flag):
             args.append(flag)
 
-    # An unexpected ~/.gamdl/config.ini on a bind-mounted home would silently
-    # override everything we pass, so opt out of it entirely.
-    add_switch("--no-config-file", True)
-
-    add("--cookies-path", settings.cookies_path)
-    add("--output-path", settings.output_location)
+    private = config_dir / ".gamdl"
+    add("--apple-auth-path", str(private / "apple-auth.json"))
+    # Keep the new index separate from any old gamdl database.
+    add("--database-path", str(private / "media-v5.sqlite3"))
+    add("--output-dir", settings.output_location)
     add("--temp-path", settings.temp_path)
-    add("--download-mode", settings.download_mode)
-    add("--nm3u8dlre-path", settings.nm3u8dlre_path)
-    add("--ffmpeg-path", settings.ffmpeg_path)
+    add("--concurrent-downloads", str(settings.concurrency))
+    add_switch("--no-progress", True)
+    add_switch("--no-tracebacks", True)
 
     add_switch("--save-playlist", True)
     add("--playlist-folder-template", escape_for_gamdl_template(playlist_folder_template))
@@ -237,26 +257,19 @@ def build_args(
     add("--language", settings.language)
 
     if settings.download_lyrics:
-        add("--synced-lyrics-format", settings.lyrics_format)
+        add("--lyrics-file-format", settings.lyrics_format)
     else:
-        add_switch("--no-synced-lyrics", True)
+        add_switch("--no-lyrics-file", True)
 
     if settings.save_cover:
         add_switch("--save-cover", True)
-        add("--cover-format", settings.cover_format)
-        add("--cover-size", str(settings.cover_size))
+        add("--cover-format", "jpg" if settings.cover_format == "raw" else settings.cover_format)
+        add("--file-cover-size", str(settings.cover_size))
+        add("--embedded-cover-size", str(settings.cover_size))
 
     add_switch("--overwrite", settings.overwrite)
     if settings.truncate:
         add("--truncate", str(settings.truncate))
-
-    add("--log-level", "INFO")
-    # Not --no-exceptions: the reason of a failure is in the exception alone.
-
-    # Deliberately NOT passed: --database-path. Its flat filter short-circuits
-    # media before gamdl's _initial_processing runs, and _initial_processing is
-    # what writes the m3u lines — so a "already downloaded" track would silently
-    # vanish from the playlist file.
 
     args.append(url)
     return args
@@ -297,31 +310,19 @@ def run_gamdl(
     """
     resolved = shutil.which(executable) or executable
     argv = [resolved, *args]
-    log.debug("running: %s", " ".join(argv))
-
-    process_env = {**os.environ, **(env or {})}
-    # gamdl uses rich/structlog; forcing plain output keeps the log file readable
-    # and stops ANSI escapes from reaching the web UI's log view.
-    process_env.setdefault("NO_COLOR", "1")
-    process_env.setdefault("TERM", "dumb")
-    process_env.setdefault("PYTHONUNBUFFERED", "1")
-    process_env.setdefault("COLUMNS", "200")
-
+    process_env = {**gamdl_env(), **(env or {})}
     retained: list[str] = []
     current = total = 0
 
     try:
         proc = subprocess.Popen(
             argv,
-            # gamdl prompts on stdin when something is missing — a absent
-            # cookies file makes it ask for a new path and wait. With no stdin
-            # it aborts immediately instead of hanging the cycle forever.
+            # A scheduled run must fail promptly if sign-in is needed.
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             bufsize=0,
-            # Its own process group, so a stop signal reaches N_m3u8DL-RE and
-            # ffmpeg too rather than orphaning them.
+            # Stop the full process group on shutdown.
             start_new_session=True,
             env=process_env,
         )
@@ -338,15 +339,19 @@ def run_gamdl(
         retained.append(line)
         if len(retained) > max_retained_lines:
             del retained[: len(retained) - max_retained_lines]
-        match = _TRACK_RE.search(line) or _STRUCTLOG_TRACK_RE.search(line)
-        if match:
-            current = int(match.group(1))
-            total = 0 if match.group(2) == "-" else int(match.group(2))
-            if on_progress:
+        # Completion order can differ from playlist order. Only count outcomes.
+        if line.startswith("Finished:") and (summary := read_summary(line)):
+            total = summary.discovered
+            current = total
+            if on_progress and total:
                 on_progress(current, total)
+        elif re.match(r"^[✓↷] .+: (?:downloaded|overwritten|skipped|media saved)\b", line):
+            current += 1
+            if on_progress:
+                on_progress(current, 0)
 
     # The output is waited for one second at a time, never read with a blocking
-    # call: a child that goes quiet — a stalled connection, a hung N_m3u8DL-RE —
+    # call: a child that goes quiet — a stalled connection, a hung process —
     # would hold the loop, and nothing would notice the deadlines or a stop.
     #
     # Being asked to stop is not enough either. A helper can ignore SIGTERM, and
@@ -374,6 +379,7 @@ def run_gamdl(
                     break
                 last_output = now
                 *lines, pending = (pending + decoder.decode(chunk)).split("\n")
+                pending = pending[:16384]
                 for line in lines:
                     handle(line)
 
@@ -434,10 +440,10 @@ def _terminate(proc: subprocess.Popen, *, force: bool = False) -> None:
 
 def gamdl_version(executable: str = "gamdl", timeout: float = 60.0) -> str:
     """Installed gamdl version, or an empty string if it cannot be determined."""
-    text, error = _ask(executable, "--version", timeout)
+    text, error = _ask(executable, ["--version"], timeout)
     if error:
         return ""
-    match = re.search(r"(\d+\.\d+(?:\.\d+)*)", text)
+    match = re.search(r"(?im)^gamdl,? version (\d+(?:\.\d+)+)\s*$", text)
     return match.group(1) if match else ""
 
 

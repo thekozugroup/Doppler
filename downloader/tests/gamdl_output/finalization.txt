@@ -1,0 +1,16 @@
+Gamdl 5.0
+
+✓ Authenticated
+Created database at /sample/.gamdl/media-v5.sqlite3
+✓ Song 1: media saved (finalization incomplete) → /sample/music/Artist/Album/01 Song 1.m4a
+✓ Song 2: media saved (finalization incomplete) → /sample/music/Artist/Album/02 Song 2.m4a
+✓ Song 3: media saved (finalization incomplete) → /sample/music/Artist/Album/03 Song 3.m4a
+✓ Song 4: media saved (finalization incomplete) → /sample/music/Artist/Album/04 Song 4.m4a
+✓ Song 5: media saved (finalization incomplete) → /sample/music/Artist/Album/05 Song 5.m4a
+Finished: 5 downloaded, 0 overwritten, 0 skipped, 0 failed, 5 finalization failures (5 discovered)
+Errors (5):
+  ✗ Song 1: Media saved, but couldn't update playlist: permission denied
+  ✗ Song 2: Media saved, but couldn't update playlist: permission denied
+  ✗ Song 3: Media saved, but couldn't update playlist: permission denied
+  ✗ Song 4: Media saved, but couldn't update playlist: permission denied
+  ✗ Song 5: Media saved, but couldn't update playlist: permission denied

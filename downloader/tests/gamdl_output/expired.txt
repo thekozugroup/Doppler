@@ -1,0 +1,4 @@
+Gamdl 5.0
+
+Errors (1):
+  ✗ Session: Authentication failed (check your Apple Music sign-in)

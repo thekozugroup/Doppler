@@ -96,11 +96,11 @@ def test_keeps_missing_entries_when_pruning_is_off(library: Path):
     assert result.missing == 1
 
 
-def test_deduplicates_while_preserving_order(library: Path):
+def test_repeated_entries_keep_their_position(library: Path):
     _track(library, "A/1.m4a")
     _track(library, "A/2.m4a")
     result = _repair(library, "../A/1.m4a\n../A/2.m4a\n../A/1.m4a\n")
-    assert [e.relative_path for e in result.entries] == ["../A/1.m4a", "../A/2.m4a"]
+    assert [e.relative_path for e in result.entries] == ["../A/1.m4a", "../A/2.m4a", "../A/1.m4a"]
 
 
 def test_preserves_deep_relative_paths(library: Path):

@@ -1,42 +1,4 @@
-[INFO     12:00:00] Starting Gamdl 3.9.1
-Traceback (most recent call last):
-  File "/usr/local/bin/gamdl", line 35, in <module>
-    sys.exit(c.main())
-             ~~~~~~^^
-  File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1653, in __call__
-    return self.main(*args, **kwargs)
-           ~~~~~~~~~^^^^^^^^^^^^^^^^^
-  File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1560, in main
-    rv = self.invoke(ctx)
-  File "/usr/local/lib/python3.13/site-packages/click/core.py", line 1414, in invoke
-    return ctx.invoke(self.callback, **ctx.params)
-           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/local/lib/python3.13/site-packages/click/core.py", line 911, in invoke
-    return callback(*args, **kwargs)
-  File "/usr/local/lib/python3.13/site-packages/dataclass_click/dataclass_click.py", line 137, in wrapper
-    return func(*args, **kwargs)
-  File "/usr/local/lib/python3.13/site-packages/gamdl/cli/config_file.py", line 165, in wrapper
-    return func(cli_config)
-  File "/usr/local/lib/python3.13/site-packages/gamdl/cli/cli.py", line 50, in wrapper
-    return asyncio.run(func(*args, **kwargs))
-           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/local/lib/python3.13/asyncio/runners.py", line 196, in run
-    return runner.run(main)
-           ~~~~~~~~~~^^^^^^
-  File "/usr/local/lib/python3.13/asyncio/runners.py", line 119, in run
-    return self._loop.run_until_complete(task)
-           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
-  File "/usr/local/lib/python3.13/asyncio/base_events.py", line 726, in run_until_complete
-    return future.result()
-           ~~~~~~~~~~~~~^^
-  File "/usr/local/lib/python3.13/site-packages/gamdl/cli/cli.py", line 108, in main
-    apple_music_api = await AppleMusicApi.create_from_netscape_cookies(
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    ...<2 lines>...
-    )
-    ^
-  File "/usr/local/lib/python3.13/site-packages/gamdl/api/apple_music.py", line 238, in create_from_netscape_cookies
-    raise ValueError(
-    ...<3 lines>...
-    )
-ValueError: "media-user-token" cookie not found in cookies. Make sure you have exported the cookies from the Apple Music webpage and are logged in with an active subscription.
+Gamdl 5.0
+
+Errors (1):
+  ✗ Session: Apple Account email: requires an interactive terminal

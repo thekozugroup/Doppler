@@ -1,2 +1,0 @@
-[INFO     12:00:00] Starting Gamdl 3.9.1
-File "/config/cookies.txt" does not exist. Create the file at the specified path, type a new path or drag and drop the file here. Then, press enter to continue: Aborted!

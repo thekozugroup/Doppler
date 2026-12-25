@@ -18,12 +18,10 @@ import unicodedata
 from urllib.parse import unquote, urlparse
 
 __all__ = [
-    "GAMDL_ILLEGAL_RE",
     "UNSAFE_MAP",
     "escape_for_gamdl_template",
     "playlist_short_id",
     "playlist_slug_from_url",
-    "predict_gamdl_name",
     "resolve_playlist_name",
     "resolve_playlist_title",
     "sanitize_filename",
@@ -33,9 +31,7 @@ __all__ = [
 
 # Characters that are unsafe on at least one mainstream filesystem, mapped to
 # single-codepoint fullwidth lookalikes from the U+FF00 block. All nine of the
-# Windows-reserved characters are here, plus ';' — gamdl's own sanitizer
-# (downloader/constants.py: ILLEGAL_CHARS_RE) rewrites ';' to '_', so mapping it
-# ourselves keeps the character visible instead of letting gamdl eat it.
+# Windows-reserved characters. Retain the semicolon mapping for existing names.
 UNSAFE_MAP = {
     "\\": "＼",  # U+FF3C FULLWIDTH REVERSE SOLIDUS
     "/": "／",  # U+FF0F FULLWIDTH SOLIDUS
@@ -50,11 +46,6 @@ UNSAFE_MAP = {
 }
 
 _UNSAFE_TABLE = str.maketrans(UNSAFE_MAP)
-
-# gamdl's sanitizer, reproduced exactly so we can predict where it will write.
-# Kept in sync with gamdl/downloader/constants.py.
-GAMDL_ILLEGAL_RE = re.compile(r'[\\/:*?"<>|;]')
-GAMDL_ILLEGAL_REPLACEMENT = "_"
 
 # ASCII control characters plus DEL. Never representable in a filename.
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -200,23 +191,6 @@ def escape_for_gamdl_template(name: str) -> str:
     ``{`` in a playlist title raises inside gamdl and aborts the download.
     """
     return name.replace("{", "{{").replace("}", "}}")
-
-
-def predict_gamdl_name(name: str, truncate: int | None = None, extension: str = ".m3u") -> str:
-    """Return the filename stem gamdl will actually produce for ``name``.
-
-    Mirrors ``AppleMusicBaseDownloader._sanitize_string``, including its
-    ``--truncate`` behaviour: with a limit set, gamdl keeps only
-    ``truncate - len(extension)`` characters of the stem. Missing that meant we
-    looked for gamdl's output under the full-length name and concluded it had
-    produced nothing — so anyone who set ``truncate``, which is exactly the
-    person with long playlist names, got "gamdl produced no playlist file" for
-    every playlist over the limit.
-    """
-    sanitized = GAMDL_ILLEGAL_RE.sub(GAMDL_ILLEGAL_REPLACEMENT, name)
-    if truncate is not None:
-        sanitized = sanitized[: truncate - len(extension)]
-    return sanitized.strip()
 
 
 def resolve_playlist_title(

@@ -1,7 +1,7 @@
 """What happens when gamdl, its updates or Navidrome go wrong.
 
-A stand-in for gamdl is put on the PATH. It prints what gamdl 3.9.1 prints, with
-its colour codes and its exit codes: 0 after a playlist it gave up on.
+A stand-in replays outputs from gamdl 5.0. The real, isolated CLI contract
+is in gamdl5_offline.py. Handwritten lines below exercise malformed output.
 """
 
 from __future__ import annotations
@@ -31,8 +31,8 @@ from gamdl_sync.daemon import (
     DISK_FULL,
     NAME_IN_USE,
     NO_KEY,
-    NO_TOOL,
     NOT_ALLOWED,
+    SIGN_IN_REQUIRED,
     UNUSABLE_GAMDL,
     Daemon,
     Paths,
@@ -61,7 +61,7 @@ JAZZ = "https://music.apple.com/us/playlist/jazz/pl.u-BBBBBB222222"
 #: A traceback can hold a version and options too.
 CRASH = (
     "import sys\n"
-    "sys.stderr.write('gamdl 3.9.1 --save-playlist --cookies-path\\nImportError: no module\\n')\n"
+    "sys.stderr.write('gamdl 5.0.1 --save-playlist --apple-auth-path\\nImportError: no module\\n')\n"
     "sys.exit(1)\n"
 )
 GOOD_HELP = "Options:\n" + "\n".join(f"  {flag} TEXT" for flag in REQUIRED_FLAGS)
@@ -75,13 +75,14 @@ def tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
 
     def install(
-        body: str, *, help_text: str = GOOD_HELP, version: str = "3.9.1", crash: bool = False
+        body: str, *, help_text: str = GOOD_HELP, version: str = "5.0.1", crash: bool = False
     ) -> None:
         path = folder / "gamdl"
         path.write_text(
             f"#!{sys.executable}\n{CRASH if crash else ''}"
             "import os, sys, time\n"
-            "if sys.argv[1:] == ['--help']:\n"
+            "if sys.argv[1:] == ['--no-config', 'auth', '--help']: print('--apple-auth-path --sign-in-again --logout'); sys.exit()\n"
+            "if sys.argv[1:] == ['--no-config', 'rip', '--help']:\n"
             f"    print({help_text!r}); sys.exit()\n"
             "if sys.argv[1:] == ['--version']:\n"
             f"    print('gamdl, version {version}'); sys.exit()\n"
@@ -113,7 +114,7 @@ def test_the_requirement_is_the_same_everywhere():
 def test_a_gamdl_with_every_option_can_be_used(tool, capsys):
     tool("")
     caps = probe_capabilities()
-    assert (caps.usable, caps.version, caps.problem) == (True, "3.9.1", "")
+    assert (caps.usable, caps.version, caps.problem) == (True, "5.0.1", "")
     assert main(["check-gamdl"]) == 0
 
 
@@ -123,7 +124,7 @@ def test_a_crashing_gamdl_is_not_read_as_a_working_one(tool, capsys):
     assert not caps.usable
     assert not caps.flags
     assert "exit code 1" in caps.problem
-    assert "ImportError" in caps.problem
+    assert "ImportError" not in caps.problem
     assert gamdl_version() == ""
     assert main(["check-gamdl"]) == 1
 
@@ -132,7 +133,7 @@ def test_a_gamdl_without_the_options_is_named(tool, capsys):
     tool("", help_text="Commands:\n  rip\n  auth\nOptions:\n  --version", version="5.0")
     caps = probe_capabilities()
     assert not caps.usable
-    assert "gamdl 5.0 has no --cookies-path" in caps.problem
+    assert "gamdl 5.0 has no --apple-auth-path" in caps.problem
     assert main(["check-gamdl"]) == 1
     assert GAMDL_REQUIREMENT in capsys.readouterr().err
 
@@ -168,9 +169,9 @@ def update(tool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_a_good_update_is_kept(tool, update):
-    tool("", version="3.8.5")
-    outcome = update(lambda: tool("", version="3.9.1"))
-    assert (outcome.gamdl_before, outcome.gamdl_after) == ("3.8.5", "3.9.1")
+    tool("", version="5.0")
+    outcome = update(lambda: tool("", version="5.0.1"))
+    assert (outcome.gamdl_before, outcome.gamdl_after) == ("5.0", "5.0.1")
     assert outcome.gamdl_changed
     assert not outcome.gamdl_rolled_back
     assert update.calls == [("--upgrade", GAMDL_REQUIREMENT)]
@@ -179,27 +180,27 @@ def test_a_good_update_is_kept(tool, update):
 @pytest.mark.parametrize(
     "bad",
     [
-        lambda tool: tool("", help_text="  --version", version="4.0.0"),
+        lambda tool: tool("", help_text="  --version", version="6.0.0"),
         lambda tool: tool("", crash=True),
     ],
     ids=["without the options", "crashing"],
 )
 def test_a_bad_update_is_rolled_back(tool, update, bad):
-    tool("", version="3.8.5")
-    outcome = update(lambda: bad(tool), lambda: tool("", version="3.8.5"))
+    tool("", version="5.0")
+    outcome = update(lambda: bad(tool), lambda: tool("", version="5.0"))
     assert outcome.gamdl_rolled_back
-    assert outcome.gamdl_after == "3.8.5"
-    assert update.calls[1] == ("gamdl==3.8.5", "--force-reinstall")
+    assert outcome.gamdl_after == "5.0"
+    assert update.calls[1] == ("gamdl==5.0", "--force-reinstall")
     assert "cannot be used" in outcome.errors[0]
 
 
 def test_a_failed_rollback_is_said(tool, update):
-    tool("", version="3.8.5")
+    tool("", version="5.0")
 
     def never():
         raise subprocess.TimeoutExpired("pip", 1)
 
-    outcome = update(lambda: tool("", help_text="  --version", version="4.0.0"), never)
+    outcome = update(lambda: tool("", help_text="  --version", version="6.0.0"), never)
     assert not outcome.gamdl_rolled_back
     assert any("rollback failed" in error for error in outcome.errors)
 
@@ -236,8 +237,8 @@ def test_a_gamdl_that_cannot_be_used_is_repaired_before_the_day_is_over(
     patched: list[bool] = []
 
     def run(_self, *, update_gamdl: bool, update_nm3u8dlre: bool = True) -> UpdateOutcome:
-        tool("", version="3.9.1")
-        return UpdateOutcome(gamdl_before="5.0", gamdl_after="3.9.1")
+        tool("", version="5.0.1")
+        return UpdateOutcome(gamdl_before="5.0", gamdl_after="5.0.1")
 
     monkeypatch.setattr(updater.Updater, "run", run)
     monkeypatch.setattr(module, "apply_compat_patches", lambda: patched.append(True))
@@ -264,42 +265,54 @@ def test_nothing_is_run_with_a_gamdl_that_cannot_be_used(daemon, tool, tmp_path:
 # --------------------------------------------------------------------------- #
 
 WRITE = """
-folder = os.path.join(option('--output-path'), *option('--playlist-folder-template').split('/'))
+folder = os.path.join(option('--output-dir'), *option('--playlist-folder-template').split('/'))
 os.makedirs(folder, exist_ok=True)
 name = option('--playlist-file-template')
 def playlist(*tracks):
     with open(os.path.join(folder, name + '.m3u8'), 'w') as out:
         for track in tracks:
-            path = os.path.join(option('--output-path'), track)
+            path = os.path.join(option('--output-dir'), track)
             out.write(os.path.relpath(path, folder) + '\\n')
 """
 
 
-def say(level: str, action: str, text: str) -> str:
-    return f"print({f'{chr(27)}[31m[{level:<8} 12:00:00]{chr(27)}[0m {chr(27)}[2m[{action}]{chr(27)}[0m {text}'!r})"
+# Handwritten edge cases use these helpers. The recordings below are unchanged.
+def summary(downloaded=1, failed=0, skipped=0):
+    return (
+        f"Finished: {downloaded} downloaded, 0 overwritten, {skipped} skipped, "
+        f"{failed} failed, 0 finalization failures ({downloaded + failed + skipped} discovered)"
+    )
+
+
+def failure(detail, title="Song"):
+    return f"print({summary(0, 1)!r}); print('Errors (1):'); print('  ✗ ' + {title!r} + ': ' + {detail!r}); sys.exit(1)"
 
 
 def test_a_download_is_published(daemon, tool, tmp_path: Path):
     (tmp_path / "music").mkdir()
     (tmp_path / "music" / "one.m4a").write_text("x")
-    tool(WRITE + "print('\\x1b[2m[Track   1/1  ]\\x1b[0m Downloading')\nplaylist('one.m4a')")
+    tool(WRITE + f"print({summary()!r})\nplaylist('one.m4a')")
     outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
     assert (outcome.status, outcome.total, outcome.error) == ("complete", 1, "")
     published = tmp_path / "music" / "playlists" / "Rock.m3u8"
     assert "../one.m4a" in published.read_text(encoding="utf-8")
-    assert not list((tmp_path / "music" / ".gamdl-staging").iterdir())
+    assert not list((tmp_path / "music" / module.STAGING_DIRNAME).iterdir())
 
 
 RECORDED = Path(__file__).parent / "gamdl_output"
 
 
-def replay(name: str, *slots: str, code: int = 0) -> str:
+def replay(name: str, *slots: str, code: int | None = None) -> str:
     """A gamdl that prints a recorded output, and writes these playlist slots."""
     text = (RECORDED / f"{name}.txt").read_text(encoding="utf-8")
+    if name == "ok" and slots and len(slots) != 5:
+        text = summary(len(slots)) + "\n"
+    if code is None:
+        code = int("Errors (" in text or name == "empty")
     write = (
-        "out = os.path.join(option('--output-path'), option('--playlist-folder-template'))\n"
+        "out = os.path.join(option('--output-dir'), option('--playlist-folder-template'))\n"
         "os.makedirs(out, exist_ok=True)\n"
-        "up = os.path.relpath(option('--output-path'), out)\n"
+        "up = os.path.relpath(option('--output-dir'), out)\n"
         f"slots = {slots!r}\n"
         "body = ''.join((f'{up}/{slot}' if slot else '') + chr(10) for slot in slots)\n"
         "path = os.path.join(out, option('--playlist-file-template') + '.m3u8')\n"
@@ -328,13 +341,15 @@ def entries(path: Path) -> list[str]:
 @pytest.mark.parametrize(
     ("name", "code", "expected"),
     [
-        ("404", 0, "could not find that playlist"),
-        ("401", 0, "rejected the sign-in (401)"),
-        ("429", 0, "limiting requests (429)"),
-        ("offline", 0, "could not be reached"),
-        ("no_subscription", 0, "active subscription"),
-        ("not_signed_in", 1, "cookies are missing"),
-        ("no_cookies_file", 1, "cookies are missing"),
+        ("404", 1, "could not find that playlist"),
+        ("401", 1, "rejected the sign-in (401)"),
+        ("429", 1, "limiting requests (429)"),
+        ("offline", 1, "could not be reached"),
+        ("no_subscription", 1, "active subscription"),
+        ("not_signed_in", 1, SIGN_IN_REQUIRED),
+        ("expired", 1, SIGN_IN_REQUIRED),
+        ("busy", 1, "is busy"),
+        ("empty", 1, "no supported tracks"),
     ],
 )
 def test_a_playlist_gamdl_gave_up_on_is_failed(
@@ -393,22 +408,13 @@ def test_tracks_that_failed_keep_their_place(daemon, tool, library, name: str, e
     assert entries(published) == songs
 
 
-def test_only_the_track_that_failed_is_kept(daemon, tool, library):
-    # Song 2 failed. Songs 3 and 4 were taken out of the playlist, 5 is new in second place.
+def test_an_incomplete_run_with_changed_order_keeps_the_previous_playlist(daemon, tool, library):
     songs, published = library
-    published.write_text("#EXTM3U\n" + "".join(f"../{song}\n" for song in songs[:4]))
-    tool(
-        say("INFO", "Track   1/-  ", 'Downloading "Song 1"')
-        + "\n"
-        + say("INFO", "Track   3/-  ", 'Downloading "Song 2"')
-        + "\n"
-        + say("ERROR", "Track   3/-  ", 'Error downloading "Song 2"')
-        + "\n"
-        + replay("404", songs[0], songs[4]).split("\n", 1)[1]
-    )
-    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
+    before = published.read_bytes()
+    tool(replay("refused_after_two", songs[0], songs[4]))
+    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock")
     assert outcome.status == "partial"
-    assert entries(published) == [songs[0], songs[4], songs[1]]
+    assert published.read_bytes() == before
 
 
 def test_every_track_failed(daemon, tool, library):
@@ -429,27 +435,22 @@ def test_tracks_apple_does_not_offer_are_counted_as_missing(daemon, tool, librar
     assert entries(published) == songs[::2]
 
 
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [("tool_failed", "5 of 5 tracks failed. The activity log says why."), ("no_tool", NO_TOOL)],
-)
-def test_what_failed_here_is_not_blamed_on_apple(daemon, tool, name: str, expected: str):
-    songs = [f"0{number} Song {number}.m4a" for number in range(1, 6)]
-    tool(replay(name, *songs))
-    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
-    assert (outcome.status, outcome.error, outcome.missing) == ("failed", expected, 0)
+@pytest.mark.parametrize("name", ["finalization", "source", "refused_after_two", "expired"])
+def test_error_summary_and_exit_code_each_protect_the_old_file(daemon, tool, library, name):
+    songs, published = library
+    before = published.read_bytes()
+    tool(replay(name, *songs[:2], code=0))
+    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock")
+    assert outcome.status in {"failed", "partial"} and outcome.error
+    assert published.read_bytes() == before
 
 
-def test_the_log_has_the_reason_and_not_the_traceback(daemon, tool, library, caplog):
-    tool(replay("404"))
-    with caplog.at_level("INFO"):
-        daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
-    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("gamdl | Rock | ")]
-    assert len(lines) == 5
-    assert lines[4].startswith("gamdl | Rock | Error: the download stopped, gamdl gave up | ")
-    assert "GamdlApiResponseError: Error fetching from AMP API (Status code: 404)" in lines[2]
-    assert 'Error downloading "Unknown Title"' in lines[2]
-    assert not [line for line in lines if "File " in line or "Traceback" in line]
+def test_the_log_has_the_reason_and_no_account_data(daemon, tool, library, caplog):
+    tool(replay("404").replace("HTTP 404", "HTTP 404 https://example.invalid/?token=do-not-log"))
+    with caplog.at_level("DEBUG"):
+        outcome = daemon.sync_one(daemon.settings, ROCK, "Rock")
+    assert "could not find that playlist" in caplog.text
+    assert "do-not-log" not in caplog.text + outcome.error
 
 
 def test_progress_is_shown_with_the_last_known_number_of_tracks(daemon, tool, library, monkeypatch):
@@ -459,7 +460,7 @@ def test_progress_is_shown_with_the_last_known_number_of_tracks(daemon, tool, li
     )
     tool(replay("ok"))
     daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
-    assert (seen[0], seen[-1]) == ((1, 0), (5, 0))
+    assert (seen[0], seen[-1]) == ((1, 0), (5, 5))
     daemon.status.update(ROCK, songCount=4)
     seen.clear()
     daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
@@ -486,7 +487,8 @@ def test_two_playlists_with_one_short_name_do_not_mix(daemon, tool, tmp_path: Pa
     tool(
         WRITE
         + "name = name[:15]\n"
-        + "playlist('a.m4a' if 'rock' in sys.argv[-1] else 'b.m4a')\ntime.sleep(0.5)"
+        + "playlist('a.m4a' if 'rock' in sys.argv[-1] else 'b.m4a')\n"
+        + f"print({summary()!r})"
     )
     daemon.names.set_name(ROCK, "Songs of the summer: rock")
     daemon.names.set_name(JAZZ, "Songs of the summer: jazz")
@@ -499,55 +501,37 @@ def test_two_playlists_with_one_short_name_do_not_mix(daemon, tool, tmp_path: Pa
 @pytest.mark.parametrize(
     ("line", "expected"),
     [
-        ('[ERROR    12:00:00] [Track 401/650] Error downloading "Song"', "stopped with an error"),
-        (
-            '[ERROR    12:00:00] [Track   1/9  ] Error downloading "Cookies & Cream"',
-            "stopped with an error",
-        ),
-        ('[INFO     12:00:00] [Track   1/9  ] Downloading "Subscription"', "stopped with an error"),
-        ("Exception: media 1440340403 has no data", "stopped with an error"),
-        ("GamdlApiResponseError: Error fetching account info (Status code: 401)", "(401)"),
-        ("httpx.HTTPStatusError: Client error '403 Forbidden' for url", "(403)"),
-        ("GamdlApiResponseError: Error fetching from AMP API (Status code: 429)", "(429)"),
-        ('ValueError: "media-user-token" cookie not found in cookies.', "cookies are missing"),
-        ('File "/config/cookies.txt" does not exist. Create the file', "cookies are missing"),
-        (
-            "[CRITICAL 12:00:00] No active Apple Music subscription found, you won't be able",
-            "active subscription",
-        ),
-        ("[ERROR    12:00:00] [URL   1/1  ] URL is not valid or supported: x", "could not find"),
-        ("httpx.HTTPStatusError: Server error '503 Service Unavailable' for url", "server error"),
-        ("requests.HTTPError: HTTP 401", "(401)"),
-        ("Exception: Exited with code 1: /usr/local/bin/N_m3u8DL-RE http", "yt-dlp"),
+        ("✓ HTTP 401: downloaded → /music/track", "stopped with an error"),
+        ("! An active Apple Music subscription was not confirmed", "stopped with an error"),
+        ("✗ Session: Apple Music request failed (HTTP 401)", "(401)"),
+        ("✗ Song: Apple Music request failed (HTTP 403)", "(403)"),
+        ("✗ Source: Apple Music rate limit reached", "(429)"),
+        ("✗ Session: Apple Account email: requires an interactive terminal", SIGN_IN_REQUIRED),
+        ("✗ Session: No active Apple Music subscription", "active subscription"),
+        ("✗ Source: Apple Music request failed (HTTP 404)", "could not find"),
+        ("✗ Source: Apple Music request failed (HTTP 503)", "server error"),
+        ("✗ Session: Authentication failed (check your Apple Music sign-in)", SIGN_IN_REQUIRED),
     ],
 )
 def test_the_reason_is_read_from_errors_only(line: str, expected: str):
     report = RunReport()
-    report.feed("[INFO     12:00:00] Starting Gamdl 3.9.1")
     report.feed(line)
     assert expected in _explain(report, Settings(), GamdlResult(1, []))
 
 
 def test_an_error_with_one_track_is_not_giving_up():
     report = RunReport()
-    report.feed('[INFO     12:00:00] [Track   1/-  ] Downloading "x"')
-    report.feed('[ERROR    12:00:00] [Track   1/-  ] Error downloading "x"')
-    assert (report.gave_up, report.failed) == (False, {1: "x"})
-    # A track that was never started stands for the playlist.
-    report.feed('[ERROR    12:00:00] [Track   2/-  ] Error downloading "Unknown Title"')
-    assert (report.gave_up, report.failed) == (True, {1: "x"})
-
-
-def test_a_warning_is_not_a_reason():
-    report = RunReport()
-    report.feed("[WARNING  12:00:00] Your cookies.txt is old")
-    assert "stopped with an error" in _explain(report, Settings(), GamdlResult(1, []))
+    report.feed(summary(1, 1))
+    report.feed("Errors (1):")
+    report.feed("✗ Song: Network request failed")
+    assert report.summary.failed == 1 and not report.errors
+    assert _explain(report, Settings(), GamdlResult(1, [])).startswith("1 of 2 tracks failed.")
 
 
 def test_the_last_error_counts():
     report = RunReport()
-    report.feed("[ERROR    12:00:00] [URL   1/1  ] Error (Status code: 429)")
-    report.feed("[ERROR    12:00:00] [URL   1/1  ] Error (Status code: 401)")
+    report.feed("✗ Source: Apple Music request failed (HTTP 429)")
+    report.feed("✗ Source: Apple Music request failed (HTTP 401)")
     assert "(401)" in _explain(report, Settings(), GamdlResult(1, []))
 
 
@@ -585,7 +569,7 @@ def test_a_helper_that_outlives_gamdl_does_not_hold_the_loop(own_session: bool):
         "import subprocess, sys\n"
         "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'], "
         f"start_new_session={own_session})\n"
-        "print('Track 2/2', flush=True)"
+        "print('Finished: 2 downloaded, 0 overwritten, 0 skipped, 0 failed, 0 finalization failures (2 discovered)', flush=True)"
     )
     started = time.monotonic()
     result = run_gamdl(["-c", code], executable=sys.executable, kill_grace=1)
@@ -730,32 +714,26 @@ def test_a_folder_that_starts_with_a_hash_is_not_a_comment(tmp_path: Path):
 
 
 def test_tracks_apple_refuses_in_a_quality_name_the_setting(daemon, tool):
-    started = say("INFO", "Track   1/-  ", 'Downloading "Song"')
-    raised = (
-        "print('Traceback (most recent call last):\\n  File \"x\", line 1\\n    raise')\n"
-        "print('gamdl.GamdlApiResponseError: Error fetching license exchange data')\n"
-    )
-    failed = say("ERROR", "Track   1/-  ", 'Error downloading "Song"')
-    tool(f"{WRITE}{started}\n{raised}{failed}\nplaylist('one.m4a', 'two.m4a')")
+    tool(failure("Unable to acquire or process decryption key (DrmLicenseError)"))
     lossless = dataclasses.replace(daemon.settings, song_codec="alac")
     assert daemon.sync_one(lossless, ROCK, "Rock", "Rock").error.endswith(NO_KEY)
     # AAC is what is recommended, so with AAC there is nothing to recommend.
-    assert "says why" in daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock").error
+    assert NO_KEY not in daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock").error
 
 
 def test_a_container_made_again_is_brought_up_to_date(tmp_path: Path):
     state = tmp_path / "state.json"
     subject = Updater(nm3u8dlre_path=tmp_path / "n", state_path=state, interval=86400)
     assert subject.due("3.8.0")
-    state.write_text(json.dumps({"lastRun": time.time(), "gamdlVersion": "3.9.1"}))
-    assert not subject.due("3.9.1")
+    state.write_text(json.dumps({"lastRun": time.time(), "gamdlVersion": "5.0.1"}))
+    assert not subject.due("5.0.1")
     assert not subject.due()
     assert subject.due("3.8.0")
     # A file of an older release does not name the version.
     state.write_text(json.dumps({"lastRun": time.time()}))
     assert not subject.due("3.8.0")
     state.write_text("[1]")
-    assert subject.due("3.9.1")
+    assert subject.due("5.0.1")
 
 
 def test_a_long_download_that_keeps_talking_is_not_idle():
@@ -789,9 +767,12 @@ def test_only_the_end_of_the_output_is_kept():
 def test_the_options_a_download_needs():
     # Each of these is passed on every run, and gamdl without it downloads
     # nothing or writes the playlist file where nobody looks.
-    assert set(REQUIRED_FLAGS) == {
-        "--cookies-path",
-        "--output-path",
+    assert set(REQUIRED_FLAGS) >= {
+        "--database-path",
+        "--no-tracebacks",
+        "--concurrent-downloads",
+        "--apple-auth-path",
+        "--output-dir",
         "--save-playlist",
         "--playlist-folder-template",
         "--playlist-file-template",
@@ -817,7 +798,7 @@ def test_the_loop_asks_gamdl_what_it_can_do_at_its_start(daemon, tool, monkeypat
 
 def test_what_a_cut_off_run_left_is_cleared(daemon, tool, monkeypatch, tmp_path: Path):
     daemon.settings = dataclasses.replace(daemon.settings, auto_update=False)
-    left = tmp_path / "music" / ".gamdl-staging" / "old"
+    left = tmp_path / "music" / module.STAGING_DIRNAME / "run-12345678"
     left.mkdir(parents=True)
     tool(replay("404"))
     one_cycle(daemon, monkeypatch)
@@ -852,14 +833,14 @@ def test_the_options_are_read_again_after_a_rollback_or_a_repair(
     daemon, tool, monkeypatch, rolled_back: bool
 ):
     # Neither changes the version, and gamdl was replaced all the same.
-    tool("", help_text="--cookies-path")
+    tool("", help_text="--apple-auth-path")
     daemon.caps = probe_capabilities()
     if rolled_back:
         daemon.caps = dataclasses.replace(daemon.caps, flags=frozenset(REQUIRED_FLAGS))
 
     def run(_self, **_options) -> UpdateOutcome:
         tool("")
-        return UpdateOutcome("3.9.1", "3.9.1", gamdl_rolled_back=rolled_back)
+        return UpdateOutcome("5.0.1", "5.0.1", gamdl_rolled_back=rolled_back)
 
     monkeypatch.setattr(updater.Updater, "run", run)
     monkeypatch.setattr(updater.Updater, "due", lambda *_: True)
@@ -871,7 +852,7 @@ def test_the_options_are_read_again_after_a_rollback_or_a_repair(
 
 
 def test_an_update_that_raises_still_has_its_gamdl_read_again(daemon, tool, monkeypatch):
-    tool("", help_text="--cookies-path")
+    tool("", help_text="--apple-auth-path")
     daemon.caps = probe_capabilities()
 
     def run(_self, **_options) -> UpdateOutcome:
@@ -908,16 +889,6 @@ def test_an_answer_that_is_cut_off_is_no_update(tmp_path: Path, monkeypatch):
     assert not subject.due()
 
 
-def started(place: int, title: str) -> str:
-    return say("INFO", f"Track {place:>3}/-  ", f'Downloading "{title}"') + "\n"
-
-
-def failed(place: int, title: str) -> str:
-    return started(place, title) + say(
-        "ERROR", f"Track {place:>3}/-  ", f'Error downloading "{title}"'
-    )
-
-
 def test_songs_with_one_title_are_not_mixed_up(daemon, tool, library, tmp_path: Path):
     # Two different songs called Intro. Both failed, and later only the second.
     songs, published = library
@@ -927,55 +898,45 @@ def test_songs_with_one_title_are_not_mixed_up(daemon, tool, library, tmp_path: 
         (music / intro).parent.mkdir()
         (music / intro).write_text("x")
     published.write_text("#EXTM3U\n" + "".join(f"../{intro}\n" for intro in intros))
-    both = f"{failed(1, 'Intro')}\n{failed(2, 'Intro')}\n"
-    tool(both + replay("404", "", "", songs[2]).split("\n", 1)[1])
+    tool(replay("refused_after_two", "", "", songs[2]))
     daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
-    assert entries(published) == [*intros, songs[2]]
-    tool(f"{failed(2, 'Intro')}\n" + replay("404", intros[0], "").split("\n", 1)[1])
+    assert entries(published) == intros
+    tool(replay("refused_after_two", intros[0], ""))
     daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
     assert entries(published) == intros
 
 
-def test_a_file_that_is_gone_is_not_put_back(daemon, tool, library, tmp_path: Path):
+def test_a_missing_file_is_not_counted_as_available(daemon, tool, library, tmp_path: Path):
     songs, published = library
     (tmp_path / "music" / songs[2]).unlink()
     tool(replay("refused_after_two", *songs[:2]))
     outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
-    assert entries(published) == [*songs[:2], *songs[3:]]
+    assert entries(published) == songs
     assert (outcome.status, outcome.total, outcome.available) == ("partial", 5, 4)
 
 
 def test_a_playlist_of_tracks_apple_does_not_offer(daemon, tool):
-    skip = say("WARNING", "Track   1/-  ", 'Skipping "Song": Media is not streamable: 1')
-    tool(started(1, "Song") + skip)
+    tool(f"print('↷ Song: skipped (Media is not streamable)'); print({summary(0, 0, 1)!r})")
     outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
     assert (outcome.status, outcome.missing, outcome.error) == ("partial", 1, "")
 
 
 def test_a_track_that_is_not_found_is_not_the_playlist(daemon, tool, library):
-    tool(
-        started(1, "Song 1")
-        + "print('Traceback (most recent call last):\\n  File \"x\", line 1')\n"
-        + "print('GamdlApiResponseError: Error fetching webplayback data (Status code: 404)')\n"
-        + say("ERROR", "Track   1/-  ", 'Error downloading "Song 1"')
-    )
-    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
-    assert outcome.error == "1 of 1 track failed. The activity log says why."
+    tool(failure("Apple Music request failed (HTTP 404)"))
+    outcome = daemon.sync_one(daemon.settings, ROCK, "Rock")
+    assert outcome.error.startswith("1 of 1 track failed.") and "playlist" not in outcome.error
 
 
 def test_a_title_is_not_read_as_a_reason():
     report = RunReport()
-    report.feed('[ERROR    12:00:00] [Track   1/-  ] Error downloading "Status Code 401"')
+    report.feed("✗ Status Code 401: Unexpected download error (ValueError)")
     assert "stopped with an error" in _explain(report, Settings(), GamdlResult(1, []))
 
 
 def test_a_long_answer_is_not_put_in_the_log_whole():
     report = RunReport()
-    for line in ("Traceback (most recent call last):", '  File "x", line 1', "E: " + "x" * 9000):
-        assert report.feed(line) == []
-    shown = report.feed('[ERROR    12:00:00] [Track   1/-  ] Error downloading "Song"')
-    assert len(shown) == 1
-    assert len(shown[0]) < 400
+    assert not report.feed("✗ Session: " + "x" * 9000)
+    assert len(report.errors[0]) <= 512
 
 
 def test_a_run_ended_with_the_container_does_not_count_as_a_download(tmp_path: Path):
@@ -991,9 +952,9 @@ def replay_moved(name: str) -> str:
     return replay(name, *(f"new/Song {number}.m4a" for number in range(1, 6)))
 
 
-@pytest.mark.parametrize("name", ["refused_all", "tool_failed", "no_tool"])
+@pytest.mark.parametrize("name", ["refused_all", "expired", "empty"])
 def test_a_line_for_a_file_that_never_came_is_not_a_track(daemon, tool, library, name: str):
-    # gamdl writes the line first and downloads after that.
+    # Even a stray staged file cannot make a failed run successful.
     songs, published = library
     tool(replay_moved(name))
     outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
@@ -1001,14 +962,16 @@ def test_a_line_for_a_file_that_never_came_is_not_a_track(daemon, tool, library,
     assert entries(published) == songs
 
 
-def test_a_track_that_came_replaces_the_old_file(daemon, tool, library, tmp_path: Path):
+def test_new_files_wait_for_a_complete_run_before_replacing_old_entries(
+    daemon, tool, library, tmp_path: Path
+):
     songs, published = library
     (tmp_path / "music" / "new").mkdir()
     for number in (1, 2):
         (tmp_path / "music" / "new" / f"Song {number}.m4a").write_text("x")
     tool(replay_moved("refused_after_two"))
     daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
-    assert entries(published) == ["new/Song 1.m4a", "new/Song 2.m4a", *songs[2:]]
+    assert entries(published) == songs
 
 
 def test_a_track_with_an_edited_title_keeps_its_place(daemon, tool, library, monkeypatch):
@@ -1112,16 +1075,10 @@ def test_a_new_playlist_folder_gets_the_published_playlists(daemon, tool, rename
         ("OSError: [Errno 28] No space left on device: '/data/music/x.m4a'", DISK_FULL),
         ("PermissionError: [Errno 13] Permission denied: '/data/music/x.m4a'", NOT_ALLOWED),
         ("OSError: [Errno 30] Read-only file system: '/data/music'", NOT_ALLOWED),
-        ("PermissionError: [Errno 13] Permission denied: '/usr/local/bin/N_m3u8DL-RE'", NO_TOOL),
     ],
 )
 def test_a_reason_at_the_machine_is_named(daemon, tool, library, raised: str, expected: str):
-    tool(
-        started(1, "Song 1")
-        + "print('Traceback (most recent call last):\\n  File \"x\", line 1')\n"
-        + f"print({raised!r})\n"
-        + say("ERROR", "Track   1/-  ", 'Error downloading "Song 1"')
-    )
+    tool(failure(raised))
     outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
     assert outcome.error == f"1 of 1 track failed. {expected}"
 
@@ -1129,14 +1086,12 @@ def test_a_reason_at_the_machine_is_named(daemon, tool, library, raised: str, ex
 @pytest.mark.parametrize(
     "reason",
     [
-        "Media is not streamable: 1",
-        "Requested format is not available: 1 (codec: alac)",
-        "Decryption is not available: 1",
+        "Media is not streamable",
+        "Media is unavailable in this storefront",
     ],
 )
 def test_each_way_apple_does_not_offer_a_track(daemon, tool, reason: str):
-    skip = say("WARNING", "Track   1/-  ", f'Skipping "Song": {reason}')
-    tool(started(1, "Song") + skip)
+    tool(f"print('↷ Song: skipped ({reason})'); print({summary(0, 0, 1)!r})")
     outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
     assert (outcome.status, outcome.missing) == ("partial", 1)
 
@@ -1148,11 +1103,11 @@ def test_the_reason_can_be_that_of_the_last_track(daemon, tool, library):
     assert "refused the request (403)" in outcome.error
 
 
-def test_the_log_has_the_exception_that_ended_gamdl(daemon, tool, library, caplog):
+def test_the_log_tells_the_owner_to_sign_in(daemon, tool, library, caplog):
     tool(replay("not_signed_in", code=1))
     with caplog.at_level("INFO"):
         daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
-    assert any('"media-user-token" cookie not found' in r.getMessage() for r in caplog.records)
+    assert SIGN_IN_REQUIRED in caplog.text
 
 
 def test_only_a_failed_playlist_has_a_time_of_failure(tmp_path: Path):
@@ -1177,12 +1132,12 @@ def test_a_cut_off_archive_is_an_update_that_failed(tmp_path: Path, monkeypatch,
     assert not subject.due()
 
 
-def test_a_file_that_lists_all_tracks_keeps_the_line_of_a_failed_one(daemon, tool):
+def test_never_publish_an_empty_file_even_if_pruning_is_off(daemon, tool):
     settings = dataclasses.replace(daemon.settings, prune_playlist_entries=False)
     tool(replay_moved("refused_all"))
     outcome = daemon.sync_one(settings, ROCK, "Rock", "Rock")
     assert (outcome.status, outcome.available) == ("failed", 0)
-    assert len(entries(Path(outcome.playlist_file))) == 5
+    assert not outcome.playlist_file
 
 
 def test_a_renamed_file_is_known_by_its_title_tag(daemon, tool, library, monkeypatch):
@@ -1200,9 +1155,12 @@ def test_a_renamed_file_is_known_by_its_title_tag(daemon, tool, library, monkeyp
 
 
 def test_a_playlist_without_tracks_and_one_without_a_file(daemon, tool):
-    tool("print('[INFO     12:00:00] Finished with 0 error(s)')")
+    tool(replay("empty"))
     outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
-    assert (outcome.status, outcome.error) == ("failed", "Apple lists no tracks in this playlist.")
+    assert (outcome.status, outcome.error) == (
+        "failed",
+        "Apple lists no supported tracks in this playlist.",
+    )
     tool(replay("ok"))
     outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
     assert outcome.status == "failed"
@@ -1398,10 +1356,10 @@ def test_a_run_cut_short_keeps_tracks_it_did_not_reach(daemon, tool, library):
     outcome = daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
     assert (outcome.status, outcome.available) == ("partial", 2)
     assert entries(published) == songs[3:]
-    # One that has them all is taken.
+    # A failed run must not reorder a good file, even if all tracks are present.
     tool(replay("ok", *songs[1:], code=3))
     daemon.sync_one(daemon.settings, ROCK, "Rock", "Rock")
-    assert entries(published) == songs[1:]
+    assert entries(published) == songs[3:]
 
 
 # --------------------------------------------------------------------------- #
@@ -1422,10 +1380,10 @@ def test_a_run_cut_short_keeps_tracks_it_did_not_reach(daemon, tool, library):
         ("os.kill(os.getpid(), 9)", {}, "the memory was full", "ended by signal 9"),
         ("os.kill(os.getpid(), 11)", {}, "stopped with an error", "ended by signal 11"),
         (
-            "print('[CRITICAL 12:00:00] Something new'); sys.exit(1)",
+            "print('✗ Session: Something new'); sys.exit(1)",
             {},
             "stopped with an error",
-            "ended with code 1 | Something new",
+            "ended with code 1",
         ),
         ("sys.exit(3)", {}, "stopped with an error", "ended with code 3"),
     ],
@@ -1855,9 +1813,9 @@ def test_a_file_that_cannot_be_looked_up_keeps_its_name(daemon, monkeypatch, lib
 @pytest.mark.parametrize(
     ("output", "code", "reason"),
     [
-        ("401", 0, "Status code: 401"),
-        ("refused_after_two", 0, "Status code: 403"),
-        ("no_subscription", 0, "No active Apple Music subscription"),
+        ("401", 1, "(401)"),
+        ("refused_after_two", 1, "(403)"),
+        ("no_subscription", 1, "active subscription"),
         ("ok", 3, "Error: the download stopped"),
     ],
 )
@@ -1930,7 +1888,7 @@ def test_what_a_playlist_is_after_it_waited(daemon, entry, state):
     assert status[JAZZ]["lastError"] == "The disk is full." and POP not in status
 
 
-@pytest.mark.parametrize("output", ["no_tool", "refused_after_two", "404"])
+@pytest.mark.parametrize("output", ["finalization", "refused_after_two", "404"])
 def test_the_reason_that_is_shown_is_in_the_log(daemon, tool, library, caplog, output: str):
     songs, _ = library
     tool(replay(output, *songs[:2]))
@@ -1945,7 +1903,7 @@ def test_the_reason_that_is_shown_is_in_the_log(daemon, tool, library, caplog, o
 
 
 def test_an_empty_playlist_is_in_the_log(daemon, tool, library, caplog):
-    tool("print('[INFO     12:00:00] Finished with 0 error(s)')")
+    tool(replay("empty"))
     daemon._run_cycle(daemon.settings, [ROCK])
     shown = daemon.status.read()[ROCK]
     assert (

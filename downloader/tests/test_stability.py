@@ -66,7 +66,10 @@ def test_the_overall_timeout_bounds_a_chatty_child():
 
 def test_a_normal_child_is_not_disturbed():
     result = run_gamdl(
-        ["-c", "print('Track 1/3'); print('done')"],
+        [
+            "-c",
+            "print('Finished: 3 downloaded, 0 overwritten, 0 skipped, 0 failed, 0 finalization failures (3 discovered)')",
+        ],
         executable=sys.executable,
         idle_timeout=30,
         overall_timeout=60,

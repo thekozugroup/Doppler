@@ -1,18 +1,7 @@
-"""Playlist file generation.
+"""Rewrite a staged gamdl 5 playlist with relative paths and EXTINF tags.
 
-gamdl writes an ``.m3u`` containing nothing but bare relative paths, one per
-line, indexed by the track's position in the playlist. That has three problems
-for a tool that syncs on a schedule:
-
-* it *updates* the existing file in place and never truncates it, so when a
-  playlist shrinks upstream the removed tracks linger forever;
-* a track that failed or was skipped leaves a blank line behind, or none at all;
-* there is no ``#EXTINF`` metadata, so players show filenames instead of song
-  titles.
-
-So the daemon deletes the file before each run (forcing a clean regeneration)
-and then repairs what gamdl produced. The result is a real UTF-8 ``.m3u8`` that
-reflects the playlist as it exists right now.
+The staging file is new for each run. Its paths, including repeated songs,
+are in playlist order. Comments are metadata, not track slots.
 """
 
 from __future__ import annotations
@@ -82,74 +71,6 @@ def read_entries(playlist_path: Path, base_dir: Path | None = None) -> list[str]
         if stripped and not stripped.startswith("#"):
             out.append(stripped)
     return out
-
-
-def _read_slots(playlist_path: Path) -> list[str]:
-    """gamdl's lines by place in the playlist. A track it left out is an empty one."""
-    try:
-        lines = playlist_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except FileNotFoundError:
-        return []
-    if lines and lines[0].lstrip("\ufeff").startswith("#EXTM3U"):
-        del lines[0]
-    return ["" if line.lstrip().startswith("#") else line.strip() for line in lines]
-
-
-def _plain(text: str) -> str:
-    return "".join(char for char in text.casefold() if char.isalnum())
-
-
-def _keep_failed(
-    slots: list[str],
-    failed: dict[int, str],
-    previous: Path,
-    *,
-    resolve_base: Path,
-    m3u_dir: Path,
-    output_root: Path,
-    tag_cache: TagCache | None,
-) -> list[str]:
-    """Put the published entry of a track that failed back in the track's place.
-
-    The track is still in the playlist and its file still in the library; it was
-    only not reached this time. gamdl names it by its title.
-    """
-    slots = slots + [""] * (max(failed) - len(slots))
-    # gamdl writes a track's line before it downloads the track, so a line can
-    # name a file that never came.
-    used: set[str] = set()
-    gone: dict[int, str] = {}
-    for place, raw in enumerate(slots):
-        if not raw:
-            continue
-        path, exists = _resolve(raw, resolve_base, output_root)
-        if exists:
-            used.add(str(path))
-        elif place + 1 in failed:
-            gone[place] = raw
-            slots[place] = ""
-    old: list[tuple[str, str, str]] = []
-    for raw in read_entries(previous):
-        path, _ = _resolve(raw, m3u_dir, output_root)
-        if str(path) not in used:
-            # The file's name says the title too, after the track number. The
-            # tag can have been edited since.
-            named = _plain(path.stem).lstrip("0123456789")
-            old.append((str(path), _plain(_tags_for(path, tag_cache)[1]), named))
-    for place, title in sorted(failed.items()):
-        wanted = _plain(title)
-        if not wanted or slots[place - 1]:
-            continue
-        found = next((item for item in old if item[1] == wanted), None) or next(
-            (item for item in old if item[2] == wanted.lstrip("0123456789")), None
-        )
-        if found:
-            slots[place - 1] = found[0]
-            old.remove(found)
-    # Without an earlier file the line stays, for a file that lists all tracks.
-    for place, raw in gone.items():
-        slots[place] = slots[place] or raw
-    return slots
 
 
 def _exists(path: Path) -> bool:
@@ -266,49 +187,26 @@ def repair_playlist(
     read_tags: bool = True,
     source_dir: Path | None = None,
     tag_cache: TagCache | None = None,
-    failed: dict[int, str] | None = None,
-    previous: Path | None = None,
+    library_only: bool = False,
 ) -> RepairResult:
     """Turn gamdl's raw output into a well-formed, current ``.m3u8``.
 
-    Order is preserved (it is the playlist's order), duplicates are dropped, and
-    entries whose media is not on disk are either removed or counted, depending
-    on ``prune_missing``.
-
-    ``source_dir`` is where gamdl wrote ``source``, which is a staging directory
-    rather than ``m3u_dir``; its lines are relative to that. The rewritten lines
-    are always relative to ``m3u_dir``, where the file is about to be published.
-
-    ``failed`` holds the tracks gamdl did not get, by place, and ``previous`` is
-    the published file. A track that failed keeps the entry it had there.
+    Keep duplicate occurrences. The user may have added one song twice.
+    Only newly staged playlists are required to stay under the library root.
     """
     resolve_base = source_dir if source_dir is not None else source.parent
-
-    slots = _read_slots(source)
-    if failed and previous is not None:
-        slots = _keep_failed(
-            slots,
-            failed,
-            previous,
-            resolve_base=resolve_base,
-            m3u_dir=m3u_dir,
-            output_root=output_root,
-            tag_cache=tag_cache,
-        )
-
+    slots = read_entries(source)
+    library_root = output_root.resolve() if library_only else None
     entries: list[PlaylistEntry] = []
     absent: set[int] = set()
-    seen: set[str] = set()
     for place, raw in enumerate(slots, 1):
         if not raw:
             continue
         absolute, exists = _resolve(raw, resolve_base, output_root)
+        if library_root is not None and not absolute.resolve().is_relative_to(library_root):
+            raise PermissionError("A playlist entry points outside the music folder")
         if not exists:
             absent.add(place)
-        key = str(absolute)
-        if key in seen:
-            continue
-        seen.add(key)
         duration, tag_title, tag_artist = (-1, "", "")
         if exists and read_tags:
             duration, tag_title, tag_artist = _tags_for(absolute, tag_cache)

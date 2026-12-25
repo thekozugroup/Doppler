@@ -1,13 +1,10 @@
-[INFO     12:00:00] Starting Gamdl 3.9.1
-[INFO     12:00:00] [URL   1/1  ] Processing "https://music.apple.com/us/playlist/rock/pl.u-AAAAAA111111"
-[INFO     12:00:00] [Track   1/-  ] Downloading "Song 1"
-[WARNING  12:00:00] [Track   1/-  ] Skipping "Song 1": Media file already exists: /data/music/Artist/Album/01 Song 1.m4a
-[INFO     12:00:00] [Track   2/-  ] Downloading "Song 2"
-[WARNING  12:00:00] [Track   2/-  ] Skipping "Song 2": Media file already exists: /data/music/Artist/Album/02 Song 2.m4a
-[INFO     12:00:00] [Track   3/-  ] Downloading "Song 3"
-[WARNING  12:00:00] [Track   3/-  ] Skipping "Song 3": Media file already exists: /data/music/Artist/Album/03 Song 3.m4a
-[INFO     12:00:00] [Track   4/-  ] Downloading "Song 4"
-[WARNING  12:00:00] [Track   4/-  ] Skipping "Song 4": Media file already exists: /data/music/Artist/Album/04 Song 4.m4a
-[INFO     12:00:00] [Track   5/-  ] Downloading "Song 5"
-[WARNING  12:00:00] [Track   5/-  ] Skipping "Song 5": Media file already exists: /data/music/Artist/Album/05 Song 5.m4a
-[INFO     12:00:00] Finished with 0 error(s)
+Gamdl 5.0
+
+✓ Authenticated
+Created database at /sample/.gamdl/media-v5.sqlite3
+✓ Song 1: downloaded → /sample/music/Artist/Album/01 Song 1.m4a
+✓ Song 2: downloaded → /sample/music/Artist/Album/02 Song 2.m4a
+✓ Song 3: downloaded → /sample/music/Artist/Album/03 Song 3.m4a
+✓ Song 4: downloaded → /sample/music/Artist/Album/04 Song 4.m4a
+✓ Song 5: downloaded → /sample/music/Artist/Album/05 Song 5.m4a
+Finished: 5 downloaded, 0 overwritten, 0 skipped, 0 failed, 0 finalization failures (5 discovered)

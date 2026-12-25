@@ -1,0 +1,13 @@
+# gamdl 5.0 recordings
+
+`../gamdl5_offline.py --record` runs the installed Click command. It replaces
+the temporary directory prefix with `/sample`. All text files here are CLI
+output. The account, catalog, errors and placeholder bytes are synthetic.
+No media service is contacted. The missing sign-in case uses the real
+noninteractive prompt with an empty, temporary home. The script lists each
+expected exit code. Handwritten edge cases are inline in the Python tests.
+
+The parallel case holds the first item until another has started. It runs
+again against those files with a warm SQLite index and with the index
+disabled. Both reruns start with no playlist file. The script checks every
+position, including the duplicate, and checks that media files were untouched.

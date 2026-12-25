@@ -12,12 +12,7 @@
 # --------------------------------------------------------------------------- #
 FROM python:3.14-slim AS builder
 
-# Empty means the newest release this project can use. Pin it (e.g. 3.9.1) for a
-# reproducible image; the runtime auto-update can still move forward from there.
-#
-# gamdl 4 replaced its command line and no longer signs in with cookies.txt, so
-# releases from 4 on are held back. The same range is in downloader/pyproject.toml
-# and downloader/gamdl_sync/gamdl_runner.py.
+# Optional build pin. Pip must also satisfy the supported range below.
 ARG GAMDL_VERSION=""
 
 RUN apt-get update \
@@ -32,11 +27,13 @@ RUN pip install --no-cache-dir --upgrade pip "setuptools>=84.2.1" wheel
 
 # gamdl first, on its own layer: it is the slowest install and the one most
 # likely to change, so keeping it separate keeps rebuilds of our own code fast.
-RUN if [ -n "$GAMDL_VERSION" ]; then \
-        pip install --no-cache-dir "gamdl==${GAMDL_VERSION}"; \
-    else \
-        pip install --no-cache-dir "gamdl>=3.8,<4"; \
-    fi \
+RUN set -eu; \
+    set -- "gamdl[widevine]>=5,<6"; \
+    if [ -n "$GAMDL_VERSION" ]; then \
+        case "$GAMDL_VERSION" in *[!0-9.]*|.*|*.|*..*) echo 'Expected a numeric gamdl 5.x version' >&2; exit 1;; esac; \
+        set -- "$@" "gamdl==${GAMDL_VERSION}"; \
+    fi; \
+    pip install --no-cache-dir "$@" \
     && pip install --no-cache-dir "mutagen>=1.48.1" \
     && gamdl --version
 
