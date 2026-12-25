@@ -62,21 +62,36 @@ export async function withFileLock<T>(target: string, fn: () => Promise<T>): Pro
   }
 }
 
+/** Only errors with explicit recovery guidance may be sent to the browser. */
+class ConfigReadError extends Error {}
+
+export function configMessage(error: unknown, fallback: string): string {
+  return error instanceof ConfigReadError ? error.message : fallback
+}
+
 /** Only an absent file can mean first use. A read failure must never let
  * the next save replace an owner's configuration with defaults. */
 export async function readConfigText(file: string): Promise<string | undefined> {
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+  const regular = `Use a regular file for ${path.basename(file)}. Check for links or directories.`
   let handle
   try {
     handle = await fsp.open(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    if ((error as NodeJS.ErrnoException).code === 'ELOOP') throw new ConfigReadError(regular)
     throw error
   }
   try {
-    if (!(await handle.stat()).isFile()) throw new Error('Expected a regular configuration file.')
+    if (!(await handle.stat()).isFile()) throw new ConfigReadError(regular)
     const data = await handle.readFile()
-    return new TextDecoder('utf-8', { fatal: true }).decode(data)
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(data)
+    } catch {
+      throw new ConfigReadError(
+        `Check the UTF-8 encoding of ${path.basename(file)} or restore a valid backup.`,
+      )
+    }
   } finally {
     await handle.close()
   }
@@ -91,7 +106,7 @@ export async function readConfigObject<T extends object>(file: string, fallback:
   } catch {
     // JSON.parse errors can contain a fragment of a private key or token.
   }
-  throw new Error(
+  throw new ConfigReadError(
     `The saved ${path.basename(file)} is invalid. Restore a valid backup before continuing.`,
   )
 }

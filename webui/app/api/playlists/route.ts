@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { configMessage } from '@/lib/fsx'
 import { readJson } from '@/lib/body'
 import { canonicalKey, fetchPlaylistMetadata, isPlaylistUrl, normalizeUrl } from '@/lib/apple-music'
 import { requestSync } from '@/lib/control'
@@ -24,8 +25,10 @@ export async function GET(request: Request) {
   } catch (error) {
     return NextResponse.json(
       {
-        error:
+        error: configMessage(
+          error,
           'The playlist list could not be read. Check that the config folder is readable, then try again.',
+        ),
         detail: errorDetail(error),
       },
       { status: 500 },
@@ -76,8 +79,10 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json(
       {
-        error:
+        error: configMessage(
+          error,
           'The playlist was not added because the web UI could not write to its config folder. Check that the folder is writable, then try again.',
+        ),
         detail: errorDetail(error),
       },
       { status: 500 },
@@ -145,7 +150,6 @@ export async function DELETE(request: Request) {
       return NextResponse.json(
         {
           error: 'That playlist is no longer on the list. Go back to Playlists.',
-          detail: `${url} is not in playlists.txt`,
         },
         { status: 404 },
       )
@@ -157,8 +161,10 @@ export async function DELETE(request: Request) {
   } catch (error) {
     return NextResponse.json(
       {
-        error:
+        error: configMessage(
+          error,
           'The playlist was not removed because the web UI could not write to its config folder. Check that the folder is writable, then try again.',
+        ),
         detail: errorDetail(error),
       },
       { status: 500 },

@@ -19,6 +19,11 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-/** The text of whatever was thrown, for the `detail` of an error answer and for logs. */
-export const errorDetail = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
+/** Raw parse and file errors may contain credentials, paths or a piece of a request. */
+export function errorDetail(error: unknown): string | undefined {
+  if (error instanceof SyntaxError) return 'Invalid JSON.'
+  const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined
+  return code && ['EACCES', 'EPERM', 'EIO', 'EROFS', 'ENOSPC', 'ENOENT'].includes(code)
+    ? code
+    : undefined
+}

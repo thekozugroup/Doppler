@@ -146,11 +146,16 @@ def signed_in(config: Path) -> None:
         print("Signed in. Check the playlist status file permissions.", file=sys.stderr)
 
 
+def auth_command() -> str:
+    launcher = "./scripts/trial.sh" if os.environ.get("DOPPLER_TRIAL") == "1" else "docker compose"
+    return f"{launcher} exec gamdl-downloader doppler auth"
+
+
 def authenticate(config: Path, *, logout: bool = False) -> int:
     """Run upstream's masked prompts on the owner's TTY, outside daemon logs."""
     if not logout and not (sys.stdin.isatty() and sys.stdout.isatty()):
         print(
-            "Use an interactive terminal. Run docker compose exec gamdl-downloader doppler auth without -T.",
+            f"Use an interactive terminal. Run {auth_command()} without -T.",
             file=sys.stderr,
         )
         return 1

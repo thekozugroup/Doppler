@@ -71,6 +71,16 @@ def test_private_paths_cannot_redirect_outside_config(tmp_path, link):
     assert target.read_text() == "untouched" and target.stat().st_mode & 0o777 == 0o644
 
 
+@pytest.mark.parametrize("flag,launcher", [("1", "./scripts/trial.sh"), ("0", "docker compose")])
+def test_diagnostics_use_the_right_installation(tmp_path, monkeypatch, capsys, flag, launcher):
+    monkeypatch.setenv("DOPPLER_TRIAL", flag)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    command = f"{launcher} exec gamdl-downloader doppler auth"
+    assert command in _check_account(tmp_path).detail
+    assert account.authenticate(tmp_path) == 1
+    assert command in capsys.readouterr().err
+
+
 def test_sign_in_and_download_are_exclusive(tmp_path, monkeypatch):
     with account.exclusive(tmp_path):
         with pytest.raises(account.AccountBusyError), account.exclusive(tmp_path):

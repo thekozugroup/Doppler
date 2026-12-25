@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { configMessage } from '@/lib/fsx'
 import { readJson } from '@/lib/body'
 import { canonicalKey, fetchPlaylistMetadata, isPlaylistUrl, normalizeUrl } from '@/lib/apple-music'
 import { readPlaylistUrls, writeNameCacheEntry } from '@/lib/store'
@@ -49,8 +50,10 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json(
       {
-        error:
+        error: configMessage(
+          error,
           'The playlist name was found but could not be saved. Check that the config folder is writable, then try again.',
+        ),
         detail: errorDetail(error),
       },
       { status: 500 },
