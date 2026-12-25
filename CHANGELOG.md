@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **Node.js.** The web UI and playlist sync now run on Node.js 26 LTS.
 - **Web UI.** Updated Next.js to 16.5.3 and the controls for dialogs, menus,
   lists, switches, tabs and tooltips. The layout and themes stay the same.
 - **The downloader image can be built again.** The address of the
