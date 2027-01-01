@@ -3,7 +3,7 @@
 # Doppler downloader. Keep the application and its bundled gamdl read-only.
 # Stage 1 — build the virtualenv
 # --------------------------------------------------------------------------- #
-FROM python:3.14-slim AS builder
+FROM python:3.15-slim AS builder
 
 # Optional build pin. Pip must also satisfy the supported range below.
 ARG GAMDL_VERSION=""
@@ -33,7 +33,7 @@ RUN pip install --no-cache-dir --no-deps /src/downloader
 RUN pip check && doppler check-gamdl && python -I -B -m gamdl_sync.auth_worker --check
 
 # Stage 2 — runtime
-FROM python:3.14-slim
+FROM python:3.15-slim
 
 LABEL org.opencontainers.image.title="Doppler downloader" \
       org.opencontainers.image.description="Scheduled Apple Music playlist downloads" \
